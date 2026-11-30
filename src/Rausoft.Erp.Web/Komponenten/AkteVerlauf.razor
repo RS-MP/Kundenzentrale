@@ -506,23 +506,26 @@
                 {
                     <div class="z-detail">
                         <div class="teiln">
-                            @art.Text
+                            <span class="t-art">@art.Text</span>
                             @if ((e.RausoftTeilnehmer?.Count ?? 0) + (e.KundenTeilnehmer?.Count ?? 0) > 2 || e.Typ == "Termin")
                             {
-                                <text> · Teilnehmer: </text>@PersonenText(e.RausoftTeilnehmer ?? [], true)<text> · </text>@PersonenText(e.KundenTeilnehmer ?? [], false)
+                                <span><span class="lb">Teilnehmer:</span>@PersonenText(e.RausoftTeilnehmer ?? [], true)<text> · </text>@PersonenText(e.KundenTeilnehmer ?? [], false)</span>
                             }
                             else if (e.An is not null)
                             {
-                                <text> · an @e.An</text>
+                                <span><span class="lb">An:</span><b>@e.An</b></span>
                             }
-                            @if (e.Quelle == "OdooImport") {<text> · aus Odoo</text>}
                             @if (mitglied)
                             {
-                                <text> · Betreff: @e.Betreff</text>
+                                <span><span class="lb">Betreff:</span><b>@e.Betreff</b></span>
                             }
-                            else if (e.Unterhaltung is { } allein)
+                            @if (e.Quelle == "OdooImport")
                             {
-                                <text> · gehört zu einer Unterhaltung mit @allein.Mails Mails, die übrigen liegen außerhalb der Auswahl</text>
+                                <span>aus Odoo</span>
+                            }
+                            @if (!mitglied && e.Unterhaltung is { } allein)
+                            {
+                                <span>gehört zu einer Unterhaltung mit @allein.Mails Mails, die übrigen liegen außerhalb der Auswahl</span>
                             }
                         </div>
                         @if (e.Inhalt is not null && e.Zitat is { } zitat && zitat.Ab <= e.Inhalt.Length)
