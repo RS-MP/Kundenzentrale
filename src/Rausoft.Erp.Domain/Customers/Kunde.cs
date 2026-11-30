@@ -10,8 +10,23 @@ public class Kunde
 {
     public int Id { get; set; }
 
-    /// <summary>Aus dem zentralen Nummernkreis vergeben.</summary>
+    /// <summary>
+    /// Kundennummer. Aus Odoo übernommen (KundenNr) oder von der Kundenzentrale aus dem
+    /// Nummernkreis vergeben; ohne KundenNr vorläufig die Odoo-ID — siehe <see cref="Kundennummern"/>.
+    /// </summary>
     public required string Kundennummer { get; set; }
+
+    /// <summary>Gesetzt, wenn die Kundenzentrale die Nummer selbst vergeben hat.</summary>
+    public DateTime? KundennummerVergebenAm { get; set; }
+
+    /// <summary>
+    /// Die hier vergebene Nummer steht noch nicht im echten Odoo. Der Import nimmt die
+    /// Markierung weg, sobald Odoo dieselbe Nummer führt.
+    /// </summary>
+    public bool KundennummerOdooOffen { get; set; }
+
+    /// <summary>Warum die Nummer noch nicht in Odoo steht (Klartext für die Akte).</summary>
+    public string? KundennummerOdooHinweis { get; set; }
 
     public required string Firmenname { get; set; }
 

@@ -16,7 +16,41 @@ public record OutlookKonfiguration(
 public record OutlookMail(string? Absender, List<string>? Empfaenger, string? Betreff, string? MessageId);
 
 /// <param name="Art">"adresse" · "domaene" · "mehrdeutig" · "keine" · "intern"</param>
-public record OutlookZuordnung(string Angemeldet, string Art, List<OutlookKunde> Kunden, string Hinweis);
+/// <param name="Dokumentarten">Dokumentarten für einen Vertrag von vor der Kundenzentrale (neues Dokument).</param>
+public record OutlookZuordnung(string Angemeldet, string Art, List<OutlookKunde> Kunden, string Hinweis,
+    List<string>? Dokumentarten = null);
 
 /// <param name="Hinweise">Achtung-Hinweise am Kunden — stehen auch im Outlook-Aufgabenbereich.</param>
-public record OutlookKunde(int Id, string Firmenname, string Kundennummer, string? Ansprechpartner, List<string>? Hinweise = null);
+/// <param name="Vertraege">Verträge, deren unterschriebene Fassung noch fehlt — an ihnen lässt sich ein PDF-Anhang der Mail ablegen.</param>
+/// <param name="Akten">Alle Vertragsakten des Kunden — für Verträge von vor der Kundenzentrale, die als neues Dokument hineingehören.</param>
+public record OutlookKunde(int Id, string Firmenname, string Kundennummer, string? Ansprechpartner, List<string>? Hinweise = null,
+    List<OutlookVertrag>? Vertraege = null, List<OutlookAkte>? Akten = null);
+
+/// <param name="Wartet">Ein Vorgangsschritt wartet auf die Unterschrift dieses Vertrags (Sperre am Kunden).</param>
+public record OutlookVertrag(int BestandteilId, int VertragId, string Vertragsnummer, string Titel, bool Wartet);
+
+/// <param name="Bezeichnung">Frei vergebener Name der Akte — für alle sichtbar.</param>
+/// <param name="Status">Entwurf · Aktiv · Gekündigt · Beendet</param>
+/// <param name="Wartet">Ein Vorgangsschritt wartet auf die Unterschrift dieses Vertrags (Sperre am Kunden).</param>
+public record OutlookAkte(int VertragId, string Vertragsnummer, string? Bezeichnung, string Status, bool Wartet);
+
+/// <summary>
+/// PDF-Anhang der geöffneten Mail als unterschriebenen Vertrag ablegen. Genau eines von
+/// <paramref name="BestandteilId"/> (der Entwurf kam aus der Kundenzentrale),
+/// <paramref name="VertragId"/> (neues Dokument in einer vorhandenen Akte) oder
+/// <paramref name="NeueAkte"/> — die beiden letzten für Verträge von vor der Kundenzentrale,
+/// mit <paramref name="Typ"/> (Dokumentart) und <paramref name="Titel"/>.
+/// </summary>
+/// <param name="InhaltBase64">Der Anhang, wie Outlook ihn dem Add-in gibt.</param>
+public record OutlookVertragAblegen(
+    int KundeId, int? BestandteilId, DateOnly UnterzeichnetAm, string? Dateiname, string? InhaltBase64,
+    string? Absender, string? Betreff, DateTimeOffset? Empfangen,
+    int? VertragId = null, bool NeueAkte = false, string? Typ = null, string? Titel = null);
+
+/// <param name="SchritteErledigt">Vorgangsschritte, die sich mit der Unterschrift erledigt haben.</param>
+/// <param name="NochGesperrt">Was am Kunden danach noch gesperrt ist (andere Verträge) — leer, wenn nichts mehr.</param>
+/// <param name="Titel">Titel des Dokuments, an dem abgelegt wurde.</param>
+/// <param name="AkteNeu">Die Vertragsakte ist dabei neu entstanden — Laufzeit und Kündigungsfrist fehlen noch.</param>
+public record OutlookVertragAbgelegt(
+    int VertragId, string Vertragsnummer, int Version, string Dateiname, int SchritteErledigt, List<string> NochGesperrt,
+    string Titel = "", bool AkteNeu = false);

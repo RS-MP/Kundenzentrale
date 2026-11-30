@@ -24,6 +24,20 @@ Anmeldung läuft automatisch über euer Windows-Konto, es gibt kein Passwort.
   Verträge, Ansprechpartner, Stammdaten & Adressen.
 - Oben die Faktenzeile: Kundennummer, Betriebsart, Server (mit Ampel),
   Merkmale (rot, z. B. Insolvenz), Partner, USt-IdNr.
+- **Kundennummer vergeben:** Steht oben „Kunden-Nr. noch keine (vorläufig …)“, hat der
+  Kunde noch keine Kundennummer — die Zahl dahinter ist nur die Nummer des Odoo-Kontakts.
+  **„Kundennummer vergeben“** öffnet ein Fenster und sieht zuerst im alten CRM nach:
+  - Steht der Kunde dort schon, wählt ihr **„Nummer … übernehmen“**. Zu jedem Treffer seht
+    ihr Anschrift, Status, seit wann und wie viele Lizenzen — so erkennt ihr den richtigen.
+  - Heißt er im alten CRM anders und ihr kennt die Nummer: eintippen und **„Nachsehen“**.
+  - Passt kein Eintrag: **„Neu anlegen und Nummer vergeben“**. Die Kundenzentrale legt den
+    Kunden mit Hauptansprechpartner im alten CRM an (als Interessent, wie dort die Maske
+    „Interessent erfassen“) und nimmt die neue Nummer. Ihr müsst im alten CRM nichts tippen.
+  Die Nummer wird in beiden Fällen auch in Odoo eingetragen. Steht danach „noch nicht in
+  Odoo“ daneben, zeigt die Maus über dem Knopf den Grund; mit „In Odoo eintragen“ lässt es
+  sich wiederholen. Hat in Odoo schon jemand eine Nummer eingetragen, wird die übernommen.
+  Fehlt am Kunden die Anschrift, lässt sich nicht neu anlegen — erst die Anschrift in Odoo
+  ergänzen. Vergeben lässt sich nicht rückgängig machen.
 - **Merkmale** vergebt ihr unter Stammdaten & Adressen per Auswahl-Chips —
   sie bleiben, bis sie bewusst geändert werden. Ändert Odoo den Kunden,
   erscheint „(prüfen)" als Erinnerung.
@@ -264,6 +278,33 @@ im Vorgang ein Schritt darauf (z. B. vor „World-Check-Daten freischalten“),
 erledigt er sich damit von selbst und gibt den nächsten Schritt frei — von
 Hand abhaken lässt er sich nicht. Am Schritt muss dafür der Vertrag gewählt sein.
 
+**Kommt der Vertrag per E-Mail zurück:** Mail in Outlook öffnen, Add-in
+„Kundenzentrale“ aufrufen. Fehlt beim Kunden ein unterschriebener Vertrag und
+hängt ein PDF an der Mail, steht dort **„Unterschriebenen Vertrag ablegen“**:
+Anhang und Vertrag wählen, Tag der Unterschrift prüfen (vorbelegt ist das
+Maildatum), **„Als unterschrieben ablegen“** und noch einmal bestätigen. Damit
+ist beides erledigt — Datei abgelegt und „Unterzeichnet am“ eingetragen.
+Bitte vorher in den Anhang schauen: Die Kundenzentrale erkennt nicht, ob
+wirklich unterschrieben ist. Sie weist nur die unverändert zurückgeschickte
+Fassung, andere Dateiarten als PDF und doppelte Dateien ab.
+
+**Vertrag von vor der Kundenzentrale** (zum Beispiel aus Odoo verschickt): Dafür
+gibt es keinen Entwurf, an den die Datei gehört. Im Feld „Vertrag“ deshalb unter
+„Vertrag von vor der Kundenzentrale“ wählen: **„Neues Dokument in …“**, wenn der
+Kunde schon eine Vertragsakte hat, sonst **„Neue Vertragsakte anlegen“**. Dazu
+die Dokumentart wählen und einen Titel vergeben (so heißt das Dokument in der
+Akte, z. B. „Software-Mietvertrag“). Eine neue Akte ist sofort „Aktiv“ —
+Laufzeit und Kündigungsfrist bitte danach in der Vertragsakte nachtragen, die
+stehen nicht in der Mail.
+
+**Rotes Band mit Schloss am Kunden:** Solange der unterschriebene Vertrag fehlt,
+steht am Kunden von selbst „🔒 Noch nicht erlaubt: „World-Check-Daten
+freischalten“ — der unterschriebene Vertrag … liegt noch nicht vor.“ — in der
+Akte, im Mail-Fenster, am Vorgang, am Vertrag, bei den Aufgaben und in Outlook,
+dazu als Abzeichen in der Kundenliste. Das Band setzt niemand und kann niemand
+entfernen; es verschwindet, sobald die Unterschrift wie oben erfasst ist.
+„Zum Vorgang“ führt dorthin, wo der Vertrag gewählt wird.
+
 **Probebetrieb:** Steht oben im Fenster „Kundenmails sind noch nicht
 freigegeben“, geht jede Mail an dich selbst statt an den Kunden — zum
 Ausprobieren. Freigeben kann ein Admin unter Administration → Outlook-Anbindung.
@@ -302,13 +343,29 @@ wiederherstellen.
 
 ## Zahlungen (Buchhaltung)
 
-1. Kontoauszug im Online-Banking als **CSV-MT940** exportieren und in den
-   Eingangsordner kopieren. Nach spätestens zwei Minuten ist er eingelesen und
-   liegt im Unterordner `verarbeitet`.
+1. Kontoauszug im Online-Banking als **CSV-MT940** exportieren (nicht als PDF),
+   dann unter **Zahlungen** oben rechts **„Kontoauszug auswählen …“** klicken
+   und die heruntergeladene Datei wählen. Sie wird sofort eingelesen; die Datei
+   selbst speichert die Kundenzentrale nicht. Dieselbe Datei zweimal zu wählen
+   schadet nicht — schon bekannte Buchungen werden übersprungen.
+   (Ist ein Eingangsordner eingerichtet, geht es auch wie bisher: Datei
+   hineinkopieren, nach spätestens zwei Minuten ist sie eingelesen.)
 2. Eindeutige Eingänge (Rechnungsnummer im Verwendungszweck, Betrag stimmt)
-   bucht die Kundenzentrale selbst als Zahlung in Odoo.
-3. Der Rest steht unter **Zahlungen → Zur Klärung**: „Zuordnen“ (Rechnung
-   wählen, wird gebucht), „in Odoo erledigt“ (schon von Hand gebucht) oder
+   bucht die Kundenzentrale selbst als Zahlung in Odoo. Ist die Rechnung in
+   Odoo **schon bezahlt** (von Hand gebucht) und steht dort eine Zahlung mit
+   demselben Betrag um denselben Tag, wird der Eingang von selbst als erledigt
+   übernommen („in Odoo schon bezahlt“) — gebucht wird dabei nichts. Passt die
+   Zahlung in Odoo nicht zum Eingang, bleibt er in der Klärung mit dem Hinweis
+   „Doppelt bezahlt?“.
+   **Eingänge ohne Rechnung** (Krankenkasse, Finanzamt, Erstattungen): einzeln
+   „Ausblenden“ — oder, wenn der Zahler regelmäßig kommt, **„Zahler immer
+   ausblenden“**. Dann landen seine Eingänge künftig gleich unter „Ausgeblendet“,
+   und der Verwendungszweck wird nicht gespeichert. Die Regeln stehen unter
+   „Ausgeblendet“ und lassen sich dort wieder entfernen.
+3. Der Rest steht unter **Zahlungen → Zur Klärung**: „Zuordnen“ (die Liste der
+   offenen Rechnungen lässt sich durchsuchen — Stück der Rechnungsnummer, Name
+   oder Betrag — und per Klick auf eine Spalte sortieren; Rechnung anklicken,
+   dann wird gebucht), „in Odoo erledigt“ (schon von Hand gebucht) oder
    „ignorieren“ (gehört zu keiner Rechnung).
 4. **Den Auszug nicht zusätzlich in Odoo importieren** — sonst stehen die
    Zahlungen doppelt.

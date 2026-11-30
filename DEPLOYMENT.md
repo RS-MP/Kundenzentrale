@@ -23,6 +23,66 @@ Option dokumentiert.
 
 ## Nachzuziehende Schritte (Testbetrieb → Server)
 
+- [ ] **Kundennummern: altes CRM bleibt der Zähler, Rückschreiben nach Odoo (30.11.2026):**
+  Publish wie üblich, die Migration `KundennummernVergabe` läuft beim Start (drei Spalten an
+  `Kunden`, nichts wird umgebaut). Solange nichts eingerichtet ist, ändert sich für die
+  Anwender nur die Anzeige: Kunden ohne KundenNr zeigen „Kunden-Nr. noch keine (vorläufig …)“.
+  Die Kundennummer entsteht weiter im alten CRM (es läuft wegen der Lizenzverwaltung für
+  ID.prove 2.9x weiter): Die Kundenzentrale sucht dort, übernimmt eine vorhandene Nummer oder
+  legt den Kunden dort an. **In Administration → Odoo → „Kundennummern“ keine Startnummer
+  eintragen** — der eigene Zähler ist erst nach dem Abschalten des alten CRM dran.
+  Skripte: `sql/altes-crm` (in SSMS als Datenbank-Administrator ausführen; sie enthalten
+  bewusst kein `USE` — die Datenbank oben in SSMS auswählen).
+  1. **Kopie der CRM-Datenbank anlegen** (SSMS: `CRM` sichern, als `CRM_Test` wiederherstellen).
+     Alle ersten Versuche laufen nur gegen diese Kopie.
+  2. **Prozeduren in `CRM_Test` anlegen:** `Kundenzentrale-Prozeduren.sql` ausführen. Das Skript
+     prüft zuerst die Struktur (sie ist aus den Programmdateien abgeleitet) und **bricht ab,
+     bevor es etwas anlegt**, wenn eine Spalte fehlt oder ein Pflichtfeld unbekannt ist — dann
+     die Ausgabe unter „Meldungen“ an die Entwicklung geben. Bei Erfolg steht dort im Klartext,
+     was Status 0 und Adresstyp 2 bedeuten und ob es genau einen Mitarbeiter „---“ gibt.
+     An vorhandenen Tabellen und Prozeduren ändert das Skript nichts (nur das neue Schema
+     `Kundenzentrale` mit drei Prozeduren).
+  3. **Recht für das Test-Konto:** `Kundenzentrale-Recht.sql` in `CRM_Test` ausführen, `@konto`
+     = `IIS APPPOOL\Kundenzentrale-Test`. Das Konto darf dort nur die drei Prozeduren
+     ausführen — kein Lesen, kein Schreiben an Tabellen, kein Kennwort.
+  4. **Testsystem verbinden:** in `C:\Kundenzentrale-Test\appsettings.Production.json` ergänzen
+     (ein Testsystem nimmt nur eine Datenbank an, deren Name „Test“ enthält):
+     ```json
+     "AltCrm": {
+       "Verbindung": "Server=RS-W2019-01;Database=CRM_Test;Trusted_Connection=True;Encrypt=True;TrustServerCertificate=True"
+     }
+     ```
+     App-Pool „Kundenzentrale-Test“ neu starten. Kontrolle: Administration → Odoo →
+     „Kundennummern“ zeigt „Zähler: altes CRM“ und „verbunden mit der Datenbank CRM_Test ·
+     höchste Kundennummer dort … · Ersatz-Mitarbeiter „---“ vorhanden“.
+  5. **Durchspielen im Testsystem:** Akte eines Kunden mit vorläufiger Nummer →
+     „Kundennummer vergeben“ → Fenster mit Treffern. Einmal eine Nummer übernehmen, einmal
+     „Neu anlegen“. Danach in `CRM_Test` nachsehen (oder die Kopie kurz im alten CRM
+     einhängen): Kunde mit Status wie bei „Interessent erfassen“, Hauptansprechpartner,
+     Adress-Eintrag, Historie. Mit Schreibziel „Odoo-Testdatenbank“ muss die Nummer am Kontakt
+     in der Odoo-Testdatenbank stehen; die Akte zeigt weiter „noch nicht in Odoo“, weil das
+     echte Odoo sie noch nicht hat.
+  6. **Produktivsystem:** Schritte 2 und 3 gegen `CRM` wiederholen (`@konto` =
+     `IIS APPPOOL\Kundenzentrale`), in `C:\Kundenzentrale\appsettings.Production.json` dieselbe
+     Sektion mit `Database=CRM` eintragen, App-Pool neu starten, Kontrolle wie in Schritt 4.
+     Das Produktivsystem lehnt eine Kopie als Zähler ab.
+  7. **Odoo:** Schreibziel auf „Odoo-Produktiv-Datenbank“ stellen (Administration →
+     Odoo-Testdatenbank), sonst werden die Nummern nur vergeben und stehen als „noch nicht in
+     Odoo“ in der Liste. Der API-Benutzer braucht Schreibrecht auf Kontakte (bisher nutzt das
+     Produktiv-Schreiben den Key der Lese-Anbindung — der eigene Schreib-Benutzer ist weiter
+     offen). Nachzügler: Administration → Odoo → „Kundennummern“ → „Jetzt in Odoo eintragen“.
+  **Für die Anwender:** Im alten CRM darf weiter angelegt werden; wer einen Kunden schon dort
+  angelegt hat, übernimmt dessen Nummer im Fenster. Die KundenNr in Odoo nicht mehr von Hand
+  eintragen — das macht die Kundenzentrale.
+  **Nicht zurückdrehbar:** Eine vergebene Nummer bleibt vergeben; ein im alten CRM angelegter
+  Eintrag bleibt dort stehen.
+  **Später, wenn das alte CRM abgeschaltet wird:** `AltCrm:Verbindung` leeren, App-Pool neu
+  starten, dann in Administration → Odoo → „Kundennummern“ die höchste Nummer + 1 eintragen
+  („Vergabe einschalten“). Nach einem Produktiv-Reset (Nummernkreise beginnen bei 1) gilt der
+  eigene Zähler wieder als nicht eingerichtet.
+  **Rückbau im alten CRM:** die drei Prozeduren und das Schema `Kundenzentrale` löschen, den
+  Datenbank-Benutzer des App-Pool-Kontos entfernen (steht in den Skripten).
+
 - [ ] **Verträge versenden, Unterschrift als Freigabe, Administration mit Kacheln (27.11.2026):**
   Publish wie üblich, die Migration `SchrittVertrag` läuft beim Start (eine Spalte an `Aufgaben`,
   nichts wird umgebaut). Danach:
@@ -37,9 +97,43 @@ Option dokumentiert.
      wählen → „World-Check-Daten freischalten“ bleibt gesperrt. In der Vertragsakte
      „Unterzeichnet am“ eintragen **und** die unterschriebene Datei als Version hinzufügen →
      der Schritt erledigt sich, die Freischaltung wird frei.
+     Solange der Schritt offen ist, muss am Kunden das **rote Band mit Schloss** stehen
+     („Noch nicht erlaubt: …“ — Akte, Mail-Fenster, Vorgang, Aufgaben) und in der Kundenliste
+     das Abzeichen „🔒 Gesperrt: …“; nach der Unterschrift ist beides weg. Keine Migration dafür.
+     **Vertrag per E-Mail zurück (Outlook-Add-in):** Statt der beiden Handgriffe in der
+     Vertragsakte eine Mail mit PDF-Anhang vom Ansprechpartner des Kunden öffnen → Add-in →
+     „Unterschriebenen Vertrag ablegen“. Zu prüfen, weil nur mit echtem Outlook möglich: Gibt
+     Outlook dem Add-in den Anhang (neues Outlook, Outlook im Web, klassisches Outlook)? Liegt
+     die Datei danach neben dem Entwurf in der Vertragsablage (das App-Pool-Konto braucht dort
+     **Schreibrecht**)? Zeigt der Aufgabenbereich noch den alten Stand, Outlook neu starten —
+     ein neues Manifest ist nicht nötig. Zum Gegentest denselben Entwurf unverändert als Anhang:
+     Er muss abgewiesen werden.
+     **Vertrag von vor der Kundenzentrale (27.11.2026, zweiter Publish des Tages):** Der Block
+     steht jetzt bei jedem gefundenen Kunden, sobald die Mail ein PDF hat — erkennbar am Satz
+     ganz unten „… auch ein Vertrag von vor der Kundenzentrale.“ Im Testsystem mit einer echten
+     Mail prüfen: Feld „Vertrag“ → „Neues Dokument in …“ bzw. „Neue Vertragsakte anlegen“,
+     Dokumentart und Titel, zwei Klicks. Danach in der Vertragsakte nachsehen: Dokument mit
+     „Unterzeichnet am“, Datei im **Zielverzeichnis der Vertragserzeugung** (Administration →
+     Verzeichnisse; es muss unterhalb der Vertragsablage liegen und für das App-Pool-Konto
+     beschreibbar sein — sonst kommt „Es gibt kein erreichbares Verzeichnis …“). Eine neue
+     Akte zieht eine Nummer aus dem Nummernkreis „Vertrag“ und ist „Aktiv“; Laufzeit und
+     Kündigungsfrist von Hand nachtragen. Dieselbe Mail ein zweites Mal ablegen muss mit
+     „schon abgelegt“ abgewiesen werden.
   3. **Administration:** öffnet jetzt mit Kacheln; jedes Thema hat eine eigene Seite.
-  **Nicht geprüft:** der Knopf „Per E-Mail senden“ im Fenster „Vertrag aus Vorlage“ (lokal gibt
-  es keine Vorlagen-Ablage) und das Anhängen der Vertrags-PDF beim Senden (braucht Microsoft).
+  **Fehler behoben (27.11.2026, von MP auf dem Server gemeldet):** „Per E-Mail senden“ im
+  Fenster „Vertrag aus Vorlage“ sprang nur zum Kunden zurück, das Mail-Fenster ging nicht auf
+  (die Akte lud neu und baute den Verlauf ab, das Fenster wurde am alten Verlauf geöffnet).
+  Jetzt öffnet es sich, sobald die Akte wieder steht — bitte auf dem Server nachprüfen, dabei
+  auch, ob der neue Vertrag im Mail-Fenster schon als Anhang angehakt ist (lokal nicht
+  prüfbar, dort ist die Outlook-Anbindung nicht eingerichtet).
+  **„In Outlook öffnen“ ohne „Senden“ (27.11.2026, von MP gemeldet):** Der Verweis von Microsoft
+  öffnete den Entwurf in Outlook im Web nur zum Lesen (unten nur „Weiterleiten“). Die
+  Kundenzentrale öffnet jetzt die Schreibansicht (`…/mail/deeplink/compose/…` statt `…/read/…`,
+  `outlook-entwurf.js`). Das ist **von Microsoft nicht dokumentiert** und lokal nicht prüfbar —
+  bitte auf dem Server testen, auch ein zweites Mal (laut Berichten geht beim allerersten Aufruf
+  im Browser manchmal noch die Leseansicht auf). Bleibt es bei der Leseansicht: Stift
+  „Bearbeiten“ in Outlook oder Ordner „Entwürfe“ — der Hinweis steht jetzt auch im Fenster.
+  **Nicht geprüft:** das Anhängen der Vertrags-PDF beim Senden (braucht Microsoft).
   Lokal geprüft: Liste der Verträge im Mail-Fenster, Sperre und Freigabe am Vorgang, Kacheln.
 
 - [ ] **Bedienung, erster Block (26.11.2026):** nur `publish`, keine Migration, keine
@@ -170,7 +264,9 @@ Option dokumentiert.
   `Verkauf.*` und `Zahlungen.*`). Danach unter Administration → „Offene Angebote und Kontoauszüge“:
   1. **Empfänger** der beiden Übersichten eintragen (`Verkauf.BerichtEmpfaenger`,
      `Zahlungen.Empfaenger`) und mit „Übersicht … jetzt senden“ prüfen.
-  2. **Eingangsordner** für Kontoauszüge anlegen und eintragen. NTFS-Rechte: nur Buchhaltung
+  2. **Eingangsordner — seit 27.11.2026 freiwillig:** Der gewöhnliche Weg ist der Knopf
+     „Kontoauszug auswählen …“ auf der Seite „Zahlungen“ (keine Einrichtung, die Datei wird
+     nicht gespeichert). Wer zusätzlich einen Ordner will: anlegen und eintragen. NTFS-Rechte: nur Buchhaltung
      (Ändern) und das Konto des App-Pools (Ändern — es verschiebt die Dateien nach `verarbeitet`).
      Der Ordner enthält vollständige Auszüge, also auch Gehaltszahlungen.
   3. **Rolle Buchhaltung** an die Personen vergeben, die die Seite „Zahlungen“ sehen sollen.
@@ -178,11 +274,30 @@ Option dokumentiert.
      übernehmen“. Liest der Odoo-Benutzer der Anbindung `mail.template` nicht, meldet die
      Übernahme das im Klartext.
   5. **Buchen in Odoo zuerst gegen die Testdatenbank:** Administration → Odoo-Testdatenbank,
-     Schreibziel „Test“. Einen Auszug mit einer bekannten offenen Rechnung einlesen und in Odoo
+     Schreibziel „Test“. Einen Auszug mit einer bekannten offenen Rechnung einlesen
+     („Kontoauszug auswählen …“; lokal nur mit erfundener Datei und ohne Odoo geprüft) und in Odoo
      prüfen: Zahlung am richtigen Journal, Rechnung „bezahlt“ bzw. „in Zahlung“. Gibt es mehrere
      Bankjournale, den Namen unter `Zahlungen.OdooJournal` eintragen. Erst danach „Produktiv“.
      In der Testdatenbank Gebuchtes lässt sich auf der Seite „Zahlungen“ zurück in die Klärung legen.
+     **Achtung beim Probebetrieb:** Die Testdatenbank ist eine Kopie — Rechnungen, die nach der
+     Kopie entstanden sind, kennt sie nicht. Solche Eingänge bleiben mit dem Hinweis „Richtig
+     zugeordnet …, aber nicht gebucht“ in der Klärung (so beim ersten Versuch am 27.11.2026).
+     Zum Prüfen des Buchens eine Rechnung nehmen, die älter ist als die Kopie, oder die
+     Testdatenbank neu kopieren.
   6. Ab dann den Kontoauszug **nicht mehr in Odoo importieren** (sonst doppelte Eingänge).
+  7. **„Zahler immer ausblenden“ (27.11.2026): Dieser Publish bringt eine Migration mit**
+     (`AusgeblendeteZahler`, eine neue Tabelle, sonst nichts) — sie läuft beim Start von selbst.
+     Danach bei einem Eingang ohne Rechnung (z. B. Krankenkasse) „Zahler immer ausblenden“
+     probieren; die Regel steht dann unter „Ausgeblendet“.
+  8. **„In Odoo schon bezahlt“ (27.11.2026) — nur gegen ein nachgestelltes Odoo geprüft, auf dem
+     Server nachsehen:** Nach dem Einspielen den Auszug noch einmal auswählen. Eingänge, deren
+     Rechnung in Odoo von Hand als bezahlt gebucht ist, müssen aus der Klärung verschwinden und
+     unter „Gebucht in den letzten 60 Tagen“ mit „in Odoo schon bezahlt“ stehen. Erscheint statt
+     dessen die Meldung „Odoo gibt die Zahlungen an bezahlten Rechnungen nicht heraus“, fehlt dem
+     Odoo-Benutzer der Anbindung das Leserecht auf den Ausgleich (`account.partial.reconcile`,
+     in Odoo Teil der Rolle „Abrechnung“). Steht bei einem Eingang „… ließ sich nicht lesen“
+     oder ein unerwarteter Tag, bitte ein Beispiel melden — dann speichert diese Odoo-Fassung
+     den Ausgleich anders, als ich annehme.
 
 - [ ] **Margenrechner: Einkaufsstaffel oberhalb von 5 Mio. Cases berichtigen (25.11.2026):**
   Kein Publish, keine Migration — nur Datenpflege auf dem Server. Die HTML-Vorlage rechnet

@@ -57,7 +57,8 @@ public static class OffenePosten
 /// <param name="Gebucht">Die Zahlung steht in Odoo, die Rechnung ist ausgeglichen.</param>
 /// <param name="Unklar">Odoo wurde zum Buchen aufgerufen, das Ergebnis ist nicht gesichert — nie automatisch wiederholen.</param>
 /// <param name="Meldung">Für die Oberfläche; enthält nie Odoos Rohantwort.</param>
-public sealed record BuchungsErgebnis(bool Gebucht, bool Unklar, int? ZahlungId, string Meldung);
+/// <param name="RechnungFehlt">Die Zieldatenbank kennt die Rechnung nicht — bei der Testdatenbank heißt das meist: Die Kopie ist älter als die Rechnung.</param>
+public sealed record BuchungsErgebnis(bool Gebucht, bool Unklar, int? ZahlungId, string Meldung, bool RechnungFehlt = false);
 
 /// <summary>
 /// Registriert einen Zahlungseingang an einer Rechnung in Odoo — derselbe Weg wie der Knopf
@@ -81,7 +82,7 @@ public static class ZahlungsBucher
             }],
             new Dictionary<string, object> { ["fields"] = new[] { "id", "amount_residual", "payment_state", "currency_id" }, ["limit"] = 2 });
         if (treffer.ValueKind != JsonValueKind.Array || treffer.GetArrayLength() == 0)
-            return Abgelehnt($"Die Rechnung {rechnung} gibt es in dieser Odoo-Datenbank nicht (oder sie ist nicht gebucht).");
+            return Abgelehnt($"Die Rechnung {rechnung} gibt es in dieser Odoo-Datenbank nicht (oder sie ist nicht gebucht).") with { RechnungFehlt = true };
         if (treffer.GetArrayLength() > 1)
             return Abgelehnt($"Die Rechnungsnummer {rechnung} ist in Odoo nicht eindeutig.");
         var move = treffer[0];

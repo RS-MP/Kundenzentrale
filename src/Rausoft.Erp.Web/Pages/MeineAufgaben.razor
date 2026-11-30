@@ -109,7 +109,9 @@
                         }
                         @foreach (var hinweis in a.KundenHinweise ?? [])
                         {
-                            <div class="vg-hinweis-zeile" style="max-width:none" title="Hinweis am Kunden: @hinweis">⚠ <span>@hinweis</span></div>
+                            @* Automatische Sperren kommen schon mit Schloss vom Server und stehen rot *@
+                            var sperre = hinweis.StartsWith("🔒");
+                            <div class="vg-hinweis-zeile @(sperre ? "sperre" : "")" style="max-width:none" title="@(sperre ? "Sperre am Kunden" : "Hinweis am Kunden"): @hinweis">@(sperre ? "" : "⚠ ")<span>@hinweis</span></div>
                         }
                         @if (_offenId == a.Id && _meldung is not null)
                         {

@@ -43,7 +43,26 @@ else
                 }
                 <span class="trenn">·</span>
             }
-            Kunden-Nr. <b>@_kunde.Kundennummer</b>
+            @if (_kunde.KundennummerVorlaeufig)
+            {
+                @* Ohne KundenNr aus Odoo gekommen: Die Odoo-Nummer ist nur ein Platzhalter — die echte gibt es hier auf Knopfdruck *@
+                <span title="Der Kunde hat noch keine Kundennummer. Bis dahin steht hier die Nummer des Odoo-Kontakts.">Kunden-Nr. <b class="warntext">noch keine</b> (vorläufig @_kunde.Kundennummer)</span>
+                @if (_kunde.KundennummerVergabeEingerichtet)
+                {
+                    <button class="knopf klein" style="margin-left:8px" disabled="@_nummerSende" @onclick="KundennummerVergebenAsync"
+                            title="@(_kunde.KundennummerAusAltCrm ? "Im alten CRM nachsehen, eine vorhandene Nummer übernehmen oder neu anlegen — und am Odoo-Kontakt eintragen" : "Nächste fortlaufende Kundennummer vergeben und am Odoo-Kontakt eintragen")">Kundennummer vergeben</button>
+                }
+            }
+            else
+            {
+                <span>Kunden-Nr. <b>@_kunde.Kundennummer</b></span>
+                @if (_kunde.KundennummerOdooOffen)
+                {
+                    <span class="warntext" style="margin-left:6px" title="@_kunde.KundennummerOdooHinweis">noch nicht in Odoo</span>
+                    <button class="knopf sekundaer klein" style="margin-left:8px" disabled="@_nummerSende" @onclick="KundennummerNachOdooAsync"
+                            title="@(_kunde.KundennummerOdooHinweis ?? "Kundennummer am Odoo-Kontakt eintragen")">In Odoo eintragen</button>
+                }
+            }
             @if (_kunde.Betriebsart is not null)
             {
                 <span class="trenn">·</span>@_kunde.Betriebsart
@@ -88,6 +107,10 @@ else
             <button class="knopf sekundaer klein" style="margin-left:10px" @onclick="MerkmaleOeffnenAsync"
                     title="Merkmale (z. B. Insolvenz, Einmalkauf), Server und Mandanten-Kennung, Individualentwicklung ändern">✎ Merkmale &amp; Server</button>
         </p>
+        @if (_nummerMeldung is not null)
+        {
+            <div class="status @(_nummerGut ? "gut" : "warnung")" style="font-size:13px; white-space:normal; margin:4px 0">@_nummerMeldung</div>
+        }
         @* Alles, was man für den Kunden tun kann, an einer Stelle — nicht verteilt auf die Blöcke darunter *@
         <div class="akte-aktionen">
             <button class="knopf" @onclick="() => _verlauf?.MailOeffnen()" title="E-Mail an den Kunden — senden oder in Outlook öffnen">✉ E-Mail</button>
@@ -299,6 +322,12 @@ else
     </div>
 }
 
+@if (_nummerFenster && _kunde is not null)
+{
+    <KundennummerAltCrmFenster KundeId="Id" Firmenname="@_kunde.Firmenname"
+                               Geschlossen="() => _nummerFenster = false" Vergeben="KundennummerVergebenAusFensterAsync" />
+}
+
 @if (_fensterOffen && _kunde is not null)
 {
     <VertragAusVorlageFenster KundeId="Id" Vorlagen="_vorlagen" Abos="_abos"
@@ -349,6 +378,7 @@ else
     protected override async Task OnParametersSetAsync()
     {
         _fehler = null;
+        _nummerMeldung = null;
         _kunde = null;
         _weitereOffen = false;
         try
@@ -430,8 +460,34 @@ else
     /// <summary>Nach dem Erzeugen gleich senden: Fenster zu, Akte neu laden, Mail-Fenster mit den neuen Verträgen als Anhang.</summary>
     private async Task VertraegeSendenAsync(List<int> vertragIds)
     {
+        // Erst vormerken, dann laden: Beim Neuladen zeigt die Seite kurz „Lade …“, der Verlauf
+        // wird dabei abgebaut und neu aufgebaut. Ein Aufruf direkt hier träfe noch den alten,
+        // schon abgebauten Verlauf — das Mail-Fenster ginge nie auf (Fehler vom 27.11.2026).
+        _mailNachLaden = (Id, vertragIds);
         await FensterGeschlossenAsync(true);
-        _verlauf?.MailOeffnen(vertragIds);
+        // Ließ sich die Akte nicht neu laden, bleibt nichts vorgemerkt — sonst ginge das Fenster später unvermittelt auf
+        if (_kunde is null)
+            _mailNachLaden = null;
+    }
+
+    /// <summary>Verträge, mit denen das Mail-Fenster aufgehen soll, sobald die Akte dieses Kunden wieder steht.</summary>
+    private (int KundeId, List<int> VertragIds)? _mailNachLaden;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (_mailNachLaden is not { } vorgemerkt)
+            return;
+        // Inzwischen bei einem anderen Kunden: Die Verträge gehören nicht hierher
+        if (vorgemerkt.KundeId != Id)
+        {
+            _mailNachLaden = null;
+            return;
+        }
+        // „_kunde“ ist während des Ladens leer — dann steht der neue Verlauf noch nicht
+        if (_kunde is null || _fensterOffen || _verlauf is null)
+            return;
+        _mailNachLaden = null;
+        _verlauf.MailOeffnen(vorgemerkt.VertragIds);
     }
 
     private async Task FensterGeschlossenAsync(bool erstellt)
@@ -459,6 +515,64 @@ else
         catch (Exception ex)
         {
             _fehler = $"Server-Zuordnung fehlgeschlagen: {ex.Message}";
+        }
+    }
+
+    private bool _nummerSende;
+    private bool _nummerGut;
+    private string? _nummerMeldung;
+
+    private bool _nummerFenster;
+
+    private async Task KundennummerVergebenAusFensterAsync(KundennummerErgebnis ergebnis)
+    {
+        _nummerFenster = false;
+        await OnParametersSetAsync();
+        (_nummerGut, _nummerMeldung) = (!ergebnis.OdooOffen, ergebnis.Meldung);
+    }
+
+    private async Task KundennummerVergebenAsync()
+    {
+        if (_kunde!.KundennummerAusAltCrm)
+        {
+            // Das alte CRM zählt: erst dort suchen — das Fenster zeigt Treffer und die Neuanlage
+            _nummerMeldung = null;
+            _nummerFenster = true;
+            return;
+        }
+        if (!await JS.InvokeAsync<bool>("confirm",
+                $"Für „{_kunde!.Firmenname}“ die nächste Kundennummer vergeben und in Odoo eintragen?\n\nDas lässt sich nicht rückgängig machen."))
+            return;
+        await KundennummerAsync($"api/kunden/{Id}/kundennummer");
+    }
+
+    private Task KundennummerNachOdooAsync() => KundennummerAsync($"api/kunden/{Id}/kundennummer/odoo");
+
+    private async Task KundennummerAsync(string adresse)
+    {
+        _nummerMeldung = null;
+        _nummerSende = true;
+        try
+        {
+            var antwort = await Http.PostAsync(adresse, null);
+            if (antwort.IsSuccessStatusCode)
+            {
+                var ergebnis = await antwort.Content.ReadFromJsonAsync<KundennummerErgebnis>();
+                await OnParametersSetAsync();
+                (_nummerGut, _nummerMeldung) = (ergebnis is { OdooOffen: false }, ergebnis?.Meldung);
+            }
+            else
+            {
+                (_nummerGut, _nummerMeldung) = (false, await antwort.Content.ReadAsStringAsync());
+            }
+        }
+        catch (Exception ex)
+        {
+            (_nummerGut, _nummerMeldung) = (false, $"Kundennummer: {ex.Message}");
+        }
+        finally
+        {
+            _nummerSende = false;
         }
     }
 

@@ -69,6 +69,10 @@
                                 {
                                     <span class="krittext" style="margin-left:8px; font-size:12.5px">@kunde.Merkmale</span>
                                 }
+                                @if (kunde.Sperre is not null)
+                                {
+                                    <span class="sperr-abzeichen" title="@kunde.SperreText">🔒 @kunde.Sperre</span>
+                                }
                                 @if (Nebenzeile(kunde) is { } neben)
                                 {
                                     <div class="neben">@neben</div>

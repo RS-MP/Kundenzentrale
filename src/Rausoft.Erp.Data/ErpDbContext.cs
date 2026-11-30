@@ -43,6 +43,7 @@ public class ErpDbContext(
     public DbSet<TextbausteinAnhang> TextbausteinAnhaenge => Set<TextbausteinAnhang>();
     public DbSet<Ausgangsmail> Ausgangsmails => Set<Ausgangsmail>();
     public DbSet<Bankumsatz> Bankumsaetze => Set<Bankumsatz>();
+    public DbSet<AusgeblendeterZahler> AusgeblendeteZahler => Set<AusgeblendeterZahler>();
 
     // Kontakte
     public DbSet<Kunde> Kunden => Set<Kunde>();
@@ -317,6 +318,15 @@ public class ErpDbContext(
             e.HasOne(u => u.ZugeordnetVon).WithMany().HasForeignKey(u => u.ZugeordnetVonId).OnDelete(DeleteBehavior.NoAction);
         });
 
+        modelBuilder.Entity<AusgeblendeterZahler>(e =>
+        {
+            e.ToTable("AusgeblendeteZahler");
+            e.Property(z => z.Schluessel).HasMaxLength(200);
+            e.HasIndex(z => z.Schluessel).IsUnique();
+            e.Property(z => z.Name).HasMaxLength(200);
+            e.HasOne(z => z.ErstelltVon).WithMany().HasForeignKey(z => z.ErstelltVonId).OnDelete(DeleteBehavior.NoAction);
+        });
+
         modelBuilder.Entity<AktivitaetAnhang>(e =>
         {
             e.Property(a => a.Dateiname).HasMaxLength(300);
@@ -401,6 +411,7 @@ public class ErpDbContext(
             e.HasIndex(k => k.Kundennummer).IsUnique();
             e.HasIndex(k => k.OdooId).IsUnique().HasFilter("[OdooId] IS NOT NULL");
             e.Property(k => k.Kundennummer).HasMaxLength(20);
+            e.Property(k => k.KundennummerOdooHinweis).HasMaxLength(500);
             e.Property(k => k.UStIdNr).HasMaxLength(20);
             e.Property(k => k.Merkmale).HasMaxLength(500);
             e.Property(k => k.Individualentwicklung).HasMaxLength(2000);

@@ -132,14 +132,25 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
 
     // --- Achtung-Hinweise ----------------------------------------------------------------
 
-    /// <summary>Hinweise am Kunden, die jeder sehen muss, der mit ihm zu tun hat — ältester zuerst.</summary>
+    /// <summary>
+    /// Hinweise am Kunden, die jeder sehen muss, der mit ihm zu tun hat. Zuerst die automatischen
+    /// Sperren (unterschriebener Vertrag fehlt — z. B. „World-Check-Daten noch nicht freischalten“),
+    /// dann die von Hand gesetzten, ältester zuerst.
+    /// </summary>
     [HttpGet("{id:int}/hinweise")]
-    public async Task<ActionResult<List<KundenHinweisEintrag>>> Hinweise(int id, CancellationToken ct) =>
-        Ok(await db.KundenHinweise.AsNoTracking()
+    public async Task<ActionResult<List<KundenHinweisEintrag>>> Hinweise(int id, [FromServices] FreigabesperrenDienst sperren, CancellationToken ct)
+    {
+        var jetzt = DateTime.UtcNow;
+        var liste = (await sperren.FuerKundenAsync([id], ct))[id]
+            .Select(s => new KundenHinweisEintrag(0, s.Text, jetzt, null, s.VorgangId, s.Vorgang))
+            .ToList();
+        liste.AddRange(await db.KundenHinweise.AsNoTracking()
             .Where(h => h.KundeId == id)
             .OrderBy(h => h.ErstelltAm).ThenBy(h => h.Id)
-            .Select(h => new KundenHinweisEintrag(h.Id, h.Text, h.ErstelltAm, h.ErstelltVon != null ? h.ErstelltVon.Anzeigename : null))
+            .Select(h => new KundenHinweisEintrag(h.Id, h.Text, h.ErstelltAm, h.ErstelltVon != null ? h.ErstelltVon.Anzeigename : null, null, null))
             .ToListAsync(ct));
+        return Ok(liste);
+    }
 
     /// <summary>Hinweis setzen — jeder aktive Mitarbeiter; wer es war, steht im Verlauf.</summary>
     [HttpPost("{id:int}/hinweise")]

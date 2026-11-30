@@ -486,6 +486,8 @@ $RECYCLE.BIN/
 .dev-ablage/
 .dev-vertraulich/
 .dev-testsystem/
+# Kopie der Programmdateien des alten CRM (nur zum Nachlesen, enthält eine Web.config)
+.dev-altcrm/
 
 # Telerik: Lizenzschluessel und Offline-Pakete bleiben lokal (nie ins Repo)
 TelerikPDF/

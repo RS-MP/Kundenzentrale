@@ -179,6 +179,71 @@ public class ZahlungUndVerkaufOdooTests
     }
 
     [Fact]
+    public async Task BezahlteRechnungenWerdenNurGelesenUndNurAbDemStichtag()
+    {
+        var odoo = new Attrappe((_, _, _, _) => new object[]
+        {
+            new Dictionary<string, object>
+            {
+                ["id"] = 77, ["name"] = "RE/2026/00200", ["partner_id"] = new object[] { 8, "Muster GmbH, Erika Beispiel" },
+                ["commercial_partner_id"] = new object[] { 5, "Muster GmbH" }, ["amount_total"] = 160.83,
+                ["currency_id"] = new object[] { 1, "EUR" }, ["payment_reference"] = "RE/2026/00200",
+            },
+        });
+
+        var r = Assert.Single(await BezahlteRechnungen.LadenAsync(odoo, new DateOnly(2025, 10, 23)));
+
+        Assert.Equal((77, "RE/2026/00200", "Muster GmbH", 5, 160.83m, "EUR"), (r.Id, r.Nummer, r.Kunde, r.FirmaId, r.Betrag, r.Waehrung));
+        var aufruf = Assert.Single(odoo.Aufrufe);
+        Assert.Equal(("account.move", "search_read"), (aufruf.Modell, aufruf.Methode));
+        var filter = (object[])aufruf.Args[0];
+        Assert.Equal(new object[] { "payment_state", "in", new[] { "paid", "in_payment" } }, (object[])filter[2]);
+        Assert.Equal(new object[] { "invoice_date", ">=", "2025-10-23" }, (object[])filter[3]);
+    }
+
+    [Fact]
+    public async Task ZahlungenAnBezahltenRechnungenKommenAusDemAusgleich()
+    {
+        // Rechnung 77 mit zwei Ausgleichen (Zahlung und Gutschrift), Rechnung 78 mit einem; Zeile 903 gehört zu keiner gefragten Rechnung
+        var odoo = new Attrappe((modell, methode, _, _) => (modell, methode) switch
+        {
+            ("account.partial.reconcile", "search_read") => new object[]
+            {
+                new Dictionary<string, object> { ["id"] = 1, ["debit_move_id"] = new object[] { 901, "RE/2026/00200" }, ["amount"] = 140.83, ["max_date"] = "2026-11-27" },
+                new Dictionary<string, object> { ["id"] = 2, ["debit_move_id"] = new object[] { 901, "RE/2026/00200" }, ["amount"] = 20.0, ["max_date"] = "2026-11-20" },
+                new Dictionary<string, object> { ["id"] = 3, ["debit_move_id"] = new object[] { 902, "RE/2026/00201" }, ["amount"] = 50.0, ["max_date"] = "2026-11-25" },
+                new Dictionary<string, object> { ["id"] = 4, ["debit_move_id"] = new object[] { 903, "fremd" }, ["amount"] = 9.0, ["max_date"] = "2026-11-25" },
+                new Dictionary<string, object> { ["id"] = 5, ["debit_move_id"] = new object[] { 902, "RE/2026/00201" }, ["amount"] = 1.0, ["max_date"] = false },
+            },
+            ("account.move.line", "read") => new object[]
+            {
+                new Dictionary<string, object> { ["id"] = 901, ["move_id"] = new object[] { 77, "RE/2026/00200" } },
+                new Dictionary<string, object> { ["id"] = 902, ["move_id"] = new object[] { 78, "RE/2026/00201" } },
+                new Dictionary<string, object> { ["id"] = 903, ["move_id"] = new object[] { 99, "fremd" } },
+            },
+            _ => throw new InvalidOperationException($"Unerwarteter Aufruf {modell}.{methode}"),
+        });
+
+        var zahlungen = await BezahlteRechnungen.ZahlungenAsync(odoo, [77, 78]);
+
+        Assert.Equal(2, zahlungen.Count);
+        Assert.Equal([new(140.83m, new DateOnly(2026, 11, 27)), new(20m, new DateOnly(2026, 11, 20))], zahlungen[77]);
+        // Ohne Tag ist ein Ausgleich nicht verwertbar
+        Assert.Equal(new Rausoft.Erp.Domain.Zahlungen.OdooZahlung(50m, new DateOnly(2026, 11, 25)), Assert.Single(zahlungen[78]));
+        // Geschrieben wird nichts: nur search_read und read
+        Assert.All(odoo.Aufrufe, a => Assert.Contains(a.Methode, new[] { "search_read", "read" }));
+    }
+
+    [Fact]
+    public async Task OhneRechnungenWirdOdooNichtGefragt()
+    {
+        var odoo = new Attrappe((_, _, _, _) => throw new InvalidOperationException("darf nicht gerufen werden"));
+
+        Assert.Empty(await BezahlteRechnungen.ZahlungenAsync(odoo, []));
+        Assert.Empty(odoo.Aufrufe);
+    }
+
+    [Fact]
     public async Task OffeneAngeboteUndAuftraegeMitFirmaVerkaeuferUndRechnung()
     {
         var odoo = new Attrappe((modell, methode, _, _) => (modell, methode) switch

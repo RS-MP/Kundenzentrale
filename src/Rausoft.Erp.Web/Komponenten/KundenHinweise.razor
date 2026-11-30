@@ -5,7 +5,20 @@
 @if (_hinweise.Count > 0 || _neu)
 {
     <div class="kd-hinweise">
-        @foreach (var h in _hinweise)
+        @* Automatische Sperren zuerst: unterschriebener Vertrag fehlt. Sie lassen sich nicht entfernen
+           und verschwinden von selbst, sobald die unterschriebene Fassung vorliegt. *@
+        @foreach (var s in _hinweise.Where(h => h.SperreVorgangId is not null))
+        {
+            <div class="vg-hinweis sperre" title="Automatische Sperre aus dem Vorgang „@s.SperreVorgang“ — verschwindet von selbst, sobald der unterschriebene Vertrag vorliegt (Unterschrift erfasst und unterschriebene Datei abgelegt).">
+                <span>🔒</span>
+                <span class="txt">@if (Vorsatz is not null) { <span class="kd-vorsatz">@Vorsatz: </span> }@s.Text</span>
+                @if (s.SperreVorgangId != VorgangId)
+                {
+                    <a class="knopf sekundaer klein" href="vorgaenge/@s.SperreVorgangId">Zum Vorgang</a>
+                }
+            </div>
+        }
+        @foreach (var h in _hinweise.Where(h => h.SperreVorgangId is null))
         {
             <div class="vg-hinweis" title="@Herkunft(h)">
                 <span>⚠</span>
@@ -47,8 +60,14 @@
     /// <summary>Ein Hinweis wurde gesetzt oder entfernt (der Verlauf der Akte hat einen neuen Eintrag).</summary>
     [Parameter] public EventCallback Geaendert { get; set; }
 
+    /// <summary>Steht das Band auf der Seite eines Vorgangs, braucht dessen eigene Sperre keinen Verweis dorthin.</summary>
+    [Parameter] public int? VorgangId { get; set; }
+    /// <summary>Zähler der umgebenden Seite: Ändert er sich, wird neu geladen (eine Sperre kann sich gerade erledigt haben).</summary>
+    [Parameter] public int Stand { get; set; }
+
     private List<KundenHinweisEintrag> _hinweise = [];
     private int _geladenFuer;
+    private int _geladenStand;
     private bool _neu, _speichert;
     private string _text = "";
     private string? _fehler;
@@ -59,7 +78,13 @@
         if (KundeId != _geladenFuer)
         {
             _geladenFuer = KundeId;
+            _geladenStand = Stand;
             _neu = false;
+            await LadenAsync();
+        }
+        else if (Stand != _geladenStand)
+        {
+            _geladenStand = Stand;
             await LadenAsync();
         }
     }

@@ -26,7 +26,7 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
     /// <param name="bereichId">Anderer Bereich als der eigene (z. B. Vertretung); leer = eigener.</param>
     [HttpGet]
     public async Task<ActionResult<AufgabenUebersicht>> Liste(
-        [FromQuery] string sicht = "meine", [FromQuery] int? bereichId = null, CancellationToken ct = default)
+        [FromServices] Dienste.FreigabesperrenDienst sperren, [FromQuery] string sicht = "meine", [FromQuery] int? bereichId = null, CancellationToken ct = default)
     {
         var ich = await angemeldet.IdAsync(ct);
         var meinBereich = ich is null ? null
@@ -67,6 +67,15 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
                 .Select(h => new { h.KundeId, h.Text })
                 .ToListAsync(ct))
             .ToLookup(h => h.KundeId, h => h.Text);
+        // Automatische Sperren (unterschriebener Vertrag fehlt) stehen vor den Hinweisen von Hand
+        var kundenSperren = await sperren.TexteAsync(kundenIds, ct);
+        List<string>? HinweiseZu(int? kundeId)
+        {
+            if (kundeId is not { } kunde)
+                return null;
+            var alle = kundenSperren[kunde].Concat(kundenHinweise is null ? [] : kundenHinweise[kunde]).ToList();
+            return alle.Count == 0 ? null : alle;
+        }
 
         var heute = Heute;
         var istAdmin = await angemeldet.HatRolleAsync(MitarbeiterRolle.Admin, ct);
@@ -93,7 +102,7 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
                 a.Quelle == AktivitaetsQuelle.OdooImport ? "Odoo" : "Kundenzentrale",
                 AufgabenRegeln.DarfAendern(a.VorgangId, a.OdooId),
                 AufgabenRegeln.DarfLoeschen(a.VorgangId, a.OdooId, a.ErstelltVonId, a.ZustaendigId, ich, istAdmin),
-                a.KundeId is { } kunde && kundenHinweise is not null && kundenHinweise.Contains(kunde) ? kundenHinweise[kunde].ToList() : null);
+                HinweiseZu(a.KundeId));
         })
             .OrderBy(z => AufgabenGruppen.Reihenfolge(z.Gruppe))
             .ThenBy(z => z.Faellig ?? DateOnly.MaxValue)

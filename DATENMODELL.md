@@ -34,6 +34,9 @@ Vorgangstypen.
 Zentrale Vergabe (Leitplanke). `Schluessel` (unique, z. B. `Kunde`, `Vertrag`,
 später `Rechnung`), `Praefix`, `NaechsterWert`, `Format` (z. B. `{0:D5}`).
 Vergabe in einer Transaktion mit Rowversion-Check — keine Lücken/Dubletten.
+Ausnahme Kundennummern: Der Kreis `Kunde` (ohne Präfix, Format `D`) überspringt belegte
+Nummern, Lücken sind dort erlaubt; er gilt erst als eingerichtet, wenn ein Admin die nächste
+Nummer eingetragen hat (`Kundennummern` in der Domain).
 
 ### Aktivitaet (Timeline)
 Generische Aktivitäten-Tabelle (Leitplanke) — Phase 1 schreibt bereits
@@ -66,7 +69,10 @@ Leitplanke: **Kunde ≠ Ansprechpartner ≠ Adresse ≠ Rechnungsempfänger.**
 | Feld | Typ | Anmerkung |
 |---|---|---|
 | Id | int PK | |
-| Kundennummer | nvarchar(20), unique | aus Nummernkreis |
+| Kundennummer | nvarchar(20), unique | aus Odoo (KundenNr), aus dem alten CRM (dessen `KundeID`, solange es zählt — `AltCrm`) oder aus dem Nummernkreis `Kunde` (reine Zahl, seit 30.11.2026); ohne KundenNr vorläufig die Odoo-ID |
+| KundennummerVergebenAm | datetime2, null | gesetzt, wenn die Kundenzentrale die Nummer vergeben oder aus dem alten CRM übernommen hat — eine solche Nummer gilt nie als vorläufig |
+| KundennummerOdooOffen | bit | hier vergeben, steht aber noch nicht im echten Odoo |
+| KundennummerOdooHinweis | nvarchar(500), null | Grund dafür (Klartext für die Akte); kurzzeitig auch die Vormerkung „Anlage im alten CRM begonnen …“ |
 | Firmenname | nvarchar(200) | |
 | Kundengruppe | nvarchar(100), null | |
 | Betriebsart | Enum, null | SharedCloud / PrivateCloud / OnPrem |

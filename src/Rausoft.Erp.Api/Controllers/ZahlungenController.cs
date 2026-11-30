@@ -32,6 +32,25 @@ public class ZahlungenController(ZahlungsDienst dienst, AngemeldeterMitarbeiter 
     [HttpPost("einlesen")]
     public async Task<ActionResult<ZahlungsLauf>> Einlesen(CancellationToken ct) => Ok(await dienst.EinlesenAsync(ct));
 
+    /// <summary>
+    /// Kontoauszug von Hand auswählen (MP 27.11.2026) — derselbe Lauf wie aus dem Eingangsordner,
+    /// ohne dass die Datei irgendwo abgelegt wird.
+    /// </summary>
+    [HttpPost("datei")]
+    [RequestSizeLimit(Domain.Zahlungen.KontoauszugLeser.MaxBytes + 100_000)]
+    public async Task<ActionResult<ZahlungsLauf>> Datei(IFormFile? datei, CancellationToken ct)
+    {
+        if (datei is null || datei.Length == 0)
+            return BadRequest("Die Datei ist leer.");
+        if (datei.Length > Domain.Zahlungen.KontoauszugLeser.MaxBytes)
+            return BadRequest($"Die Datei ist größer als {Domain.Zahlungen.KontoauszugLeser.MaxBytes / 1024 / 1024} MB — das ist kein Kontoauszug im Format „CSV-MT940“.");
+        var bytes = new byte[datei.Length];
+        await using (var strom = datei.OpenReadStream())
+            await strom.ReadExactlyAsync(bytes, ct);
+        var (fehler, lauf) = await dienst.DateiVerarbeitenAsync(datei.FileName, bytes, await angemeldet.IdAsync(ct), ct);
+        return lauf is null ? BadRequest(fehler) : Ok(lauf);
+    }
+
     [HttpPost("{id:int}/zuordnen")]
     public async Task<ActionResult<string>> Zuordnen(int id, UmsatzZuordnen daten, CancellationToken ct)
     {
@@ -44,6 +63,18 @@ public class ZahlungenController(ZahlungsDienst dienst, AngemeldeterMitarbeiter 
     [HttpPost("{id:int}/ignorieren")]
     public async Task<IActionResult> Ignorieren(int id, UmsatzIgnorieren daten, CancellationToken ct) =>
         await dienst.IgnorierenAsync(id, daten.Grund, await angemeldet.IdAsync(ct), ct) is { } fehler ? BadRequest(fehler) : NoContent();
+
+    /// <summary>„Diesen Zahler immer ausblenden“ — für Zahler, die nie eine Rechnung bezahlen (Krankenkasse, Finanzamt …).</summary>
+    [HttpPost("{id:int}/zahler-ausblenden")]
+    public async Task<ActionResult<string>> ZahlerAusblenden(int id, CancellationToken ct)
+    {
+        var (ok, meldung) = await dienst.ZahlerAusblendenAsync(id, await angemeldet.IdAsync(ct), ct);
+        return ok ? Ok(meldung) : BadRequest(meldung);
+    }
+
+    [HttpDelete("zahler-regeln/{regelId:int}")]
+    public async Task<IActionResult> ZahlerRegelEntfernen(int regelId, CancellationToken ct) =>
+        await dienst.ZahlerRegelEntfernenAsync(regelId, ct) is { } fehler ? BadRequest(fehler) : NoContent();
 
     [HttpPost("{id:int}/zuruecksetzen")]
     public async Task<IActionResult> Zuruecksetzen(int id, CancellationToken ct) =>

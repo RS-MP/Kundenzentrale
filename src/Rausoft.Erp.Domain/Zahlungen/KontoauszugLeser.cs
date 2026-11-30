@@ -44,6 +44,25 @@ public static class KontoauszugLeser
         }
     }
 
+    /// <summary>
+    /// Vorprüfung einer von Hand ausgewählten Datei (MP 27.11.2026: Datei auswählen statt in den
+    /// Eingangsordner kopieren): leer, zu groß oder erkennbar keine Textdatei — z. B. der
+    /// Kontoauszug als PDF. Alles Weitere sagt <see cref="Lesen"/> (falsches Format, fehlende Spalten).
+    /// </summary>
+    public static string? DateiFehler(byte[] inhalt)
+    {
+        if (inhalt.Length == 0)
+            return "Die Datei ist leer.";
+        if (inhalt.Length > MaxBytes)
+            return $"Die Datei ist größer als {MaxBytes / 1024 / 1024} MB — das ist kein Kontoauszug im Format „CSV-MT940“.";
+        if (inhalt.AsSpan().StartsWith("%PDF-"u8))
+            return "Das ist ein PDF. Bitte den Auszug im Online-Banking als „CSV-MT940“ exportieren.";
+        // Excel-Mappen und andere Binärdateien: Eine CSV-Datei enthält kein Null-Byte
+        if (inhalt.AsSpan(0, Math.Min(inhalt.Length, 4096)).Contains((byte)0))
+            return "Das ist keine Textdatei. Bitte den Auszug im Online-Banking als „CSV-MT940“ exportieren (nicht als Excel-Datei).";
+        return null;
+    }
+
     public static KontoauszugInhalt Lesen(string text)
     {
         var anfang = text.TrimStart();

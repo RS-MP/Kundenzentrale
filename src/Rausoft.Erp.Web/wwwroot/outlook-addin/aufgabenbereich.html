@@ -16,9 +16,18 @@
         .warn { color: #9a5b00; font-weight: 600; }
         .schlecht { color: #b42318; font-weight: 600; }
         .achtung { margin: 6px 0 2px; padding: 6px 9px; border: 1px solid #e3b866; border-radius: 6px; background: #fff6e0; color: #7a4700; font-weight: 600; overflow-wrap: anywhere; }
+        .achtung.sperre { border-color: #e2a39c; background: #fdecea; color: #b42318; }
         a { color: #1d5fa8; }
         button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #b8c0cc; background: #f3f5f8; cursor: pointer; }
         ul { margin: 6px 0 0; padding-left: 18px; }
+        .vertrag { margin: 8px 0 4px; padding: 8px 10px; border: 1px solid #d9dee5; border-radius: 6px; background: #f8fafc; }
+        .vertrag .titel { font-weight: 600; margin-bottom: 4px; }
+        .vertrag label { display: block; color: #6b7280; font-size: 12.5px; margin-top: 6px; }
+        /* Dokumentart und Titel gibt es nur beim neuen Dokument — „display: block“ würde „hidden“ sonst überstimmen */
+        .vertrag label[hidden] { display: none; }
+        .vertrag select, .vertrag input { display: block; width: 100%; box-sizing: border-box; font: inherit; color: #1f2933; margin-top: 2px; padding: 4px 6px; }
+        .vertrag button { margin: 8px 0 4px; }
+        .vertrag button:disabled { opacity: .6; cursor: default; }
     </style>
     <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 </head>
@@ -43,8 +52,8 @@
     </div>
 
     <div class="neben" style="margin-top:12px">
-        Durchstich: Es wird geprüft, ob Outlook die Mail lesen und die Kundenzentrale sie zuordnen kann.
-        Gespeichert wird noch nichts.
+        Die Mail selbst wird noch nicht in die Akte übernommen. Hängt ein unterschriebener Vertrag als
+        PDF an dieser Mail, lässt er sich hier gleich ablegen — auch ein Vertrag von vor der Kundenzentrale.
     </div>
     <script src="aufgabenbereich.js"></script>
 </body>

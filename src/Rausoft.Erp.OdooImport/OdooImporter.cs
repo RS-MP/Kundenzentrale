@@ -12,7 +12,10 @@ namespace Rausoft.Erp.OdooImport;
 ///
 /// Zuordnungsregeln (abgestimmt 2026-08-13):
 /// - Kundennummer: x_studio_kundenr ist maßgeblich; ohne KundenNr gilt die Odoo-ID
-///   (bei Kollision mit einer echten KundenNr mit Präfix "O").
+///   (bei Kollision mit einer echten KundenNr mit Präfix "O") als vorläufige Nummer.
+///   Seit 30.11.2026 vergibt die Kundenzentrale die echte Nummer und trägt sie in Odoo
+///   zurück (<see cref="Kundennummern"/>); der Import nimmt die Markierung „noch nicht
+///   in Odoo“ weg, sobald Odoo dieselbe Nummer führt.
 /// - Namen: x_studio_vorname/x_studio_nachname; Fallback: letztes Wort des
 ///   Namensfelds = Nachname, Rest = Vorname.
 /// - Anrede: x_studio_anrede (Mr./Ms.), Fallback x_title_custom (Mister/Madam/Frau).
@@ -139,17 +142,35 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
                 // Kundennummer nachziehen: Der Kunde wurde ohne KundenNr importiert (Odoo-ID als
                 // Fallback) und hat sie inzwischen in Odoo bekommen. Echte Nummern bleiben unangetastet.
                 var neueKundenNr = Text(firma, "x_studio_kundenr");
-                if (neueKundenNr is not null && IstFallbackNummer(kunde!.Kundennummer, odooId)
-                    && !neueKundenNr.Equals(kunde.Kundennummer, StringComparison.OrdinalIgnoreCase))
+                if (neueKundenNr is not null && neueKundenNr.Equals(kunde!.Kundennummer, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Die in der Kundenzentrale vergebene Nummer ist in Odoo angekommen (zurückgeschrieben
+                    // oder von Hand eingetragen) — die Markierung „noch nicht in Odoo“ hat sich erledigt.
+                    if (kunde.KundennummerOdooOffen)
+                    {
+                        kunde.KundennummerOdooOffen = false;
+                        kunde.KundennummerOdooHinweis = null;
+                        _stat.KundenNummerInOdooAngekommen++;
+                    }
+                }
+                else if (neueKundenNr is not null && !Kundennummern.IstVorlaeufig(kunde!.Kundennummer, odooId, kunde.KundennummerVergebenAm))
+                {
+                    // Echte Nummern bleiben unangetastet — aber zwei verschiedene Nummern sind ein Fall zum Klären.
+                    // Dubletten in Odoo („4711-61917“) sind schon beim ersten Import gemeldet worden.
+                    if (!kunde.Kundennummer.StartsWith($"{neueKundenNr}-", StringComparison.OrdinalIgnoreCase))
+                        _stat.Warnungen.Add($"Kunde '{kunde.Firmenname}' (Odoo-Id {odooId}): in Odoo steht KundenNr '{neueKundenNr}', " +
+                                            $"in der Kundenzentrale '{kunde.Kundennummer}' — bitte klären.");
+                }
+                else if (neueKundenNr is not null)
                 {
                     if (vergebeneNummern.Contains(neueKundenNr))
                     {
                         _stat.Warnungen.Add($"KundenNr '{neueKundenNr}' (Odoo-Id {odooId}) ist bereits vergeben — " +
-                                            $"Kunde behält '{kunde.Kundennummer}'.");
+                                            $"Kunde behält '{kunde!.Kundennummer}'.");
                     }
                     else
                     {
-                        var alt = kunde.Kundennummer;
+                        var alt = kunde!.Kundennummer;
                         vergebeneNummern.Remove(alt);
                         vergebeneNummern.Add(neueKundenNr);
                         kunde.Kundennummer = Kuerzen(neueKundenNr, 20)!;
@@ -382,10 +403,11 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
         var geschrieben = await db.SaveChangesAsync();
         Console.WriteLine($"Gespeichert ({geschrieben} Datensätze inkl. Audit-Log).");
 
-        var maxNummer = await db.Kunden.Select(k => k.Kundennummer).ToListAsync();
-        var maxNumerisch = maxNummer.Select(n => int.TryParse(n, out var z) ? z : 0).DefaultIfEmpty(0).Max();
-        Console.WriteLine($"Höchste numerische Kundennummer: {maxNumerisch} — " +
-            "Nummernkreis 'Kunde' ggf. darüber ansetzen, sobald die Nummernvergabe hierher wandert.");
+        // Vorläufige Nummern (Odoo-ID) zählen nicht — neue Nummern vergibt die Kundenzentrale (Administration → Kundennummern)
+        var nummern = await db.Kunden.Select(k => new { k.Kundennummer, k.OdooId, k.KundennummerOdooOffen, k.KundennummerVergebenAm }).ToListAsync();
+        Console.WriteLine($"Höchste vergebene Kundennummer: {Kundennummern.HoechsteVergebene(nummern.Select(n => (n.Kundennummer, n.OdooId)))} · " +
+            $"{nummern.Count(n => Kundennummern.IstVorlaeufig(n.Kundennummer, n.OdooId, n.KundennummerVergebenAm))} Kunden noch mit vorläufiger Nummer (Odoo-ID) · " +
+            $"{nummern.Count(n => n.KundennummerOdooOffen)} hier vergebene Nummern noch nicht in Odoo");
     }
 
     // --- Odoo-Zugriff ---------------------------------------------------------
@@ -493,18 +515,12 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
             ? wert[1].GetString()
             : null;
 
-    /// <summary>Kundennummer, die beim Import mangels KundenNr aus der Odoo-ID gebildet wurde („61917", „O61917", „61917-…").</summary>
-    private static bool IstFallbackNummer(string kundennummer, int odooId) =>
-        kundennummer == odooId.ToString()
-        || kundennummer.Equals($"O{odooId}", StringComparison.OrdinalIgnoreCase)
-        || kundennummer.StartsWith($"{odooId}-", StringComparison.Ordinal);
-
     private static string? Kuerzen(string? text, int max) =>
         text is null ? null : text.Length <= max ? text : text[..max];
 
     private class Statistik
     {
-        public int KundenNeu, KundenAktualisiert, KundenOhneNummer, KundenNummerNachgezogen;
+        public int KundenNeu, KundenAktualisiert, KundenOhneNummer, KundenNummerNachgezogen, KundenNummerInOdooAngekommen;
         public int AnsprechpartnerNeu, AnsprechpartnerAktualisiert, PersonenOhneFirma;
         public int AdressenNeu, PartnerNeu, RechnungsEmpfaengerNeu;
         public List<string> Warnungen { get; } = [];
@@ -513,7 +529,8 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
         {
             Console.WriteLine();
             Console.WriteLine($"Kunden:          {KundenNeu} neu, {KundenAktualisiert} aktualisiert " +
-                $"({KundenOhneNummer} ohne KundenNr → Odoo-ID als Nummer, {KundenNummerNachgezogen} KundenNr nachgezogen)");
+                $"({KundenOhneNummer} ohne KundenNr → Odoo-ID als Nummer, {KundenNummerNachgezogen} KundenNr nachgezogen, " +
+                $"{KundenNummerInOdooAngekommen} hier vergebene in Odoo angekommen)");
             Console.WriteLine($"Ansprechpartner: {AnsprechpartnerNeu} neu, {AnsprechpartnerAktualisiert} aktualisiert, " +
                 $"{PersonenOhneFirma} ohne zuordenbare Firma übersprungen");
             Console.WriteLine($"Adressen:        {AdressenNeu} neu · Partner: {PartnerNeu} neu · " +

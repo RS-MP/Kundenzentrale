@@ -110,6 +110,34 @@
         return daten;
     }
 
+    // Der Verweis, den Graph zu einem Entwurf liefert („webLink“), öffnet ihn in Outlook im Web nur
+    // zum LESEN — ohne „Senden“, unten steht bloß „Weiterleiten“ (MP 27.11.2026). Zum Schreiben
+    // braucht es dieselbe Adresse mit „compose“ statt „read“. Microsoft dokumentiert das nicht; die
+    // Form ist aus dem gelieferten Verweis abgeleitet, damit Rechner und Kennung so bleiben, wie
+    // Outlook sie selbst gebildet hat (unsere eigene Kennung ist die unveränderliche und passt dort nicht).
+    //   https://outlook.office365.com/mail/deeplink/read/<id>?ItemID=<id>&exvsurl=1
+    //   https://outlook.office365.com/owa/?ItemID=<id>&exvsurl=1&viewmodel=ReadMessageItem   (ältere Form)
+    // Erkennt die Funktion die Form nicht, bleibt der Verweis, wie er ist — dann wie bisher über den Stift in Outlook.
+    function schreibVerweis(webLink) {
+        if (!webLink) return null;
+        try {
+            const u = new URL(webLink);
+            if (u.protocol !== "https:") return webLink;
+            if (/\/deeplink\/read\//i.test(u.pathname)) {
+                u.pathname = u.pathname.replace(/\/deeplink\/read\//i, "/deeplink/compose/");
+                u.searchParams.delete("viewmodel");
+                return u.toString();
+            }
+            const id = u.searchParams.get("ItemID");
+            if (id && /^\/owa\/?$/i.test(u.pathname))
+                return `${u.origin}/mail/deeplink/compose/${encodeURIComponent(id)}?ItemID=${encodeURIComponent(id)}&exvsurl=1`;
+            return webLink;
+        } catch {
+            return webLink;
+        }
+    }
+    window.outlookSchreibVerweis = schreibVerweis;
+
     // Legt den Entwurf an und liefert Kennung und Verweis; gesendet wird nichts.
     window.outlookEntwurfAnlegen = async (k, mail) => {
         const empfaenger = (mail.empfaenger || []).filter((a) => a).map((a) => ({ emailAddress: { address: a } }));
@@ -118,7 +146,7 @@
             body: { contentType: "HTML", content: mail.html || "" },
             toRecipients: empfaenger,
         });
-        return { id: m.id, verweis: m.webLink || null, nachrichtenKennung: m.internetMessageId || null };
+        return { id: m.id, verweis: schreibVerweis(m.webLink), nachrichtenKennung: m.internetMessageId || null };
     };
 
     // Was ist aus dem Entwurf geworden? "entwurf" · "gesendet" · "geloescht" — mit der wirklich gesendeten Fassung
@@ -205,12 +233,14 @@
                 await graph(k, "POST", `/me/messages/${encodeURIComponent(id)}/send`, null, bereich);
                 return { id: id, verweis: null, nachrichtenKennung: m.internetMessageId || null, gesendet: true, geoeffnet: false };
             }
+            // Zum Schreiben öffnen, nicht zum Lesen — sonst fehlt in Outlook der Knopf „Senden“
+            const verweis = schreibVerweis(m.webLink);
             let geoeffnet = false;
-            if (ziel && !ziel.closed && m.webLink) {
-                ziel.location.href = m.webLink;
+            if (ziel && !ziel.closed && verweis) {
+                ziel.location.href = verweis;
                 geoeffnet = true;
             }
-            return { id: id, verweis: m.webLink || null, nachrichtenKennung: m.internetMessageId || null, gesendet: false, geoeffnet: geoeffnet };
+            return { id: id, verweis: verweis, nachrichtenKennung: m.internetMessageId || null, gesendet: false, geoeffnet: geoeffnet };
         } catch (e) {
             if (ziel) { try { ziel.close(); } catch { } }
             // Kein halbfertiger Entwurf im Postfach: was angelegt wurde, wieder entfernen

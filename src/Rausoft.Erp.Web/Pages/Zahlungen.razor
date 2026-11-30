@@ -7,10 +7,24 @@
     <h1>Zahlungen</h1>
     <span class="untertitel">Zahlungseingänge aus den Kontoauszügen und was noch aussteht</span>
     <span style="flex:1"></span>
-    <button class="knopf" disabled="@_liest" @onclick="EinlesenAsync"
-            title="Liest die Kontoauszüge im Eingangsordner, ordnet die Eingänge den offenen Rechnungen zu und bucht eindeutige Fälle in Odoo. Läuft sonst alle zwei Minuten.">
-        @(_liest ? "Liest ein …" : "Ordner jetzt einlesen")
-    </button>
+    @if (_daten is not null)
+    {
+        @* Der gewöhnliche Weg: Auszug im Online-Banking herunterladen und hier auswählen. Das Feld selbst ist
+           unsichtbar, der Knopf ist seine Beschriftung; „@key“ leert es nach jedem Lauf, damit dieselbe Datei erneut geht. *@
+        <label class="knopf @(_liest ? "gesperrt" : "")" style="position:relative; overflow:hidden"
+               title="Kontoauszug aus dem Online-Banking (Export „CSV-MT940“) auswählen: Die Eingänge werden eingelesen, den offenen Rechnungen zugeordnet und eindeutige Fälle in Odoo gebucht. Die Datei selbst wird nicht gespeichert.">
+            @(_liest ? "Liest ein …" : "Kontoauszug auswählen …")
+            <InputFile @key="_dateiFeld" OnChange="DateiGewaehltAsync" accept=".csv,text/csv" disabled="@_liest"
+                       style="position:absolute; inset:0; opacity:0; cursor:pointer" aria-label="Kontoauszug auswählen" />
+        </label>
+        @if (_daten.Stand.OrdnerEingerichtet)
+        {
+            <button class="knopf sekundaer" disabled="@_liest" @onclick="EinlesenAsync"
+                    title="Liest die Kontoauszüge im Eingangsordner, ordnet die Eingänge den offenen Rechnungen zu und bucht eindeutige Fälle in Odoo. Läuft sonst alle zwei Minuten.">
+                Ordner jetzt einlesen
+            </button>
+        }
+    }
 </div>
 
 @if (_fehler is not null)
@@ -29,13 +43,6 @@
 else
 {
     var s = _daten.Stand;
-    @if (!s.OrdnerEingerichtet)
-    {
-        <div class="zert-hinweis">
-            Der Eingangsordner für Kontoauszüge ist noch nicht eingerichtet — unter Administration → Offene Angebote und
-            Kontoauszüge den Pfad eintragen. Danach genügt es, den Auszug (Export „CSV-MT940“) in den Ordner zu kopieren.
-        </div>
-    }
     @if (s.SchreibSperre is not null)
     {
         <div class="zert-hinweis">
@@ -106,31 +113,101 @@ else
                                         <button class="knopf sekundaer" @onclick="() => ZuordnenOeffnen(u)">Zuordnen</button>
                                         <button class="knopf sekundaer klein" style="margin-left:8px" @onclick='() => AktionAsync(u.Id, "als-gebucht")' title="Die Zahlung wurde schon von Hand in Odoo gebucht.">In Odoo erledigt</button>
                                         <button class="knopf sekundaer klein" style="margin-left:8px" @onclick="() => IgnorierenAsync(u.Id)" title="Gehört zu keiner Rechnung (Erstattung, Umbuchung …).">Ausblenden</button>
+                                        @if (!string.IsNullOrWhiteSpace(u.Zahler))
+                                        {
+                                            <button class="knopf sekundaer klein" style="margin-left:8px" @onclick="() => { _zahlerFrage = _zahlerFrage == u.Id ? null : u.Id; _zuordnen = null; }"
+                                                    title="Für Zahler, die nie eine Rechnung bezahlen (Krankenkasse, Finanzamt …): Alle ihre Eingänge werden künftig gleich ausgeblendet.">Zahler immer ausblenden</button>
+                                        }
                                     }
                                 </td>
                             </tr>
+                            @if (_zahlerFrage == u.Id)
+                            {
+                                <tr style="cursor:default">
+                                    <td colspan="5">
+                                        <div class="zert-hinweis" style="margin:0">
+                                            <strong>„@u.Zahler“ immer ausblenden?</strong>
+                                            Gedacht für Zahler, die nie eine Rechnung bezahlen — Krankenkasse, Finanzamt und Ähnliches.
+                                            Alle Eingänge dieses Zahlers werden ab jetzt beim Einlesen gleich ausgeblendet, auch die schon vorhandenen.
+                                            Ihr <strong>Verwendungszweck wird nicht gespeichert</strong> und bei den vorhandenen entfernt
+                                            (dort steht oft der Name eines Mitarbeiters); Datum, Zahler und Betrag bleiben.
+                                            Die Regel lässt sich unten unter „Ausgeblendet“ wieder entfernen — der entfernte Text kommt dadurch nicht zurück.
+                                            <div class="zuordnen-fuss">
+                                                <button class="knopf" disabled="@_bucht" @onclick="() => ZahlerAusblendenAsync(u.Id)">Ja, diesen Zahler immer ausblenden</button>
+                                                <button class="knopf sekundaer klein" @onclick="() => _zahlerFrage = null">Abbrechen</button>
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
                             @if (_zuordnen == u.Id)
                             {
                                 <tr style="cursor:default">
                                     <td colspan="5">
-                                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
-                                            <span>Rechnung:</span>
-                                            <select style="min-width:320px; flex:1" @bind="_rechnung">
-                                                <option value="">— bitte wählen —</option>
-                                                @foreach (var p in Kandidaten(u))
+                                        @* Suchen und sortieren statt einer langen Auswahlliste (MP 27.11.2026) *@
+                                        @{ var alle = Waehlbar(u).ToList(); var kandidaten = Kandidaten(u, alle); }
+                                        <div class="zuordnen">
+                                            <div class="zuordnen-kopf">
+                                                <input type="search" class="zuordnen-suche" placeholder="Suchen: Rechnungsnummer, Kunde oder Betrag"
+                                                       @bind="_suche" @bind:event="oninput" aria-label="Offene Rechnungen durchsuchen" />
+                                                <span class="neben">@kandidaten.Count von @alle.Count offenen Rechnungen</span>
+                                                <span style="flex:1"></span>
+                                                <span class="neben">Sortiert nach @SortierText() — zum Ändern auf eine Spalte klicken.</span>
+                                                @if (_sortSpalte.Length > 0)
                                                 {
-                                                    <option value="@p.Nummer">@p.Nummer · @p.Kunde · offen @Geld(p.Offen)@(p.Offen == u.Betrag ? " ✓" : "")</option>
+                                                    <button class="knopf sekundaer klein" @onclick='() => Sortieren("")' title="Zuerst Rechnungen mit genau diesem Betrag, dann solche mit ähnlichem Namen.">Vorschlag zuerst</button>
                                                 }
-                                            </select>
-                                            <button class="knopf" disabled="@(_rechnung.Length == 0 || _bucht)" @onclick="() => ZuordnenAsync(u.Id)">
-                                                @(_bucht ? "Bucht …" : s.SchreibSperre is null ? "Zuordnen und in Odoo buchen" : "Zuordnen")
-                                            </button>
-                                            <button class="knopf sekundaer klein" @onclick="() => _zuordnen = null">Abbrechen</button>
+                                            </div>
+                                            @if (_posten is null)
+                                            {
+                                                <div class="neben" style="color:var(--muted)">Die offenen Rechnungen werden noch aus Odoo geladen …</div>
+                                            }
+                                            else if (kandidaten.Count == 0)
+                                            {
+                                                <div class="neben" style="color:var(--muted); padding:8px 0">
+                                                    @* Ist die Liste leer, weil Odoo nicht antwortet, steht der Grund da — nicht „nichts offen“ *@
+                                                    @(alle.Count > 0 ? $"Keine offene Rechnung passt zu „{_suche.Trim()}“."
+                                                        : _posten.Posten.Count == 0 ? _posten.Hinweis ?? "In Odoo gibt es keine offenen Rechnungen."
+                                                        : "Keine offene Rechnung hat mindestens diesen Betrag offen.")
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <div class="zuordnen-liste">
+                                                    <table class="liste">
+                                                        <thead>
+                                                            <tr>
+                                                                <th class="sortierbar" @onclick='() => Sortieren("nummer")'>Rechnung @Pfeil("nummer")</th>
+                                                                <th class="sortierbar" @onclick='() => Sortieren("kunde")'>Kunde @Pfeil("kunde")</th>
+                                                                <th class="sortierbar" @onclick='() => Sortieren("faellig")'>Fällig @Pfeil("faellig")</th>
+                                                                <th class="sortierbar" style="text-align:right" @onclick='() => Sortieren("offen")'>Offen @Pfeil("offen")</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            @foreach (var p in kandidaten)
+                                                            {
+                                                                <tr class="@(_rechnung == p.Nummer ? "gewaehlt" : "")" @onclick="() => _rechnung = p.Nummer">
+                                                                    <td style="white-space:nowrap">@p.Nummer</td>
+                                                                    <td>@p.Kunde</td>
+                                                                    <td style="white-space:nowrap">@(p.Faellig is { } f ? VorgangAnzeige.Datum(f) : "—")</td>
+                                                                    <td style="text-align:right; white-space:nowrap">
+                                                                        @Geld(p.Offen)
+                                                                        @if (p.Offen == u.Betrag) { <span class="status gut" style="margin-left:6px" title="Offen ist genau der Betrag des Eingangs.">Betrag passt</span> }
+                                                                    </td>
+                                                                </tr>
+                                                            }
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            }
+                                            <div class="zuordnen-fuss">
+                                                <button class="knopf" disabled="@(_rechnung.Length == 0 || _bucht)" @onclick="() => ZuordnenAsync(u.Id)">
+                                                    @(_bucht ? "Bucht …" : _rechnung.Length == 0 ? "Rechnung in der Liste anklicken"
+                                                        : s.SchreibSperre is null ? $"{_rechnung} zuordnen und in Odoo buchen" : $"{_rechnung} zuordnen")
+                                                </button>
+                                                <button class="knopf sekundaer klein" @onclick="() => _zuordnen = null">Abbrechen</button>
+                                            </div>
                                         </div>
-                                        @if (_posten is null)
-                                        {
-                                            <div class="neben" style="color:var(--muted)">Die offenen Rechnungen werden noch aus Odoo geladen …</div>
-                                        }
                                     </td>
                                 </tr>
                             }
@@ -198,18 +275,40 @@ else
             @if (_daten.Gebucht.Count == 0) { <div style="color:var(--muted)">Noch nichts gebucht.</div> } else { @Tabelle(_daten.Gebucht, false) }
         </div>
     </details>
-    @if (_daten.Ignoriert.Count > 0)
+    var regeln = s.ImmerAusgeblendet ?? [];
+    @if (_daten.Ignoriert.Count > 0 || regeln.Count > 0)
     {
         <details class="gruppe">
             <summary>Ausgeblendet<span class="zahl">@_daten.Ignoriert.Count</span></summary>
-            <div class="gruppe-inhalt">@Tabelle(_daten.Ignoriert, true)</div>
+            <div class="gruppe-inhalt">
+                @if (regeln.Count > 0)
+                {
+                    <div class="zahler-regeln">
+                        <strong>Immer ausgeblendete Zahler</strong>
+                        <span class="neben">Ihre Eingänge werden beim Einlesen gleich ausgeblendet, der Verwendungszweck wird nicht gespeichert.</span>
+                        @foreach (var regel in regeln)
+                        {
+                            <div class="zahler-regel">
+                                <span>@regel.Name</span>
+                                <span class="neben">seit @VorgangAnzeige.Datum(DateOnly.FromDateTime(regel.ErstelltAm.ToLocalTime()))</span>
+                                <button class="knopf sekundaer klein" @onclick="() => RegelEntfernenAsync(regel.Id)"
+                                        title="Neue Eingänge dieses Zahlers kommen wieder in die Klärung. Schon Ausgeblendetes bleibt ausgeblendet.">Regel entfernen</button>
+                            </div>
+                        }
+                    </div>
+                }
+                @if (_daten.Ignoriert.Count > 0) { @Tabelle(_daten.Ignoriert, true) }
+            </div>
         </details>
     }
 
     <div style="color:var(--muted); font-size:12.5px; margin-top:12px">
         @(s.LetzterLauf is not null ? $"Letzter Lauf: {s.LetzterLauf}." : "Es wurde noch kein Kontoauszug eingelesen.")
         @(s.WartendeDateien > 0 ? $" {s.WartendeDateien} Datei(en) warten im Eingangsordner." : "")
-        Übernommen werden nur gebuchte Zahlungseingänge — Abgänge bleiben in der Datei und werden nicht gespeichert.
+        Übernommen werden nur gebuchte Zahlungseingänge — Abgänge bleiben in der Datei und werden nicht gespeichert;
+        eine hier ausgewählte Datei wird nach dem Einlesen nicht aufbewahrt. Dieselbe Datei zweimal auszuwählen schadet nicht:
+        Schon bekannte Buchungen werden übersprungen.
+        @(s.OrdnerEingerichtet ? "" : "Wer mag, kann zusätzlich einen Eingangsordner einrichten (Administration → Offene Angebote und Kontoauszüge) — Dateien dort werden von selbst eingelesen.")
     </div>
 }
 
@@ -234,12 +333,14 @@ else
         await PostenLadenAsync();
     }
 
-    private async Task LadenAsync()
+    /// <param name="fehlerBehalten">Nach einer Aktion, die einen Fehler gemeldet hat: Die Meldung bleibt stehen, sonst sähe sie niemand.</param>
+    private async Task LadenAsync(bool fehlerBehalten = false)
     {
         try
         {
             _daten = await Http.GetFromJsonAsync<ZahlungenUebersicht>("api/zahlungen");
-            _fehler = null;
+            if (!fehlerBehalten)
+                _fehler = null;
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
         {
@@ -265,13 +366,41 @@ else
         }
     }
 
-    private async Task EinlesenAsync()
+    private Task EinlesenAsync() => LaufAsync(() => Http.PostAsync("api/zahlungen/einlesen", null), null);
+
+    /// <summary>Erhöht sich nach jedem Lauf — das Dateifeld entsteht neu und nimmt dieselbe Datei wieder an.</summary>
+    private int _dateiFeld;
+
+    /// <summary>Wie auf dem Server (<c>KontoauszugLeser.MaxBytes</c>) — größere Dateien gehen gar nicht erst auf die Reise.</summary>
+    private const long MaxDateiBytes = 5 * 1024 * 1024;
+
+    private async Task DateiGewaehltAsync(InputFileChangeEventArgs e)
+    {
+        var datei = e.File;
+        if (datei.Size > MaxDateiBytes)
+        {
+            _meldung = null;
+            _fehler = $"„{datei.Name}“ ist größer als 5 MB — das ist kein Kontoauszug im Format „CSV-MT940“.";
+            _dateiFeld++;
+            return;
+        }
+        await LaufAsync(async () =>
+        {
+            using var inhalt = new MultipartFormDataContent();
+            inhalt.Add(new StreamContent(datei.OpenReadStream(MaxDateiBytes)), "datei", datei.Name);
+            return await Http.PostAsync("api/zahlungen/datei", inhalt);
+        }, datei.Name);
+    }
+
+    /// <param name="datei">Name der ausgewählten Datei; leer = Eingangsordner.</param>
+    private async Task LaufAsync(Func<Task<HttpResponseMessage>> aufruf, string? datei)
     {
         _liest = true;
         _meldung = null;
+        _fehler = null;
         try
         {
-            var antwort = await Http.PostAsync("api/zahlungen/einlesen", null);
+            var antwort = await aufruf();
             if (!antwort.IsSuccessStatusCode)
             {
                 _fehler = await VorgangAnzeige.FehlerAsync(antwort);
@@ -279,9 +408,13 @@ else
             }
             var l = await antwort.Content.ReadFromJsonAsync<ZahlungsLauf>();
             if (l is not null)
-                _meldung = $"{l.Dateien} Datei(en) eingelesen: {l.NeueEingaenge} neue Eingänge, {l.Doppelt} schon bekannt, " +
+                _meldung = (datei is null ? $"{l.Dateien} Datei(en) eingelesen" : $"„{datei}“ eingelesen") +
+                           $": {l.NeueEingaenge} neue Eingänge, {l.Doppelt} schon bekannt, " +
                            $"{l.Abgaenge} Abgänge und {l.Vorgemerkt} vorgemerkte Umsätze nicht übernommen. " +
-                           $"{l.Gebucht} in Odoo gebucht, {l.Klaerung} zur Klärung." +
+                           $"{l.Gebucht} in Odoo gebucht, " +
+                           (l.SchonBezahlt > 0 ? $"{l.SchonBezahlt} waren in Odoo schon bezahlt (als erledigt übernommen), " : "") +
+                           $"{l.Klaerung} zur Klärung." +
+                           (l.Ausgeblendet > 0 ? $" {l.Ausgeblendet} der neuen Eingänge kamen von Zahlern, die immer ausgeblendet werden." : "") +
                            (l.Meldungen.Count > 0 ? "\n" + string.Join("\n", l.Meldungen) : "");
             await LadenAsync();
             await PostenLadenAsync();
@@ -293,6 +426,7 @@ else
         finally
         {
             _liest = false;
+            _dateiFeld++;
         }
     }
 
@@ -301,12 +435,55 @@ else
         _zuordnen = _zuordnen == u.Id ? null : u.Id;
         // Vorschlag vorbelegen, wenn die Rechnung noch offen ist
         _rechnung = u.Rechnung is { } r && _posten?.Posten.Any(p => p.Nummer == r) == true ? r : "";
+        _suche = "";
+        _sortSpalte = "";
+        _sortAbsteigend = false;
     }
 
-    /// <summary>Zuerst Rechnungen mit genau diesem offenen Betrag, dann alle anderen, die mindestens so viel offen haben.</summary>
-    private IEnumerable<OffenerPosten> Kandidaten(UmsatzEintrag u) => (_posten?.Posten ?? [])
-        .Where(p => p.Offen >= u.Betrag)
-        .OrderBy(p => p.Offen == u.Betrag ? 0 : 1).ThenBy(p => p.Kunde).ThenBy(p => p.Nummer);
+    // --- Zuordnen: suchen und sortieren ---------------------------------------------------
+
+    private string _suche = "";
+    /// <summary>"" = Vorschlag · "nummer" · "kunde" · "faellig" · "offen"</summary>
+    private string _sortSpalte = "";
+    private bool _sortAbsteigend;
+
+    private void Sortieren(string spalte)
+    {
+        _sortAbsteigend = spalte.Length > 0 && _sortSpalte == spalte && !_sortAbsteigend;
+        _sortSpalte = spalte;
+    }
+
+    private string Pfeil(string spalte) => _sortSpalte != spalte ? "" : _sortAbsteigend ? " ▼" : " ▲";
+
+    private string SortierText() => _sortSpalte switch
+    {
+        "nummer" => "Rechnungsnummer",
+        "kunde" => "Kunde",
+        "faellig" => "Fälligkeit",
+        "offen" => "offenem Betrag",
+        _ => "Vorschlag (passender Betrag und Name zuerst)",
+    };
+
+    /// <summary>Zuordnen lässt sich nur, was mindestens den Betrag des Eingangs offen hat — sonst lehnt der Server ab.</summary>
+    private IEnumerable<OffenerPosten> Waehlbar(UmsatzEintrag u) => (_posten?.Posten ?? []).Where(p => p.Offen >= u.Betrag);
+
+    private List<OffenerPosten> Kandidaten(UmsatzEintrag u, List<OffenerPosten> alle)
+    {
+        var treffer = alle.Where(p => ZahlungsSuche.Passt(_suche, p.Nummer, p.Kunde, Geld(p.Offen)));
+        IOrderedEnumerable<OffenerPosten> sortiert = _sortSpalte switch
+        {
+            "nummer" => Ordnen(treffer, p => p.Nummer, StringComparer.OrdinalIgnoreCase),
+            "kunde" => Ordnen(treffer, p => p.Kunde ?? "", StringComparer.CurrentCultureIgnoreCase),
+            "faellig" => Ordnen(treffer, p => p.Faellig ?? DateOnly.MaxValue, Comparer<DateOnly>.Default),
+            "offen" => Ordnen(treffer, p => p.Offen, Comparer<decimal>.Default),
+            // Vorschlag: genau dieser Betrag, dann ein Name wie der des Zahlers
+            _ => treffer.OrderBy(p => p.Offen == u.Betrag ? 0 : 1).ThenBy(p => ZahlungsSuche.NameAehnlich(u.Zahler, p.Kunde) ? 0 : 1),
+        };
+        return sortiert.ThenBy(p => p.Kunde, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Nummer, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private IOrderedEnumerable<OffenerPosten> Ordnen<T>(IEnumerable<OffenerPosten> liste, Func<OffenerPosten, T> wert, IComparer<T> vergleich) =>
+        _sortAbsteigend ? liste.OrderByDescending(wert, vergleich) : liste.OrderBy(wert, vergleich);
 
     private async Task ZuordnenAsync(int id)
     {
@@ -324,7 +501,7 @@ else
             else
                 _fehler = text.Length > 0 ? text : $"Fehler {(int)antwort.StatusCode}.";
             _zuordnen = null;
-            await LadenAsync();
+            await LadenAsync(fehlerBehalten: _fehler is not null);
             await PostenLadenAsync();
         }
         catch (Exception ex)
@@ -339,6 +516,41 @@ else
 
     private Task IgnorierenAsync(int id) => SendenAsync(Http.PostAsJsonAsync($"api/zahlungen/{id}/ignorieren", new UmsatzIgnorieren(null)));
 
+    // --- Zahler, die nie eine Rechnung bezahlen (Krankenkasse, Finanzamt …) ---
+
+    /// <summary>Eingang, bei dem gerade nach „Zahler immer ausblenden?“ gefragt wird.</summary>
+    private int? _zahlerFrage;
+
+    private async Task ZahlerAusblendenAsync(int id)
+    {
+        _bucht = true;
+        _meldung = null;
+        try
+        {
+            var antwort = await Http.PostAsync($"api/zahlungen/{id}/zahler-ausblenden", null);
+            var text = (await antwort.Content.ReadAsStringAsync()).Trim('"');
+            if (antwort.IsSuccessStatusCode)
+            {
+                _meldung = text;
+                _fehler = null;
+            }
+            else
+                _fehler = text.Length > 0 ? text : $"Fehler {(int)antwort.StatusCode}.";
+            _zahlerFrage = null;
+            await LadenAsync(fehlerBehalten: _fehler is not null);
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Die Regel konnte nicht angelegt werden: {ex.Message}";
+        }
+        finally
+        {
+            _bucht = false;
+        }
+    }
+
+    private Task RegelEntfernenAsync(int regelId) => SendenAsync(Http.DeleteAsync($"api/zahlungen/zahler-regeln/{regelId}"));
+
     private Task AktionAsync(int id, string aktion) => SendenAsync(Http.PostAsync($"api/zahlungen/{id}/{aktion}", null));
 
     private async Task SendenAsync(Task<HttpResponseMessage> aufruf)
@@ -347,7 +559,7 @@ else
         {
             var antwort = await aufruf;
             _fehler = antwort.IsSuccessStatusCode ? null : await VorgangAnzeige.FehlerAsync(antwort);
-            await LadenAsync();
+            await LadenAsync(fehlerBehalten: _fehler is not null);
         }
         catch (Exception ex)
         {
@@ -380,14 +592,22 @@ else
                         <td>
                             @if (u.Status == "gebucht")
                             {
-                                <span class="status @(u.GebuchtZiel == "Test" ? "warnung" : "gut")">
-                                    @(u.GebuchtZiel == "Test" ? "in Testdatenbank gebucht" : "gebucht")@(u.Automatisch ? " · automatisch" : "")
-                                </span>
+                                @if (u.NichtSelbstGebucht)
+                                {
+                                    @* Die Zahlung steht in Odoo, geschrieben hat sie nicht die Kundenzentrale *@
+                                    <span class="status gut">@(u.Automatisch ? "in Odoo schon bezahlt" : "von Hand in Odoo gebucht")</span>
+                                }
+                                else
+                                {
+                                    <span class="status @(u.GebuchtZiel == "Test" ? "warnung" : "gut")">
+                                        @(u.GebuchtZiel == "Test" ? "in Testdatenbank gebucht" : "gebucht")@(u.Automatisch ? " · automatisch" : "")
+                                    </span>
+                                }
                             }
                             <div class="neben" style="max-width:320px">@u.Hinweis</div>
                         </td>
                         <td style="white-space:nowrap; text-align:right">
-                            @if (zuruecksetzbar || u.GebuchtZiel == "Test")
+                            @if (zuruecksetzbar || u.GebuchtZiel == "Test" || u.NichtSelbstGebucht)
                             {
                                 <button class="knopf sekundaer klein" @onclick='() => AktionAsync(u.Id, "zuruecksetzen")' title="Legt den Eingang zurück in die Klärung.">Zurück in die Klärung</button>
                             }

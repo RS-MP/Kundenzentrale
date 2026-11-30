@@ -50,6 +50,10 @@
                         Dort prüfen, bei Bedarf ändern und senden. Im Verlauf steht bis dahin „E-Mail vorbereitet“ —
                         nach dem Senden hier oder später in der Akte „Stand prüfen“, dann übernimmt die Kundenzentrale die gesendete Fassung.
                     </div>
+                    <div style="color:var(--muted); font-size:12.5px; margin-top:6px">
+                        Fehlt in Outlook der Knopf „Senden“, ist die Mail nur zum Lesen geöffnet: dort oben auf den Stift („Bearbeiten“) klicken
+                        oder sie im Ordner „Entwürfe“ öffnen.
+                    </div>
                     <div class="formular-aktionen">
                         <button class="knopf" disabled="@_laeuft" @onclick="StandPruefenAsync">@(_laeuft ? "Prüft …" : "Stand prüfen")</button>
                         @if (_ergebnis.Verweis is not null)

@@ -19,7 +19,10 @@ public record KundeListenEintrag(
     bool Archiviert,
     string? ServerAlias,
     string? ServerAmpel,
-    string? ServerHinweis);
+    string? ServerHinweis,
+    // Abzeichen, solange ein unterschriebener Vertrag fehlt (z. B. „Gesperrt: World-Check-Daten freischalten“)
+    string? Sperre = null,
+    string? SperreText = null);
 
 public record KundeDetail(
     int Id,
@@ -50,7 +53,61 @@ public record KundeDetail(
     int? RechnungsempfaengerPartnerId = null,
     // Dieser Kunde ist selbst Partner (nutzt die Software und vertreibt sie)
     int? AuchPartnerId = null,
-    string? AuchPartnerName = null);
+    string? AuchPartnerName = null,
+    // Kundennummer: vorläufig = noch die Odoo-ID; OdooOffen = hier vergeben, steht aber noch nicht in Odoo
+    bool KundennummerVorlaeufig = false,
+    bool KundennummerVergabeEingerichtet = false,
+    bool KundennummerOdooOffen = false,
+    string? KundennummerOdooHinweis = null,
+    // Die Nummer kommt aus dem alten CRM: vor dem Vergeben dort suchen (Fenster statt Rückfrage)
+    bool KundennummerAusAltCrm = false);
+
+/// <summary>Ergebnis von „Kundennummer vergeben“ bzw. „Nach Odoo übertragen“.</summary>
+/// <param name="OdooOffen">Die Nummer steht noch nicht im echten Odoo; <paramref name="Meldung"/> sagt, warum.</param>
+public record KundennummerErgebnis(string Kundennummer, bool OdooOffen, string Meldung);
+
+/// <summary>Ein Eintrag des alten CRM, der zum Kunden passen könnte.</summary>
+/// <param name="Nummer">Kundennummer im alten CRM.</param>
+/// <param name="Art">Warum er gefunden wurde: <c>UStIdNr</c>, <c>NameUndPlz</c>, <c>Name</c> oder <c>Nummer</c>.</param>
+/// <param name="VergebenAn">Gesetzt, wenn die Nummer in der Kundenzentrale schon einem anderen Kunden gehört.</param>
+public record AltCrmTreffer(
+    int Nummer, string Firma, string? Zusatz, string? Strasse, string? Plz, string? Ort, string? Status,
+    DateTime? KundeSeit, string? UStIdNr, int Lizenzen, string Art, string? VergebenAn);
+
+/// <summary>Was „neu im alten CRM anlegen“ dort eintragen würde.</summary>
+public record AltCrmAnlageVorschau(string Firma, string Anschrift, string Ansprechpartner);
+
+/// <summary>
+/// Vor dem Vergeben: Was steht schon in Odoo, was findet sich im alten CRM, was würde neu angelegt?
+/// </summary>
+/// <param name="OdooNummer">In Odoo steht bereits eine KundenNr — sie wird übernommen, im alten CRM geschieht nichts.</param>
+/// <param name="AnlageSperre">Warum sich nicht neu anlegen lässt (z. B. Anschrift fehlt).</param>
+public record KundennummerAltCrmVorschau(
+    string? OdooNummer, List<AltCrmTreffer> Treffer, AltCrmAnlageVorschau? Anlage, string? AnlageSperre, List<string> Hinweise);
+
+/// <summary>
+/// Auftrag zu „Kundennummer vergeben“, wenn das alte CRM zählt: eine vorhandene Nummer
+/// übernehmen oder bewusst neu anlegen.
+/// </summary>
+public record KundennummerAuftrag(int? Uebernehmen = null, bool NeuAnlegen = false);
+
+/// <summary>Stand der Kundennummern-Vergabe für die Administration.</summary>
+/// <param name="NaechsteNummer">Nächste Nummer des Nummernkreises; <c>null</c>, solange nicht eingerichtet.</param>
+/// <param name="HoechsteVergebene">Höchste echte Kundennummer in der Kundenzentrale.</param>
+/// <param name="OhneNummer">Kunden, die noch die Odoo-ID als vorläufige Nummer tragen.</param>
+/// <param name="OdooOffen">Hier vergebene Nummern, die noch nicht im echten Odoo stehen.</param>
+/// <param name="AltCrm">Das alte CRM ist als Zähler eingetragen (appsettings, <c>AltCrm:Verbindung</c>).</param>
+/// <param name="AltCrmBereit">Die Verbindung steht und der Ersatz-Mitarbeiter ist dort vorhanden.</param>
+/// <param name="AltCrmText">Klartext zum Stand des alten CRM.</param>
+public record KundennummernStand(
+    bool Eingerichtet, int? NaechsteNummer, int HoechsteVergebene, int OhneNummer, int OdooOffen,
+    string SchreibZiel, string? SchreibSperre,
+    bool AltCrm = false, bool AltCrmBereit = false, string? AltCrmText = null);
+
+public record KundennummernStart(int NaechsteNummer);
+
+/// <summary>Ergebnis von „offene Nummern nach Odoo übertragen“.</summary>
+public record KundennummernNachtrag(int Uebertragen, int NochOffen, List<string> Hinweise);
 
 /// <summary>true = ins Archiv verschieben, false = aus dem Archiv holen.</summary>
 public record ArchivAenderung(bool Archivieren);

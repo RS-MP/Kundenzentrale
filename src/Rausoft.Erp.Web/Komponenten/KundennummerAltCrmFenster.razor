@@ -1,0 +1,295 @@
+@* „Kundennummer vergeben“, solange das alte CRM die Nummern zählt (MP 30.11.2026):
+   erst dort suchen, dann eine vorhandene Nummer übernehmen oder den Kunden dort neu anlegen.
+   Alles in einem Fenster — Treffer, Nummer von Hand nachsehen, Neuanlage mit Vorschau. *@
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<div class="vorschau-overlay" @onclick="SchliessenAsync">
+    <div class="fenster" style="width:min(820px, 100%)" @onclick:stopPropagation="true">
+        <div class="fenster-kopf">
+            <h2>Kundennummer vergeben</h2>
+            <button class="mehr" disabled="@_sende" @onclick="SchliessenAsync">Schließen</button>
+        </div>
+        <div class="fenster-inhalt">
+            <div style="color:var(--muted); font-size:12.5px; margin-bottom:12px">
+                Für <b>@Firmenname</b>. Die Kundennummer kommt aus dem alten CRM — dort wird zuerst gesucht, damit
+                ein vorhandener Eintrag keinen zweiten bekommt.
+            </div>
+            @if (_fehler is not null)
+            {
+                <div class="fehler" style="margin-bottom:12px">@_fehler</div>
+            }
+            @if (_vorschau is null)
+            {
+                @if (_fehler is null)
+                {
+                    <div style="color:var(--muted)">Suche im alten CRM …</div>
+                }
+            }
+            else if (_vorschau.OdooNummer is not null)
+            {
+                <div class="status gut" style="font-size:13px; white-space:normal">
+                    In Odoo steht für diesen Kontakt bereits die Kundennummer <b>@_vorschau.OdooNummer</b>. Sie wird
+                    übernommen — im alten CRM geschieht nichts.
+                </div>
+            }
+            else
+            {
+                <h3 style="margin:0 0 6px">Im alten CRM gefunden<span class="zahl" style="margin-left:6px">@_vorschau.Treffer.Count</span></h3>
+                @if (_vorschau.Treffer.Count == 0)
+                {
+                    <div style="color:var(--muted); font-size:13px">
+                        Kein passender Eintrag (gesucht nach USt-IdNr. sowie nach Firmenname und PLZ).
+                    </div>
+                }
+                @foreach (var treffer in _vorschau.Treffer)
+                {
+                    @Karte(treffer)
+                }
+
+                <div style="margin-top:14px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px">
+                    <span>Sie kennen die Nummer aus dem alten CRM?</span>
+                    <input type="number" min="1" step="1" style="width:120px; text-align:right" placeholder="Nummer"
+                           @bind="_nummer" @bind:event="oninput" @onkeydown="NachsehenBeiEnterAsync" />
+                    <button class="knopf sekundaer klein" disabled="@(_sende || _sucheNummer || _nummer is null)" @onclick="NachsehenAsync">
+                        @(_sucheNummer ? "Sehe nach …" : "Nachsehen")
+                    </button>
+                </div>
+                @if (_nummerMeldung is not null)
+                {
+                    <div class="warntext" style="font-size:13px; margin-top:4px">@_nummerMeldung</div>
+                }
+                @if (_nachgesehen is not null)
+                {
+                    @Karte(_nachgesehen)
+                }
+
+                <div style="border-top:1px dashed var(--border); margin-top:16px; padding-top:12px">
+                    <h3 style="margin:0 0 6px">Kein Eintrag passt — neu anlegen</h3>
+                    @if (_vorschau.Anlage is { } anlage)
+                    {
+                        <div style="font-size:13px; margin-bottom:6px">
+                            Im alten CRM wird als Interessent angelegt:
+                        </div>
+                        <div class="zeile2"><span class="l">Firma</span><span class="r">@anlage.Firma</span></div>
+                        <div class="zeile2"><span class="l">Anschrift</span><span class="r">@anlage.Anschrift</span></div>
+                        <div class="zeile2"><span class="l">Hauptansprechpartner</span><span class="r">@anlage.Ansprechpartner</span></div>
+                        @foreach (var hinweis in _vorschau.Hinweise)
+                        {
+                            <div style="font-size:12.5px; color:var(--ink2); margin-top:4px">@hinweis</div>
+                        }
+                        <div style="margin-top:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+                            <button class="knopf @(_vorschau.Treffer.Count > 0 || _nachgesehen is not null ? "sekundaer" : "")"
+                                    disabled="@_sende" @onclick="NeuAnlegenAsync">
+                                @(_sende && _laeuft == 0 ? "Lege an …" : "Neu anlegen und Nummer vergeben")
+                            </button>
+                            <span style="color:var(--muted); font-size:12.5px">
+                                Der neue Eintrag bekommt die nächste Nummer des alten CRM. Das lässt sich nicht rückgängig machen.
+                            </span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="warntext" style="font-size:13px">@(_vorschau.AnlageSperre ?? "Neu anlegen ist gerade nicht möglich.")</div>
+                    }
+                </div>
+            }
+        </div>
+        <div class="fenster-fuss">
+            @if (_vorschau?.OdooNummer is { } odooNummer)
+            {
+                <button class="knopf" disabled="@_sende" @onclick="AusOdooAsync">@(_sende ? "Übernehme …" : $"Nummer {odooNummer} übernehmen")</button>
+            }
+            <button class="knopf sekundaer" disabled="@_sende" @onclick="SchliessenAsync">Abbrechen</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int KundeId { get; set; }
+    [Parameter, EditorRequired] public string Firmenname { get; set; } = "";
+
+    /// <summary>Fenster ohne Vergabe geschlossen.</summary>
+    [Parameter] public EventCallback Geschlossen { get; set; }
+
+    /// <summary>Die Nummer ist vergeben (übernommen oder neu angelegt).</summary>
+    [Parameter] public EventCallback<KundennummerErgebnis> Vergeben { get; set; }
+
+    private KundennummerAltCrmVorschau? _vorschau;
+    private AltCrmTreffer? _nachgesehen;
+    private string? _fehler;
+    private string? _nummerMeldung;
+    private int? _nummer;
+    private bool _sende;
+    private bool _sucheNummer;
+    /// <summary>Nummer, deren Übernahme gerade läuft; 0 = Neuanlage.</summary>
+    private int _laeuft;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var antwort = await Http.GetAsync($"api/kunden/{KundeId}/kundennummer/altcrm");
+            if (antwort.IsSuccessStatusCode)
+                _vorschau = await antwort.Content.ReadFromJsonAsync<KundennummerAltCrmVorschau>();
+            else
+                _fehler = await antwort.Content.ReadAsStringAsync();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Fehler: {ex.Message}";
+        }
+    }
+
+    private RenderFragment Karte(AltCrmTreffer treffer) => __builder =>
+    {
+        <div style="border:1px solid var(--border); border-radius:8px; padding:8px 12px; margin-top:8px; display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap">
+            <div style="min-width:0; flex:1 1 380px">
+                <div>
+                    <b>@treffer.Nummer</b> · @treffer.Firma
+                    @if (!string.IsNullOrWhiteSpace(treffer.Zusatz))
+                    {
+                        <span style="color:var(--muted)"> (@treffer.Zusatz)</span>
+                    }
+                </div>
+                <div style="font-size:12.5px; color:var(--ink2)">
+                    @string.Join(", ", new[] { treffer.Strasse, $"{treffer.Plz} {treffer.Ort}".Trim() }.Where(t => !string.IsNullOrWhiteSpace(t)))
+                </div>
+                <div style="font-size:12.5px; color:var(--muted)">
+                    @string.Join(" · ", Merkmale(treffer))
+                </div>
+            </div>
+            @if (treffer.VergebenAn is not null)
+            {
+                <span class="warntext" style="font-size:12.5px; max-width:260px">
+                    Diese Nummer gehört in der Kundenzentrale schon zu „@treffer.VergebenAn“ — bitte klären, ob es derselbe Kunde ist.
+                </span>
+            }
+            else
+            {
+                <button class="knopf" disabled="@_sende" @onclick="() => UebernehmenAsync(treffer)">
+                    @(_sende && _laeuft == treffer.Nummer ? "Übernehme …" : $"Nummer {treffer.Nummer} übernehmen")
+                </button>
+            }
+        </div>
+    };
+
+    private static IEnumerable<string> Merkmale(AltCrmTreffer treffer)
+    {
+        yield return treffer.Art switch
+        {
+            "UStIdNr" => "gleiche USt-IdNr.",
+            "NameUndPlz" => "Name und PLZ passen",
+            "Name" => "ähnlicher Name, andere PLZ",
+            _ => "Nummer von Hand eingegeben",
+        };
+        if (!string.IsNullOrWhiteSpace(treffer.Status))
+            yield return $"dort: {treffer.Status}";
+        if (treffer.KundeSeit is { } seit)
+            yield return $"seit {seit:MM/yyyy}";
+        if (treffer.Lizenzen > 0)
+            yield return treffer.Lizenzen == 1 ? "1 Lizenz" : $"{treffer.Lizenzen} Lizenzen";
+        if (!string.IsNullOrWhiteSpace(treffer.UStIdNr))
+            yield return treffer.UStIdNr;
+    }
+
+    private async Task NachsehenBeiEnterAsync(KeyboardEventArgs taste)
+    {
+        if (taste.Key == "Enter" && _nummer is not null && !_sende && !_sucheNummer)
+            await NachsehenAsync();
+    }
+
+    private async Task NachsehenAsync()
+    {
+        if (_nummer is not { } nummer)
+            return;
+        _nummerMeldung = null;
+        _nachgesehen = null;
+        if (nummer <= 0)
+        {
+            _nummerMeldung = "Bitte eine Kundennummer eingeben.";
+            return;
+        }
+        if (_vorschau?.Treffer.Any(t => t.Nummer == nummer) == true)
+        {
+            _nummerMeldung = $"Die Nummer {nummer} steht schon oben in der Liste.";
+            return;
+        }
+        _sucheNummer = true;
+        try
+        {
+            var antwort = await Http.GetAsync($"api/kunden/{KundeId}/kundennummer/altcrm?nummer={nummer}");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _nummerMeldung = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            _nachgesehen = (await antwort.Content.ReadFromJsonAsync<KundennummerAltCrmVorschau>())?.Treffer.FirstOrDefault();
+            if (_nachgesehen is null)
+                _nummerMeldung = $"Die Nummer {nummer} gibt es im alten CRM nicht.";
+        }
+        catch (Exception ex)
+        {
+            _nummerMeldung = $"Fehler: {ex.Message}";
+        }
+        finally
+        {
+            _sucheNummer = false;
+        }
+    }
+
+    private async Task UebernehmenAsync(AltCrmTreffer treffer)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm",
+                $"Kundennummer {treffer.Nummer} („{treffer.Firma}“ im alten CRM) für „{Firmenname}“ übernehmen und in Odoo eintragen?\n\nDas lässt sich nicht rückgängig machen."))
+            return;
+        await SendenAsync(new KundennummerAuftrag(Uebernehmen: treffer.Nummer), treffer.Nummer);
+    }
+
+    private async Task NeuAnlegenAsync()
+    {
+        var aehnliche = (_vorschau?.Treffer.Count ?? 0) + (_nachgesehen is null ? 0 : 1);
+        var frage = aehnliche > 0
+            ? $"Im alten CRM gibt es {(aehnliche == 1 ? "einen ähnlichen Eintrag" : $"{aehnliche} ähnliche Einträge")}.\n\n„{Firmenname}“ trotzdem neu anlegen und eine neue Kundennummer vergeben?"
+            : $"„{Firmenname}“ im alten CRM neu anlegen, die neue Kundennummer vergeben und in Odoo eintragen?";
+        if (!await JS.InvokeAsync<bool>("confirm", frage + "\n\nDas lässt sich nicht rückgängig machen."))
+            return;
+        await SendenAsync(new KundennummerAuftrag(NeuAnlegen: true), 0);
+    }
+
+    private Task AusOdooAsync() => SendenAsync(null, -1);
+
+    private async Task SendenAsync(KundennummerAuftrag? auftrag, int laeuft)
+    {
+        _fehler = null;
+        _sende = true;
+        _laeuft = laeuft;
+        try
+        {
+            var antwort = auftrag is null
+                ? await Http.PostAsync($"api/kunden/{KundeId}/kundennummer", null)
+                : await Http.PostAsJsonAsync($"api/kunden/{KundeId}/kundennummer", auftrag);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            if (await antwort.Content.ReadFromJsonAsync<KundennummerErgebnis>() is { } ergebnis)
+                await Vergeben.InvokeAsync(ergebnis);
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Kundennummer: {ex.Message}";
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+
+    private async Task SchliessenAsync()
+    {
+        if (!_sende)
+            await Geschlossen.InvokeAsync();
+    }
+}

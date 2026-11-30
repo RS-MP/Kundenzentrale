@@ -102,7 +102,12 @@ public record VereinbarungEintrag(
 public record VereinbarungAnlegen(string Text, int? AktivitaetId);
 
 /// <summary>Achtung-Hinweis am Kunden — für alle sichtbar, überall wo am Kunden gearbeitet wird.</summary>
-public record KundenHinweisEintrag(int Id, string Text, DateTime ErstelltAm, string? ErstelltVon);
+/// <param name="SperreVorgangId">
+/// Gesetzt bei einer automatischen Sperre (unterschriebener Vertrag fehlt): Sie kommt aus diesem
+/// Vorgang, lässt sich nicht entfernen und verschwindet von selbst.
+/// </param>
+public record KundenHinweisEintrag(int Id, string Text, DateTime ErstelltAm, string? ErstelltVon,
+    int? SperreVorgangId = null, string? SperreVorgang = null);
 
 public record KundenHinweisAnlegen(string Text);
 

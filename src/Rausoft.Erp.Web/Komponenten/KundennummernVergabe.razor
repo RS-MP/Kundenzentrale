@@ -1,0 +1,217 @@
+@* Kundennummern (Administration → Odoo). Die Kundenzentrale übernimmt die fortlaufende
+   Nummer aus dem alten CRM: Ein Admin trägt einmal die nächste Nummer ein, danach wird in
+   der Kundenakte vergeben und nach Odoo zurückgeschrieben. *@
+@inject HttpClient Http
+
+<details class="gruppe" open>
+    <summary>Kundennummern<span class="zahl">@Kurzstatus()</span></summary>
+    <div class="gruppe-inhalt">
+        <div style="color:var(--muted); font-size:12.5px; margin-bottom:8px">
+            Vergeben wird in der Kundenakte mit „Kundennummer vergeben“ — für Kunden, die noch die Odoo-Nummer
+            als vorläufige Kundennummer tragen. Die Nummer wird am Odoo-Kontakt eingetragen.
+            @if (_stand is { AltCrm: true })
+            {
+                <text>Solange das alte CRM weiterläuft, zählt es: Die Kundenzentrale sucht dort nach dem Kunden,
+                übernimmt dessen Nummer oder legt ihn dort an und nimmt die neue.</text>
+            }
+            else
+            {
+                <text>Die fortlaufende Nummer zählt die Kundenzentrale selbst (bisher das alte CRM).</text>
+            }
+        </div>
+        @if (_fehler is not null)
+        {
+            <div class="fehler">@_fehler</div>
+        }
+        @if (_stand is null)
+        {
+            <div style="color:var(--muted)">Lade …</div>
+        }
+        else
+        {
+            @if (_stand.AltCrm)
+            {
+                <div class="zeile2">
+                    <span class="l">Zähler</span>
+                    <span class="status @(_stand.AltCrmBereit ? "gut" : "warnung")" style="font-size:13px; white-space:normal; text-align:right">
+                        @(_stand.AltCrmBereit ? "altes CRM" : "altes CRM — es wird nichts vergeben")
+                    </span>
+                </div>
+                <div class="zeile2">
+                    <span class="l">Altes CRM</span>
+                    <span class="r @(_stand.AltCrmBereit ? "" : "warntext")" style="white-space:normal; text-align:right">@_stand.AltCrmText</span>
+                </div>
+            }
+            else
+            {
+                <div class="zeile2">
+                    <span class="l">Stand</span>
+                    <span class="status @(_stand.Eingerichtet ? "gut" : "warnung")" style="font-size:13px">
+                        @(_stand.Eingerichtet ? $"eingerichtet — nächste Nummer {_stand.NaechsteNummer}" : "noch nicht eingerichtet — es wird nichts vergeben")
+                    </span>
+                </div>
+            }
+            <div class="zeile2">
+                <span class="l">Höchste Kundennummer in der Kundenzentrale</span>
+                <span class="r">@(_stand.HoechsteVergebene == 0 ? "—" : _stand.HoechsteVergebene.ToString())</span>
+            </div>
+            <div class="zeile2">
+                <span class="l">Kunden mit vorläufiger Nummer</span>
+                <span class="r">@_stand.OhneNummer</span>
+            </div>
+            @if (!_stand.AltCrm)
+            {
+            <div class="zeile2" style="align-items:center">
+                <span class="l">Nächste Kundennummer</span>
+                <span style="display:flex; gap:6px; align-items:center">
+                    <input type="number" min="2" step="1" style="width:130px; text-align:right" @bind="_naechste" />
+                    <button class="knopf" disabled="@(_sende || _naechste is null || _naechste == _stand.NaechsteNummer)" @onclick="StartSpeichernAsync">
+                        @(_gespeichert ? "✓ Gespeichert" : _stand.Eingerichtet ? "Ändern" : "Vergabe einschalten")
+                    </button>
+                </span>
+            </div>
+            <div style="color:var(--muted); font-size:12.5px">
+                Einzutragen ist die höchste Nummer aus dem alten CRM plus eins. Ab dann dürfen im alten CRM keine
+                Kunden oder Interessenten mehr angelegt werden — sonst zählen zwei Systeme dieselben Nummern hoch.
+                Zurückstellen lässt sich die Nummer nicht.
+            </div>
+            }
+            else
+            {
+                <div style="color:var(--muted); font-size:12.5px">
+                    Der eigene Zähler der Kundenzentrale ruht, bis das alte CRM abgeschaltet wird. Dann wird die
+                    Verbindung aus der Konfiguration genommen (AltCrm:Verbindung) und hier die nächste Nummer eingetragen.
+                </div>
+            }
+
+            <div style="border-top:1px dashed var(--border); margin-top:12px; padding-top:10px">
+                <div class="zeile2" style="align-items:center">
+                    <span class="l">Vergeben, aber noch nicht in Odoo</span>
+                    <span style="display:flex; gap:10px; align-items:center">
+                        <span class="@(_stand.OdooOffen > 0 ? "warntext" : "")" style="font-weight:600">@_stand.OdooOffen</span>
+                        <button class="knopf sekundaer" disabled="@(_sende || _stand.OdooOffen == 0)" @onclick="NachtragenAsync">Jetzt in Odoo eintragen</button>
+                    </span>
+                </div>
+                <div style="color:var(--muted); font-size:12.5px">
+                    Geschrieben wird an das Schreibziel unten (derzeit: @ZielText()). Eine in Odoo schon eingetragene
+                    Kundennummer wird nie überschrieben.
+                </div>
+                @if (_stand.SchreibSperre is not null && _stand.OdooOffen > 0 && _nachtrag is null)
+                {
+                    <div class="warntext" style="font-size:13px">@_stand.SchreibSperre</div>
+                }
+                @if (_nachtrag is not null)
+                {
+                    <div class="status @(_nachtrag.NochOffen == 0 ? "gut" : "warnung")" style="font-size:13px; white-space:normal; margin-top:6px">
+                        @_nachtrag.Uebertragen eingetragen, @_nachtrag.NochOffen noch offen
+                    </div>
+                    @foreach (var hinweis in _nachtrag.Hinweise)
+                    {
+                        <div style="font-size:12.5px; color:var(--ink2)">@hinweis</div>
+                    }
+                }
+            </div>
+        }
+    </div>
+</details>
+
+@code {
+    private KundennummernStand? _stand;
+    private KundennummernNachtrag? _nachtrag;
+    private string? _fehler;
+    private bool _sende;
+    private bool _gespeichert;
+    private int? _naechste;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            Uebernehmen(await Http.GetFromJsonAsync<KundennummernStand>("api/kundennummern"));
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Fehler: {ex.Message}";
+        }
+    }
+
+    private void Uebernehmen(KundennummernStand? stand)
+    {
+        if (stand is null)
+            return;
+        _stand = stand;
+        // Vor der Einrichtung bewusst kein Vorschlag: Das alte CRM kann weiter sein als die höchste Nummer hier
+        _naechste = stand.NaechsteNummer;
+    }
+
+    private string Kurzstatus() => _stand switch
+    {
+        null => "…",
+        { AltCrm: true, AltCrmBereit: false } => "altes CRM nicht bereit",
+        { AltCrm: false, Eingerichtet: false } => "nicht eingerichtet",
+        { OdooOffen: > 0 } => $"{_stand.OdooOffen} noch nicht in Odoo",
+        { AltCrm: true } => "Zähler: altes CRM",
+        _ => $"nächste {_stand.NaechsteNummer}",
+    };
+
+    private string ZielText() => _stand?.SchreibZiel switch
+    {
+        "Produktiv" => "echtes Odoo",
+        "Test" => "Odoo-Testdatenbank",
+        _ => "aus",
+    };
+
+    private async Task StartSpeichernAsync()
+    {
+        if (_naechste is not { } naechste)
+            return;
+        _fehler = null;
+        _gespeichert = false;
+        _sende = true;
+        try
+        {
+            var antwort = await Http.PutAsJsonAsync("api/kundennummern/start", new KundennummernStart(naechste));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            Uebernehmen(await antwort.Content.ReadFromJsonAsync<KundennummernStand>());
+            _gespeichert = true;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Fehler: {ex.Message}";
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+
+    private async Task NachtragenAsync()
+    {
+        _fehler = null;
+        _nachtrag = null;
+        _sende = true;
+        try
+        {
+            var antwort = await Http.PostAsync("api/kundennummern/odoo-nachtragen", null);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            _nachtrag = await antwort.Content.ReadFromJsonAsync<KundennummernNachtrag>();
+            Uebernehmen(await Http.GetFromJsonAsync<KundennummernStand>("api/kundennummern"));
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Fehler: {ex.Message}";
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+}

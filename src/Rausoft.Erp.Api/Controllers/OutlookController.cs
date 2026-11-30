@@ -54,7 +54,8 @@ public class OutlookController(ErpDbContext db, AngemeldeterMitarbeiter angemeld
 
     /// <summary>Zu welchem Kunden gehört diese Mail? Nur Auskunft — der Durchstich speichert nichts.</summary>
     [HttpPost("zuordnung")]
-    public async Task<ActionResult<OutlookZuordnung>> Zuordnung(OutlookMail mail, CancellationToken ct)
+    public async Task<ActionResult<OutlookZuordnung>> Zuordnung(OutlookMail mail, [FromServices] FreigabesperrenDienst sperren,
+        [FromServices] VertragsEingangDienst vertragsEingang, CancellationToken ct)
     {
         var ich = await IchAsync(ct);
         var name = ich?.Anzeigename ?? "(unbekannt)";
@@ -82,10 +83,24 @@ public class OutlookController(ErpDbContext db, AngemeldeterMitarbeiter angemeld
         var hinweise = ids.Count == 0 ? null : (await db.KundenHinweise.AsNoTracking().Where(h => ids.Contains(h.KundeId))
                 .OrderBy(h => h.ErstelltAm).ThenBy(h => h.Id).Select(h => new { h.KundeId, h.Text }).ToListAsync(ct))
             .ToLookup(h => h.KundeId, h => h.Text);
+        // … und zuerst die automatischen Sperren: unterschriebener Vertrag fehlt, also z. B. noch keine World-Check-Daten
+        var kundenSperren = await sperren.TexteAsync(ids, ct);
+        List<string>? HinweiseZu(int kunde)
+        {
+            var alle = kundenSperren[kunde].Concat(hinweise is null ? [] : hinweise[kunde]).ToList();
+            return alle.Count == 0 ? null : alle;
+        }
+        // Verträge, deren unterschriebene Fassung fehlt: Kommt sie mit dieser Mail, lässt sie sich gleich ablegen
+        var offeneVertraege = await vertragsEingang.OffeneAsync(ids, ct);
+        // … und alle Vertragsakten: Ein Vertrag von vor der Kundenzentrale hat keinen Entwurf, er kommt als neues Dokument dazu
+        var akten = await vertragsEingang.AktenAsync(ids, ct);
         var kunden = ids.Count == 0 ? [] : (await db.Kunden.AsNoTracking().Where(k => ids.Contains(k.Id))
                 .Select(k => new { k.Id, k.Firmenname, k.Kundennummer }).ToListAsync(ct))
             .Select(k => new OutlookKunde(k.Id, k.Firmenname, k.Kundennummer, perAdresse.FirstOrDefault(a => a.KundeId == k.Id)?.Name,
-                hinweise is not null && hinweise.Contains(k.Id) ? hinweise[k.Id].ToList() : null))
+                HinweiseZu(k.Id),
+                offeneVertraege[k.Id].Select(v => new OutlookVertrag(v.BestandteilId, v.VertragId, v.Vertragsnummer, v.Titel, v.Wartet)).ToList(),
+                akten[k.Id].Select(a => new OutlookAkte(a.VertragId, a.Vertragsnummer, a.Bezeichnung,
+                    VertraegeController.StatusText(a.Status), a.Wartet)).ToList()))
             .OrderBy(k => k.Firmenname).ToList();
         return Ok(new OutlookZuordnung(name, art, kunden, art switch
         {
@@ -94,8 +109,49 @@ public class OutlookController(ErpDbContext db, AngemeldeterMitarbeiter angemeld
             MailZuordnung.Mehrdeutig => "Mehrere Kunden kommen in Frage — hier würde ein Mensch entscheiden.",
             MailZuordnung.NurEigene => "An dieser Mail sind nur eigene Adressen beteiligt.",
             _ => "Kein Kunde mit dieser Adresse oder Domäne — die Mail käme in die Liste „Zuzuordnen“.",
-        }));
+        }, VertragsDokumentarten));
     }
+
+    /// <summary>Dokumentarten, die ein unterschriebener Vertrag sein können — in der Reihenfolge der Kundenzentrale.</summary>
+    private static readonly List<string> VertragsDokumentarten = Enum.GetValues<Domain.Contracts.BestandteilTyp>()
+        .Where(Domain.Contracts.VertragsUnterschrift.Vertragstext)
+        .OrderBy(Dokumentarten.Rang).Select(Dokumentarten.Name).ToList();
+
+    /// <summary>
+    /// Unterschriebenen Vertrag aus dem Anhang der geöffneten Mail ablegen (MP 27.11.2026): neue
+    /// Version am Bestandteil, „Unterzeichnet am“ gesetzt, wartende Vorgangsschritte geprüft.
+    /// Der Anhang kommt als Base64 vom Add-in — die Kundenzentrale greift nicht aufs Postfach zu.
+    /// </summary>
+    [HttpPost("vertrag-ablegen")]
+    [RequestSizeLimit(MaxAnfrageBytes)]
+    public async Task<ActionResult<OutlookVertragAbgelegt>> VertragAblegen(OutlookVertragAblegen daten,
+        [FromServices] VertragsEingangDienst vertragsEingang, [FromServices] FreigabesperrenDienst sperren, CancellationToken ct)
+    {
+        if (await angemeldet.IdAsync(ct) is not { } ich)
+            return BadRequest("Für den angemeldeten Benutzer existiert kein Mitarbeiter-Datensatz.");
+        byte[] inhalt;
+        try
+        {
+            inhalt = Convert.FromBase64String(daten.InhaltBase64 ?? "");
+        }
+        catch (FormatException)
+        {
+            return BadRequest("Der Anhang kam nicht lesbar an — bitte noch einmal versuchen.");
+        }
+
+        var (fehler, ergebnis) = await vertragsEingang.AblegenAsync(
+            new VertragsEingangDienst.Eingang(daten.KundeId, daten.BestandteilId, daten.UnterzeichnetAm, daten.Dateiname, inhalt,
+                daten.Absender, daten.Betreff, daten.Empfangen,
+                daten.VertragId, daten.NeueAkte, Dokumentarten.Wert(daten.Typ), daten.Titel), ich, ct);
+        if (ergebnis is null)
+            return BadRequest(fehler);
+        var noch = (await sperren.FuerKundenAsync([daten.KundeId], ct))[daten.KundeId].Select(s => s.Text).ToList();
+        return Ok(new OutlookVertragAbgelegt(ergebnis.VertragId, ergebnis.Vertragsnummer, ergebnis.Version, ergebnis.Dateiname,
+            ergebnis.SchritteErledigt, noch, ergebnis.Titel, ergebnis.AkteNeu));
+    }
+
+    // Base64 macht aus 15 MB rund 20 MB; dazu etwas Luft für die übrigen Felder
+    private const long MaxAnfrageBytes = Domain.Contracts.UnterschriebeneFassung.MaxBytes / 3 * 4 + 200_000;
 
     private async Task<Mitarbeiter?> IchAsync(CancellationToken ct) =>
         await angemeldet.IdAsync(ct) is { } id ? await db.Mitarbeiter.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) : null;

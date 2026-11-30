@@ -319,6 +319,10 @@ input[type=text]:focus, input[type=search]:focus, input[type=url]:focus, input[t
 .knopf.sekundaer { background: var(--surface2); color: var(--ink2); border: 1px solid var(--border-strong); }
 .knopf.sekundaer:hover { background: var(--border); }
 .knopf:disabled { opacity: .45; cursor: default; }
+/* Knopf als Beschriftung eines unsichtbaren Dateifelds („Kontoauszug auswählen …“) */
+label.knopf { display: inline-block; cursor: pointer; font-size: 13.333px; line-height: normal; }
+label.knopf.gesperrt { opacity: .45; cursor: default; pointer-events: none; }
+label.knopf:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .knopf.klein { padding: 3px 10px; font-size: 12.5px; font-weight: 500; color: var(--muted); }
 .knopf.klein:hover { color: var(--ink2); }
 
@@ -854,6 +858,13 @@ table.wer-mit-wem { border-collapse: separate; border-spacing: 0; width: 100%; f
 .fenster-inhalt > .kd-hinweise { margin-top: 0; }
 .navlink-klein { display: block; text-align: center; font-size: 12.5px; color: var(--ink2); text-decoration: none; padding: 2px 6px 8px; }
 .navlink-klein:hover { color: var(--accent); }
+/* Automatische Sperre (unterschriebener Vertrag fehlt): rot statt gelb, damit sie nicht als gewöhnlicher Hinweis durchgeht */
+.vg-hinweis.sperre { background: color-mix(in srgb, var(--crit) 10%, var(--surface)); color: var(--crit);
+  border-color: color-mix(in srgb, var(--crit) 45%, transparent); align-items: center; }
+.vg-hinweis.sperre .knopf { font-weight: 500; }
+.sperr-abzeichen { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  background: color-mix(in srgb, var(--crit) 10%, var(--surface)); color: var(--crit); border: 1px solid color-mix(in srgb, var(--crit) 45%, transparent); }
+.vg-hinweis-zeile.sperre { color: var(--crit); }
 .vg-hinweis.bearbeiten { background: var(--surface2); color: var(--ink2); border-color: var(--border); font-weight: 400; flex-direction: column; align-items: stretch; }
 .vg-hinweis textarea, .vg-feld textarea { width: 100%; min-height: 46px; resize: vertical; font: inherit; }
 
@@ -1242,3 +1253,21 @@ input.mr-kunden { width: 62px; padding: 4px 6px; text-align: right; font-variant
 .mr-lizenzen { margin-top: 10px; font-size: 13.5px; }
 .mr-lizenzen summary { cursor: pointer; color: var(--ink2); margin-bottom: 8px; }
 @media print { .mr-leiste { position: static; } }
+
+/* Zahlungen → Zuordnen: offene Rechnungen durchsuchen und sortieren */
+.zuordnen { padding: 4px 0 6px; }
+.zuordnen-kopf { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.zuordnen-suche { flex: 1 1 320px; max-width: 460px; padding: 6px 10px; font: inherit; }
+.zuordnen-liste { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 7px; }
+.zuordnen-liste thead th { position: sticky; top: 0; z-index: 1; }
+.zuordnen-liste tbody tr { cursor: pointer; }
+.zuordnen-liste tbody tr.gewaehlt td { background: var(--accent-soft); font-weight: 600; }
+.zuordnen-liste tbody tr.gewaehlt td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.zuordnen-fuss { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+th.sortierbar { cursor: pointer; user-select: none; white-space: nowrap; }
+th.sortierbar:hover { text-decoration: underline; }
+
+/* Zahlungen → Ausgeblendet: Zahler, die immer ausgeblendet werden */
+.zahler-regeln { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.zahler-regel { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; }
+.zahler-regel > span:first-child { font-weight: 600; }

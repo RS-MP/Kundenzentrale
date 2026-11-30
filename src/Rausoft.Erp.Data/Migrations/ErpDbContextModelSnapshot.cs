@@ -682,6 +682,16 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<string>("KundennummerOdooHinweis")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("KundennummerOdooOffen")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("KundennummerVergebenAm")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("MandantenKennung")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -2801,6 +2811,40 @@ namespace Rausoft.Erp.Data.Migrations
                     b.ToTable("WikiThemaInfos");
                 });
 
+            modelBuilder.Entity("Rausoft.Erp.Domain.Zahlungen.AusgeblendeterZahler", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("ErstelltAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ErstelltVonId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Schluessel")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ErstelltVonId");
+
+                    b.HasIndex("Schluessel")
+                        .IsUnique();
+
+                    b.ToTable("AusgeblendeteZahler", (string)null);
+                });
+
             modelBuilder.Entity("Rausoft.Erp.Domain.Zahlungen.Bankumsatz", b =>
                 {
                     b.Property<int>("Id")
@@ -3655,6 +3699,16 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Navigation("Verantwortlich");
 
                     b.Navigation("Vertreter");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Zahlungen.AusgeblendeterZahler", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "ErstelltVon")
+                        .WithMany()
+                        .HasForeignKey("ErstelltVonId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("ErstelltVon");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Zahlungen.Bankumsatz", b =>

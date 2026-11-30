@@ -71,6 +71,85 @@ Layout-Entscheidung nach Ansicht beider Varianten.
   kommen Dauer/Richtung zurück, Gesprächsnotiz wird ergänzt, Eintrag landet in
   der Timeline.
 
+### Kundennummern: Vergabe hier, Rückschreiben nach Odoo (Entscheidung 30.11.2026, MP)
+
+Bisher zählt das alte CRM (`http://192.168.0.203/CRM`) die Kundennummer hoch — sie ist dort
+die fortlaufende ID des Datensatzes (Stand 30.11.2026: 25770) — und jemand trägt sie von Hand
+in Odoo ein (Feld KundenNr, `x_studio_kundenr`). Die Kundenzentrale übernimmt die Zählung und
+schreibt die Nummer nach Odoo zurück, damit Odoo sie in der Übergangszeit weiter führt.
+
+- **Wer bekommt eine Nummer:** Kunden, die ohne KundenNr aus Odoo kommen, tragen wie bisher
+  die Odoo-ID — sie gilt jetzt ausdrücklich als **vorläufig** („Kunden-Nr. noch keine
+  (vorläufig 61917)“). Die echte Nummer gibt es in der Akte mit **„Kundennummer vergeben“**
+  (jeder Mitarbeiter, mit Rückfrage — nicht rückgängig zu machen).
+- **Keine doppelten Nummern:** Vor dem Ziehen sieht die Kundenzentrale in Odoo nach. Steht
+  dort inzwischen eine KundenNr, wird sie übernommen und keine neue vergeben. Ist Odoo nicht
+  erreichbar, wird nicht vergeben. Belegte Nummern werden übersprungen (Lücken sind erlaubt).
+- **Rückschreiben:** nur über das Schreibziel (Aus/Test/Produktiv) und nur in ein leeres Feld —
+  eine in Odoo vorhandene andere Nummer wird nie überschrieben, sondern als Klärfall gezeigt.
+  Klappt das Schreiben nicht, bleibt die Nummer vergeben und in der Akte steht „noch nicht in
+  Odoo“ mit Grund und Knopf „In Odoo eintragen“; alle offenen lassen sich in der
+  Administration auf einmal nachtragen. Der Import nimmt die Markierung weg, sobald Odoo
+  dieselbe Nummer führt, und meldet abweichende Nummern.
+- **Einrichtung:** Ein Admin trägt einmal die nächste Nummer ein (höchste ID des alten CRM
+  plus eins; Administration → Odoo → Kundennummern). Vorher wird nichts vergeben. Die Nummer
+  lässt sich nur vorstellen, nie zurück.
+- **Ab der Umstellung** dürfen im alten CRM keine Kunden/Interessenten mehr angelegt werden.
+- Offen: ob bestimmte Ereignisse (erster Vertrag, erster Vorgang) die Nummer von selbst
+  vergeben sollen; Anlegen neuer Kunden direkt in der Kundenzentrale (bisher nur über Odoo).
+
+**„Altes CRM bleibt der Zähler“ (MP 30.11.2026 — umgesetzt 30.11.2026, Servertest offen):**
+Das alte CRM läuft weiter, weil es die Lizenzverwaltung samt Lizenzkey für alte
+ID.prove-2.9x-Installationen enthält. Alle drei Systeme sollen dieselbe Nummer führen. Statt
+selbst zu zählen, legt die Kundenzentrale den Kunden im alten CRM an und nimmt dessen neue ID
+als Kundennummer; der eigene Nummernkreis (oben) ruht, bis das alte CRM abgeschaltet wird. Die
+Regel „im alten CRM nichts mehr anlegen“ entfällt so lange — dort darf weiter angelegt werden.
+Eingeschaltet wird das mit der Verbindungsangabe `AltCrm:Verbindung` (appsettings); leer = die
+Kundenzentrale zählt selbst.
+
+- **Erst suchen (MP: ja):** „Kundennummer vergeben“ öffnet ein Fenster. Die Kundenzentrale
+  sucht im alten CRM nach USt-IdNr., nach Firmenname (ohne Rechtsform) + PLZ und nach dem
+  Firmennamen allein und zeigt die Treffer mit Nummer, Anschrift, Status, „Kunde seit“ und
+  Zahl der Lizenzen. Der Mitarbeiter übernimmt eine vorhandene Nummer oder legt bewusst neu an.
+  Kennt er die Nummer, kann er sie eintippen und nachsehen lassen (die Namen weichen zwischen
+  Odoo und altem CRM oft ab).
+- **Nur das Anlegen (MP):** Spätere Änderungen an Name oder Adresse werden nicht nachgezogen.
+- **Mit Hauptansprechpartner (MP):** Anrede, Titel, Vorname, Name, Abteilung, Telefon, E-Mail —
+  genommen wird der als Hauptansprechpartner gekennzeichnete, sonst der einzige aktive. Sonst
+  trägt das alte CRM wie in seiner eigenen Maske „Zentrale“ ein.
+- **Was geschrieben wird:** dasselbe wie die Maske „Interessent erfassen“ — Kunde (Status 0),
+  Hauptansprechpartner, Adress-Eintrag (Adresstyp 2), Historie-Eintrag (Aktion 1). Alles oder
+  nichts (eine Transaktion). Zusätzlich die USt-IdNr. (für spätere Suchen) und ein Vermerk in
+  der Bemerkung („Aus der Kundenzentrale angelegt am … von …, Odoo-Kontakt …“). Felder werden
+  auf die Länge der CRM-Spalten gekürzt; die Vorschau sagt es vorher. Ohne Straße, PLZ und Ort
+  wird nicht angelegt (Pflichtfelder der Maske) — übernehmen geht trotzdem.
+- **Zugriff:** drei gespeicherte Prozeduren im eigenen Schema `Kundenzentrale` der
+  CRM-Datenbank (`sql/altes-crm`: Stand, KundeSuchen, KundeAnlegen). Das App-Pool-Konto darf
+  nur diese ausführen, hat kein Recht auf die Tabellen und meldet sich mit Windows an — es
+  gibt kein Kennwort, und eine Verbindungsangabe mit Benutzername oder Kennwort lehnt die
+  Kundenzentrale ab. An den vorhandenen Tabellen und Prozeduren des alten CRM ändert sich nichts.
+- **Test und Produktiv getrennt:** Das Testsystem nimmt nur eine Kopie (Datenbankname enthält
+  „Test“), das Produktivsystem nie eine Kopie.
+- **Fester Ersatz-Mitarbeiter (MP: „---“):** Das alte CRM ordnet jeden neuen Eintrag einem
+  Mitarbeiter zu (Windows-Anmeldung ohne Domäne gegen `Mitarbeiter.Login`). Ist der klickende
+  Mitarbeiter dort nicht angelegt, läuft der Eintrag unter dem dort vorhandenen Mitarbeiter
+  „---“ (`AltCrm:ErsatzMitarbeiter`) — niemand wird deshalb abgewiesen. Wer wirklich geklickt
+  hat, steht im Verlauf der Kundenzentrale, in der Bemerkung und im Historie-Eintrag des alten CRM.
+- **Status wie die Maske (MP: ja):** kein eigener Status für Einträge aus der Kundenzentrale.
+- **Keine doppelten Nummern:** Zuerst gilt weiter der Blick nach Odoo (steht dort eine Nummer,
+  wird sie übernommen, im alten CRM geschieht nichts). Gehört eine CRM-Nummer in der
+  Kundenzentrale schon einem anderen Kunden, lässt sie sich nicht übernehmen (Dublette klären).
+  Trägt ein anderer Kunde dieselbe Zahl nur als Platzhalter (seine Odoo-ID), weicht der
+  Platzhalter aus („O61917“). Vor dem Anlegen wird der Kunde vorgemerkt, damit zwei
+  gleichzeitige Klicks nur einen CRM-Eintrag erzeugen.
+- **Wenn das alte CRM nicht erreichbar ist,** wird keine Nummer vergeben (Klartext im Fenster,
+  Stand in Administration → Odoo → Kundennummern).
+- **Nicht Teil davon:** die Seriennummern-Datenbank im Internet (Freischaltung für den
+  Sanktionslisten-Download der 2.9x) — bleibt Handarbeit im alten CRM.
+- Offen: Die Struktur der CRM-Datenbank ist aus den Programmdateien abgeleitet, nicht aus der
+  Datenbank gelesen — das Einrichtungsskript prüft sie und bricht bei Abweichungen ab, bevor es
+  etwas anlegt. Erster Lauf nur gegen eine Kopie (DEPLOYMENT.md).
+
 ### Achtung-Hinweise am Kunden (MP 26.11.2026)
 
 > „Achtung, der Kunde muss immer mit Herr Dr. angesprochen werden“ ·
@@ -641,10 +720,21 @@ eindeutige Eingänge werden **ohne Klick** gebucht, alles andere per Klick.
 - **Format: CSV-MT940** (Export des Online-Bankings; Spalten werden an der
   Überschrift erkannt, CSV-CAMT geht deshalb auch). Echtes MT940 und CAMT-XML
   werden mit Klartext abgelehnt (`KontoauszugLeser`).
-- **Eingangsordner** (`Zahlungen.EingangVerzeichnis`): alle zwei Minuten wird
+- **Datei auswählen** (MP 27.11.2026: „Wäre es nicht besser, wenn ich eine
+  Datei auswählen kann, die dann verarbeitet wird? Ich lade die aktuelle Datei
+  vom Onlinebanking und kann dann einfach per Klick die Datei auswählen“): Der
+  gewöhnliche Weg ist jetzt der Knopf **„Kontoauszug auswählen …“** auf der
+  Seite „Zahlungen“ — derselbe Lauf wie aus dem Ordner (einlesen, zuordnen,
+  buchen), ohne Einrichtung. Die ausgewählte Datei wird **nicht aufbewahrt**
+  (sie enthält auch alle Abgänge); gespeichert werden wie immer nur die
+  Eingänge. Vorprüfung mit Klartext: leer, über 5 MB, PDF, Binärdatei
+  (`KontoauszugLeser.DateiFehler`, `api/zahlungen/datei`).
+- **Eingangsordner** (`Zahlungen.EingangVerzeichnis`, seit 27.11.2026 nur noch
+  zusätzlich und freiwillig): alle zwei Minuten wird
   nachgesehen; eingelesene Dateien wandern nach `verarbeitet`, unlesbare nach
   `fehler`. Der Ordner gehört per NTFS-Rechten nur der Buchhaltung und dem
-  Dienstkonto.
+  Dienstkonto. Der Knopf „Ordner jetzt einlesen“ steht nur da, wenn ein Ordner
+  eingetragen ist.
 - **Datensparsam:** Gespeichert werden nur gebuchte **Eingänge** (`Bankumsatz`).
   Abgänge (Gehälter, Miete) und vorgemerkte Umsätze werden gezählt und
   verworfen; die Kontoverbindung des Zahlers wird nicht gespeichert.
@@ -654,6 +744,71 @@ eindeutige Eingänge werden **ohne Klick** gebucht, alles andere per Klick.
   genau eine Rechnungsnummer im Verwendungszweck (auch mit Leerzeichen oder
   Umbruch), offener Betrag exakt, Euro. Teilzahlung, Skonto, Überzahlung,
   Sammelüberweisung, fehlende Nummer → **Klärungsliste** mit Vorschlag.
+- **Erkennen der Rechnungsnummer** (nachgeschärft 27.11.2026 nach dem ersten
+  echten Auszug; MP: „Unsere Rechnungsnummern fangen meist mit RE an, dann die
+  Jahreszahl und dann eine fünfstellige Nummer“). Gefunden wird die Nummer jetzt
+  auch, wenn **Betrag oder Datum direkt dahinter** stehen (`RE/2026/00123
+  1338,75`, `…/00123/4.11.2026`, sogar ohne Abstand angeklebt), wenn der
+  **Schrägstrich fehlt** (`RE2026/00123`) und wenn das **„RE“ fehlt**
+  (`2026/00123`). Grenzen, damit nichts Falsches zur Rechnungsnummer wird: Hat
+  die Nummer am Ende weniger als fünf Ziffern, darf keine Ziffer folgen (sonst
+  träfe `RE/2026/0012` auch `RE/2026/00123`); ohne „RE“ zählen nur Jahr und
+  Nummer mit Trennzeichen dazwischen, nicht „Datum, dann Betrag“ und nicht die
+  laufende Nummer allein; steht irgendwo die volle Nummer, zählt nur sie.
+  Gebucht wird in allen Fällen weiterhin nur bei **exakt** passendem Betrag —
+  im Hinweis steht dann „dort ohne den Vorsatz der Nummer“.
+  Eingänge, die schon in der Klärung liegen, prüft der nächste Lauf von selbst
+  neu (und bucht sie, wenn das Schreiben eingeschaltet ist).
+- **Rechnung in Odoo schon bezahlt** (MP 27.11.2026: „In der Liste gibt es auch
+  Rechnungen, die in Odoo bereits bezahlt markiert sind. Können wir das nicht
+  auch gleich auslesen?“ — er bucht bisher von Hand; kommt danach der Auszug,
+  ist die Rechnung nicht mehr offen). Passt zu einem Eingang keine offene
+  Rechnung, liest die Kundenzentrale die **bezahlten** Rechnungen der letzten
+  400 Tage (`BezahlteRechnungen`, nur lesend, echte Odoo-Datenbank). Nennt der
+  Verwendungszweck genau eine davon, holt sie die Zahlungen, die in Odoo an
+  dieser Rechnung stehen (Ausgleich, `account.partial.reconcile`), und
+  übernimmt den Eingang **als erledigt** („in Odoo schon bezahlt“), wenn dort
+  eine Zahlung mit **genau diesem Betrag** steht, deren Tag **nahe am
+  Buchungstag** liegt (höchstens 2 Tage davor, 30 danach), und diese Zahlung
+  noch keinem anderen Eingang gehört (`ZahlungsZuordnung.BezahltPruefen`).
+  Geschrieben wird in Odoo dabei nichts. Alles andere bleibt in der Klärung —
+  mit dem, was Odoo weiß: anderer Betrag, Zahlung an einem ganz anderen Tag
+  oder schon vergeben („Doppelt bezahlt?“), Zahlung nicht lesbar. So geht eine
+  doppelt bezahlte Rechnung nicht unter. Solche Einträge (und von Hand „In Odoo
+  erledigt“ Gesetztes) lassen sich jederzeit zurück in die Klärung legen — die
+  Kundenzentrale hat ja nichts gebucht.
+- **Zahler, die nie eine Rechnung bezahlen** (MP 27.11.2026: „Bei den positiven
+  Eingängen kann z. B. auch eine Krankenkasse dabei sein … dazu wird es ja nie
+  eine Rechnung geben“). Ein einzelner Eingang wird wie bisher „ausgeblendet“.
+  Für wiederkehrende Zahler gibt es **„Zahler immer ausblenden“** (Tabelle
+  `AusgeblendeteZahler`, Regeln in `ZahlerRegeln`): Neue Eingänge dieses Zahlers
+  landen beim Einlesen gleich unter „Ausgeblendet“, und ihr **Verwendungszweck
+  wird nicht gespeichert** — bei einer Erstattung der Krankenkasse steht dort
+  oft der Name eines Mitarbeiters. Beim Anlegen der Regel wird das auch auf die
+  vorhandenen Eingänge des Zahlers angewandt (Klärung und Ausgeblendetes), der
+  Text dort entfernt; Datum, Zahler und Betrag bleiben. Verglichen wird der
+  Name ohne Leer- und Sonderzeichen und ohne Groß-/Kleinschreibung. **Kein
+  Kunde verschwindet pauschal:** Gibt es von dem Zahler einen Eingang zu einer
+  Rechnung, wird die Regel abgelehnt; ohne Zahlernamen gibt es keine Regel. Die
+  Regeln stehen unter „Ausgeblendet“ und lassen sich dort entfernen (der
+  entfernte Text kommt dadurch nicht zurück). Die Meldung nach dem Einlesen
+  nennt, wie viele neue Eingänge so ausgeblendet wurden; sie lösen keine Mail aus.
+- **Zuordnen von Hand: suchen und sortieren** (MP 27.11.2026: „Bei der
+  Zuordnung sollte ich nach Rechnungsnummer oder Namen sortieren oder suchen
+  können, aktuell haben wir nur eine Auswahl“). Statt der Auswahlliste eine
+  Tabelle der offenen Rechnungen mit Suchfeld (Stück der Rechnungsnummer, Name
+  des Kunden oder Betrag; mehrere Worte müssen alle passen — `ZahlungsSuche`)
+  und Sortierung per Klick auf die Spalte (Rechnung, Kunde, Fällig, Offen; noch
+  ein Klick dreht um). Ohne Klick gilt der **Vorschlag**: genau dieser Betrag
+  zuerst, dann ein Name wie der des Zahlers. Zeile anklicken, dann „… zuordnen
+  und in Odoo buchen“.
+- **Probebetrieb gegen die Odoo-Testdatenbank:** Die offenen Rechnungen kommen
+  aus der echten Datenbank, gebucht wird in die Kopie. Eine Rechnung, die jünger
+  ist als die Kopie, gibt es dort nicht — der Eingang ist dann richtig
+  zugeordnet, aber nicht buchbar. Der Hinweis sagt das jetzt so („Richtig
+  zugeordnet …, aber nicht gebucht: Die Odoo-Testdatenbank kennt diese Rechnung
+  nicht“), statt wie ein Fehler der Zuordnung auszusehen (Anlass: MP 27.11.2026,
+  „Mich wundert, warum du … nicht zuordnen kannst“).
 - **Zahlung in Odoo** über den Assistenten „Zahlung registrieren“ an der
   Rechnung (`ZahlungsBucher`) — nur über das Schreibziel
   (`OdooSchreibRegeln`: Aus/Test/Produktiv). Die Rechnung wird in der
@@ -807,11 +962,25 @@ Erkennen des Sendens). Daraus entschieden und gebaut:
   Entwurf / unterschrieben am …). Die übergebenen Verträge sind angehakt,
   weitere lassen sich dazunehmen. Vertrauliche Bestandteile nur mit der Rolle
   dafür; ausgeliefert wird die Datei weiter nur über den Vertrags-Endpunkt.
-- **„Unterschrieben liegt vor“** (`VertragsUnterschrift`): am selben
-  Bestandteil ist „Unterzeichnet am“ eingetragen **und** eine Datei abgelegt,
-  die nicht der aus der Vorlage erzeugte Entwurf ist. Ein Datum allein reicht
-  nicht, eine Datei allein auch nicht. Bestellung, Installationsprotokoll und
-  Kündigung zählen nicht als Vertragstext.
+- **„Unterschrieben liegt vor“** (`VertragsUnterschrift`, von MP am 27.11.2026
+  bestätigt): am selben Bestandteil ist „Unterzeichnet am“ eingetragen **und**
+  eine Datei abgelegt, die nicht der aus der Vorlage erzeugte Entwurf ist. Ein
+  Datum allein reicht nicht, eine Datei allein auch nicht. Bestellung,
+  Installationsprotokoll und Kündigung zählen nicht als Vertragstext.
+- **Sperre für alle sichtbar am Kunden** (MP 27.11.2026: „so dass jeder sieht,
+  dass hier noch keine WC-Daten freigeschaltet werden dürfen“): Solange ein
+  solcher Schritt offen ist, steht am Kunden von selbst ein **rotes Band mit
+  Schloss** — „Noch nicht erlaubt: „World-Check-Daten freischalten“ — der
+  unterschriebene Vertrag V-… liegt noch nicht vor.“ Es erscheint überall, wo
+  auch die Hinweise für alle stehen (Akte, Mail-Fenster, Vorgang, Vertrag,
+  Aufgaben, Outlook-Add-in), dazu als **Abzeichen in der Kundenliste**
+  („🔒 Gesperrt: World-Check-Daten freischalten“). Niemand muss es setzen,
+  niemand kann es entfernen; es verschwindet mit der Unterschrift
+  (`Freigabesperre`, `FreigabesperrenDienst` — nichts gespeichert, immer der
+  Stand des Vorgangs). Der Text nennt die Schritte, die auf die Unterschrift
+  warten; er kommt also aus den Schritt-Titeln des Vorgangstyps und gilt für
+  jeden Vertrag, nicht nur für World-Check. Voraussetzung: Zur Bestellung gibt
+  es einen Vorgang — ohne Vorgang keine Sperre.
 - **Sperre im Vorgang:** Ein Schritt mit „Abhaken: Vertrag unterschrieben“
   bekommt den **Vertrag zugeordnet** (Auswahl am Schritt) und zeigt, was noch
   fehlt. Er lässt sich **nicht von Hand abhaken** — die Kundenzentrale
@@ -821,6 +990,55 @@ Erkennen des Sendens). Daraus entschieden und gebaut:
   „World-Check-Daten freischalten“ — bleibt bis dahin gesperrt. Entfernen
   kann einen solchen Schritt nur ein Admin (sonst wäre die Sperre mit einem
   Klick aufgehoben); das steht im Verlauf.
+- **Unterschriebener Vertrag kommt per E-Mail zurück** (MP 27.11.2026: „meist
+  als Anhang … kannst du den unterzeichneten Vertrag gleich ablegen?“): Im
+  Outlook-Add-in steht bei der geöffneten Mail, sobald beim Kunden ein
+  unterschriebener Vertrag fehlt und die Mail einen PDF-Anhang hat, der Block
+  **„Unterschriebenen Vertrag ablegen“** — Anhang, Vertrag (zuerst die, auf
+  die ein Vorgang wartet) und Tag der Unterschrift (vorbelegt mit dem
+  Maildatum) wählen, zwei Klicks. Die Kundenzentrale legt die Datei neben dem
+  Entwurf in der Vertragsablage ab (`<Entwurf>-unterschrieben.pdf`), registriert
+  sie als neue Version, setzt „Unterzeichnet am“ und schreibt in den Verlauf,
+  aus welcher Mail sie stammt. Damit erledigt sich der wartende Schritt, die
+  Sperre am Kunden fällt weg (`UnterschriebeneFassung`,
+  `VertragsEingangDienst`, `api/outlook/vertrag-ablegen`).
+  **Ein Mensch entscheidet**, welcher Anhang zu welchem Vertrag gehört — ob auf
+  dem PDF wirklich eine Unterschrift steht, prüft die Kundenzentrale nicht.
+  Abgewiesen wird: alles außer PDF (nach Inhalt, nicht nur nach Namen), über
+  15 MB, die **unverändert zurückgeschickte Fassung** (gleiche Prüfsumme wie
+  der Entwurf), eine schon abgelegte Datei, ein Tag in der Zukunft oder vor
+  dem Erzeugen des Vertrags, ein Vertrag eines anderen Kunden. Vertrauliche
+  Bestandteile bleiben der Vertragsakte vorbehalten. Der Anhang geht vom
+  Add-in direkt an die Kundenzentrale (Office.js, ab Mailbox 1.8) — weiter kein
+  Postfachzugriff des Servers, kein neues Manifest.
+  **Nicht enthalten:** Die Mail selbst kommt dabei noch nicht in die Akte
+  (das ist das offene „Übernehmen“, siehe Outlook-Durchstich); im Verlauf
+  stehen Absender, Zeitpunkt, Betreff und Name des Anhangs.
+- **Verträge von vor der Kundenzentrale** (MP 27.11.2026: „Wir haben aber auch
+  Kunden, die vor dem System einen Vertrag bekommen haben, die möchte ich auch
+  ablegen. Das System wird im laufenden Betrieb eingeführt.“ — Anlass: ein
+  gegengezeichneter Software-Mietvertrag zu einer Odoo-Bestellung, für den es
+  in der Kundenzentrale keinen Entwurf gibt): Der Block **„Unterschriebenen
+  Vertrag ablegen“** steht deshalb bei **jedem** gefundenen Kunden, sobald die
+  Mail einen PDF-Anhang hat. Im Feld „Vertrag“ gibt es neben den Verträgen, bei
+  denen die Unterschrift fehlt, die Gruppe „Vertrag von vor der
+  Kundenzentrale“: **„Neues Dokument in <Vertragsakte>“** (jede Akte des
+  Kunden, laufende zuerst) und **„Neue Vertragsakte anlegen“**. Dazu
+  Dokumentart (nur Vertragstexte — keine Bestellung, kein Protokoll, keine
+  Kündigung; bewusst ohne Vorgabe) und Titel. Abgelegt wird im Zielverzeichnis
+  der Vertragserzeugung als `<Kundennummer>-<Titel>-unterschrieben.pdf`; das
+  Dokument bekommt „Unterzeichnet am“. Eine **neue Akte** entsteht mit Status
+  „Aktiv“, Beginn = Tag der Unterschrift und der Notiz, Laufzeit und
+  Kündigungsfrist nachzupflegen (die kennt die Mail nicht); ein archivierter
+  Kunde kommt dabei wie sonst aus dem Archiv. Zusätzlich abgewiesen wird hier
+  eine Datei, die **beim Kunden schon in irgendeiner Akte liegt** — auch unsere
+  eigene, unverändert zurückgeschickte Fassung; der Weg „neues Dokument“ hebelt
+  die Prüfung am Entwurf also nicht aus. Hängt an der gewählten Akte ein
+  wartender Vorgangsschritt, gibt das neue Dokument ihn frei (dieselbe Regel
+  wie in der Vertragsakte: Unterschrift und Datei am selben Dokument) — das
+  steht vor dem zweiten Klick da. Passen mehrere Kunden zur Mail, steht das
+  Formular nur dort gleich offen, wo auf einen Vertrag gewartet wird; bei den
+  anderen öffnet es der Knopf „Bei diesem Kunden ablegen …“.
 - **Einrichtung** in den Vorgangstypen: je Vertrag, der unterschrieben sein
   muss, ein Schritt „Unterschriebenen … erfassen“ mit „Abhaken: Vertrag
   unterschrieben“; der Schritt der Freischaltung „wartet auf“ ihn. Für

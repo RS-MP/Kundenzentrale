@@ -14,7 +14,7 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
 
     [HttpGet]
     public async Task<ActionResult<SeitenErgebnis<KundeListenEintrag>>> Liste(
-        [FromQuery] string? suche, [FromQuery] string? status, [FromQuery] string? kategorie,
+        [FromServices] Dienste.FreigabesperrenDienst sperren, [FromQuery] string? suche, [FromQuery] string? status, [FromQuery] string? kategorie,
         [FromQuery] bool mitPartner = false,
         [FromQuery] int seite = 1, [FromQuery] int proSeite = 25,
         CancellationToken ct = default)
@@ -123,6 +123,9 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
             })
             .ToListAsync(ct);
 
+        // Abzeichen „Gesperrt: …“, solange ein unterschriebener Vertrag fehlt — schon in der Liste sichtbar
+        var kundenSperren = await sperren.FuerKundenAsync(roh.Select(k => k.Id).ToList(), ct);
+
         var eintraege = roh.Select(k => new KundeListenEintrag(
                 k.Id,
                 k.Kundennummer,
@@ -137,11 +140,45 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
                 k.ArchiviertAm != null,
                 k.ServerAlias,
                 k.ServerAlias == null ? null : ServerAmpel.Berechne(k.ServerErreichbar, k.ServerConnector),
-                k.ServerFehler))
+                k.ServerFehler,
+                Domain.Vorgaenge.Freigabesperre.Abzeichen(kundenSperren[k.Id].ToList()),
+                kundenSperren.Contains(k.Id) ? string.Join("\n", kundenSperren[k.Id].Select(s => s.Text)) : null))
             .ToList();
 
         return Ok(new SeitenErgebnis<KundeListenEintrag>(eintraege, gesamt, seite, proSeite));
     }
+
+    /// <summary>
+    /// Dem Kunden die nächste Kundennummer geben (statt der vorläufigen Odoo-ID) und sie in Odoo
+    /// eintragen — siehe <see cref="Dienste.KundennummerDienst"/>.
+    /// </summary>
+    /// <param name="auftrag">Nur wenn das alte CRM die Nummern zählt: vorhandene Nummer übernehmen oder neu anlegen.</param>
+    [HttpPost("{id:int}/kundennummer")]
+    public async Task<ActionResult<KundennummerErgebnis>> KundennummerVergeben(
+        int id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] KundennummerAuftrag? auftrag,
+        [FromServices] Dienste.KundennummerDienst kundennummern, CancellationToken ct) =>
+        Antwort(await kundennummern.VergebenAsync(id, await AktuellerMitarbeiterId(ct), auftrag, ct));
+
+    /// <summary>
+    /// Vor dem Vergeben, solange das alte CRM zählt: Treffer dort (oder mit <paramref name="nummer"/>
+    /// genau dieser Eintrag) und was neu angelegt würde. Nur lesend.
+    /// </summary>
+    [HttpGet("{id:int}/kundennummer/altcrm")]
+    public async Task<ActionResult<KundennummerAltCrmVorschau>> KundennummerAltCrm(
+        int id, [FromQuery] int? nummer, [FromServices] Dienste.KundennummerDienst kundennummern, CancellationToken ct)
+    {
+        var antwort = await kundennummern.AltCrmVorschauAsync(id, nummer, await AktuellerMitarbeiterId(ct), ct);
+        return antwort.Vorschau is { } vorschau ? Ok(vorschau) : StatusCode(antwort.Status, antwort.Fehler);
+    }
+
+    /// <summary>Eine hier vergebene Kundennummer (erneut) nach Odoo übertragen.</summary>
+    [HttpPost("{id:int}/kundennummer/odoo")]
+    public async Task<ActionResult<KundennummerErgebnis>> KundennummerNachOdoo(
+        int id, [FromServices] Dienste.KundennummerDienst kundennummern, CancellationToken ct) =>
+        Antwort(await kundennummern.UebertragenAsync(id, await AktuellerMitarbeiterId(ct), ct));
+
+    private ActionResult<KundennummerErgebnis> Antwort(Dienste.KundennummerDienst.Antwort antwort) =>
+        antwort.Ergebnis is { } ergebnis ? Ok(ergebnis) : StatusCode(antwort.Status, antwort.Fehler);
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<KundeDetail>> Einzeln(int id, CancellationToken ct)
@@ -175,6 +212,9 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
         var hatArtefakte = await db.Abos.AnyAsync(a => a.KundeId == id
                 && a.Status != Domain.Subscriptions.AboStatus.Entwurf, ct)
             || await db.Vertraege.AnyAsync(v => v.KundeId == id, ct);
+        var nummerVorlaeufig = Kundennummern.IstVorlaeufig(kunde.Kundennummer, kunde.OdooId, kunde.KundennummerVergebenAm);
+        var kundennummern = HttpContext.RequestServices.GetRequiredService<Dienste.KundennummerDienst>();
+        var vergabeEingerichtet = nummerVorlaeufig && await kundennummern.VergabeMoeglichAsync(ct);
 
         return Ok(new KundeDetail(
             kunde.Id,
@@ -214,7 +254,12 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
             kunde.VermitteltDurchPartnerId,
             kunde.RechnungsempfaengerPartnerId,
             auchPartner?.Id,
-            auchPartner?.Name));
+            auchPartner?.Name,
+            nummerVorlaeufig,
+            vergabeEingerichtet,
+            kunde.KundennummerOdooOffen,
+            kunde.KundennummerOdooHinweis,
+            nummerVorlaeufig && kundennummern.AusAltCrm));
     }
 
     /// <summary>

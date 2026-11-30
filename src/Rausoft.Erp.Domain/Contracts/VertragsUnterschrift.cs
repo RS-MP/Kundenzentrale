@@ -13,7 +13,7 @@ namespace Rausoft.Erp.Domain.Contracts;
 public static class VertragsUnterschrift
 {
     /// <summary>Bestandteile, die selbst kein Vertrag sind — an ihnen hängt keine Unterschrift des Vertrags.</summary>
-    private static bool Vertragstext(BestandteilTyp typ) =>
+    public static bool Vertragstext(BestandteilTyp typ) =>
         typ is not (BestandteilTyp.Bestellung or BestandteilTyp.Installationsprotokoll or BestandteilTyp.Kuendigung);
 
     private static bool DateiAbgelegt(Vertragsbestandteil b) => b.Dokumente.Any(d => d.VorlagenVersionId is null);

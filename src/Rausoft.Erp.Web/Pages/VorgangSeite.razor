@@ -52,7 +52,7 @@
             </div>
         }
     </div>
-    <KundenHinweise KundeId="v.KundeId" Vorsatz="Zum Kunden" />
+    <KundenHinweise KundeId="v.KundeId" Vorsatz="Zum Kunden" VorgangId="v.Id" Stand="_hinweisStand" />
 
     <div class="vg-raster">
         <div class="karte">
@@ -330,6 +330,7 @@ else if (_fehler is null)
     [Parameter] public int Id { get; set; }
 
     private VorgangDetail? _v;
+    private int _hinweisStand;
     private string? _fehler;
     private bool _sende;
 
@@ -360,6 +361,7 @@ else if (_fehler is null)
         try
         {
             _v = await Http.GetFromJsonAsync<VorgangDetail>($"api/vorgaenge/{Id}");
+            _hinweisStand++; // die Sperre am Kunden kann sich mit diesem Stand erledigt haben
             _fehler = null;
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
