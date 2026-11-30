@@ -409,23 +409,86 @@
     else
     {
         string? letztePeriode = null;
-        @foreach (var e in _verlauf)
+        @foreach (var block in _bloecke)
         {
-            var periode = Periode(e.Zeitpunkt);
+            var periode = Periode(block.Neueste.Zeitpunkt);
             if (periode != letztePeriode)
             {
                 letztePeriode = periode;
                 <div class="periode">@periode</div>
             }
-            var auf = _alleAuf || _aufgeklappt.Contains(e.Id);
-            var art = Art(e);
-            <div class="z @(auf ? "offen" : "") @(e.Kategorie is "Systemmeldungen" or "Feldaenderungen" ? "gering" : "")" id="eintrag-@e.Id">
+            if (block.Unterhaltung is not { } uh)
+            {
+                @EintragZeile(block.Neueste, false)
+            }
+            else
+            {
+                // Mail-Wechsel als ein Block an der Stelle seiner neuesten Mail
+                var ganz = block.Mails.Count <= UnterhaltungKurz + 1 || _unterhaltungGanz.Contains(uh.Id);
+                <div class="uh" id="unterhaltung-@uh.Id">
+                    <div class="uh-kopf">
+                        <span class="uh-ic" aria-hidden="true">✉</span>
+                        <span class="uh-thema">@uh.Thema</span>
+                        <span class="uh-meta">
+                            Unterhaltung · @block.Mails.Count Mails · seit @block.Mails[^1].Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy")
+                            @if (uh.Mails > block.Mails.Count)
+                            {
+                                <text> · @(uh.Mails - block.Mails.Count) weitere außerhalb der Auswahl</text>
+                            }
+                        </span>
+                    </div>
+                    @foreach (var e in ganz ? block.Mails : block.Mails.Take(UnterhaltungKurz))
+                    {
+                        @EintragZeile(e, true)
+                    }
+                    @if (!ganz)
+                    {
+                        <button type="button" class="uh-mehr" @onclick="() => UnterhaltungGanzZeigen(uh.Id)">
+                            ▸ @(block.Mails.Count - UnterhaltungKurz) ältere Mails dieser Unterhaltung zeigen
+                        </button>
+                    }
+                </div>
+            }
+        }
+        @if (_tage < AlleTage)
+        {
+            <div class="leer-hinweis">Ältere Einträge: <button type="button" class="link" @onclick="() => ZeitraumAsync(AlleTage)">Zeitraum auf „Alles" stellen</button></div>
+        }
+    }
+</div>
+
+@if (_mailFenster)
+{
+    <EmailFenster KundeId="KundeId" VertragIds="_mailVertraege" Geschlossen="MailFensterZuAsync" />
+}
+
+@code {
+    /// <summary>
+    /// Eine Zeile des Verlaufs mit aufklappbarem Detail. <paramref name="mitglied"/>: Mail innerhalb
+    /// eines Unterhaltungs-Blocks — der Betreff steht dann im Blockkopf, die Zeile zeigt, wer schrieb und was.
+    /// </summary>
+    private RenderFragment EintragZeile(VerlaufEintrag e, bool mitglied)
+    {
+        var auf = _alleAuf || _aufgeklappt.Contains(e.Id);
+        var art = Art(e);
+        return @<div class="z @(auf ? "offen" : "") @(e.Kategorie is "Systemmeldungen" or "Feldaenderungen" ? "gering" : "")" id="eintrag-@e.Id">
                 <button type="button" class="z-kopf" @onclick="() => AufklappenUmschalten(e.Id)" aria-expanded="@(auf ? "true" : "false")">
                     <span class="dat">@e.Zeitpunkt.ToLocalTime().ToString("dd.MM.")<br /><small>@e.Zeitpunkt.ToLocalTime().ToString("HH:mm")</small></span>
                     <span class="ic art-@art.Klasse" title="@art.Text">@art.Symbol</span>
                     <span class="mitte">
-                        <span class="bt">@e.Betreff</span>
-                        <span class="wer">@WerZeile(e)</span>
+                        @if (mitglied)
+                        {
+                            <span class="wer">@WerZeile(e)</span>
+                            @if (!auf)
+                            {
+                                <span class="vorschau">@Vorschau(e)</span>
+                            }
+                        }
+                        else
+                        {
+                            <span class="bt">@e.Betreff</span>
+                            <span class="wer">@WerZeile(e)</span>
+                        }
                     </span>
                     <span class="hinten">
                         @if (e.Vereinbarungen is { Count: > 0 })
@@ -453,8 +516,41 @@
                                 <text> · an @e.An</text>
                             }
                             @if (e.Quelle == "OdooImport") {<text> · aus Odoo</text>}
+                            @if (mitglied)
+                            {
+                                <text> · Betreff: @e.Betreff</text>
+                            }
+                            else if (e.Unterhaltung is { } allein)
+                            {
+                                <text> · gehört zu einer Unterhaltung mit @allein.Mails Mails, die übrigen liegen außerhalb der Auswahl</text>
+                            }
                         </div>
-                        @if (e.Inhalt is not null)
+                        @if (e.Inhalt is not null && e.Zitat is { } zitat && zitat.Ab <= e.Inhalt.Length)
+                        {
+                            // Mail-Wechsel: nur der neue Teil; was schon in der Akte steht, ist einen Klick entfernt
+                            var zitatAuf = _zitatOffen.Contains(e.Id);
+                            var mails = zitat.FruehereMails == 1 ? "1 frühere Mail" : $"{zitat.FruehereMails} frühere Mails";
+                            @if (e.Inhalt[..zitat.Ab].Trim() is { Length: > 0 } neu)
+                            {
+                                <div class="text">@neu</div>
+                            }
+                            @if (!zitatAuf && zitat.NurHier is not null)
+                            {
+                                <div class="zitat-neu">
+                                    <div class="zitat-marke">Aus dem zitierten Teil – steht sonst nicht in der Akte:</div>
+                                    <div class="text">@zitat.NurHier</div>
+                                </div>
+                            }
+                            <button type="button" class="zitat-knopf" aria-expanded="@(zitatAuf ? "true" : "false")"
+                                    @onclick="() => ZitatUmschalten(e.Id)">
+                                @(zitatAuf ? "▾" : "▸") @(zitat.NurHier is null ? "Zitierter Verlauf" : "Übriger zitierter Verlauf") (@mails) – steht schon in der Akte
+                            </button>
+                            @if (zitatAuf)
+                            {
+                                <div class="text zitat">@(e.Inhalt[zitat.Ab..].TrimEnd())</div>
+                            }
+                        }
+                        else if (e.Inhalt is not null)
                         {
                             <div class="text">@e.Inhalt</div>
                         }
@@ -503,21 +599,61 @@
                         </div>
                     </div>
                 }
-            </div>
-        }
-        @if (_tage < AlleTage)
+            </div>;
+    }
+
+    /// <summary>Zeile des Verlaufs: ein einzelner Eintrag oder die angezeigten Mails einer Unterhaltung (neueste zuerst).</summary>
+    private sealed record Block(VerlaufEintrag Neueste, VerlaufUnterhaltung? Unterhaltung, List<VerlaufEintrag> Mails);
+
+    private List<Block> _bloecke = [];
+    /// <summary>Längere Unterhaltungen zeigen zuerst nur so viele der neuesten Mails.</summary>
+    private const int UnterhaltungKurz = 5;
+    private readonly HashSet<int> _unterhaltungGanz = [];
+
+    /// <summary>Bündelt die Mails einer Unterhaltung an der Stelle ihrer neuesten Mail; alles andere bleibt, wo es ist.</summary>
+    private void BloeckeBilden()
+    {
+        var verlauf = _verlauf ?? [];
+        var jeUnterhaltung = verlauf.Where(e => e.Unterhaltung is not null)
+            .GroupBy(e => e.Unterhaltung!.Id).Where(g => g.Count() > 1)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        _bloecke = [];
+        foreach (var e in verlauf)
         {
-            <div class="leer-hinweis">Ältere Einträge: <button type="button" class="link" @onclick="() => ZeitraumAsync(AlleTage)">Zeitraum auf „Alles" stellen</button></div>
+            if (e.Unterhaltung is { } u && jeUnterhaltung.TryGetValue(u.Id, out var mails))
+            {
+                if (ReferenceEquals(mails[0], e))
+                    _bloecke.Add(new Block(e, u, mails));
+            }
+            else
+                _bloecke.Add(new Block(e, null, [e]));
         }
     }
-</div>
 
-@if (_mailFenster)
-{
-    <EmailFenster KundeId="KundeId" VertragIds="_mailVertraege" Geschlossen="MailFensterZuAsync" />
-}
+    private void UnterhaltungGanzZeigen(int id) => _unterhaltungGanz.Add(id);
 
-@code {
+    private static readonly System.Text.RegularExpressions.Regex Anrede = new(
+        @"^(Hallo|Guten (Tag|Morgen|Abend)|Sehr geehrte[rs]?|Liebe[rs]?|Hi|Moin|Servus|Grüß Gott|Dear|Hello)\b.{0,60}$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static readonly System.Text.RegularExpressions.Regex Gruss = new(
+        @"^([_\-]{2,}\s*$|(Mit (freundlichen|besten|herzlichen) Grüßen|(Viele|Beste|Freundliche|Herzliche|Liebe|Schöne) Grüße|Gruß|MfG|VG|LG|Best regards|Kind regards|Regards)\b)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>Anfang des neuen Teils einer Mail ohne Anrede und Signatur — damit man den Wechsel liest, ohne jede Mail zu öffnen.</summary>
+    private static string Vorschau(VerlaufEintrag e)
+    {
+        if (string.IsNullOrWhiteSpace(e.Inhalt))
+            return e.Betreff;
+        var text = e.Zitat is { } z && z.Ab <= e.Inhalt.Length ? e.Inhalt[..z.Ab] : e.Inhalt;
+        var zeilen = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var ab = zeilen.Length > 1 && Anrede.IsMatch(zeilen[0]) ? 1 : 0;
+        // Bis zur Grußformel oder Signaturlinie; steht dort sonst nichts, die erste Zeile
+        var bis = Array.FindIndex(zeilen, ab, z => Gruss.IsMatch(z));
+        var kurz = string.Join(" ", bis > ab ? zeilen[ab..bis] : zeilen.Skip(ab).Take(1));
+        return kurz.Length == 0 ? e.Betreff : kurz.Length > 200 ? kurz[..199] + "…" : kurz;
+    }
+
     [Parameter] public int KundeId { get; set; }
     /// <summary>Wird von der Akte erhöht, wenn sich etwas geändert hat (z. B. neuer Vertrag) — dann neu laden.</summary>
     [Parameter] public int Aktualisierung { get; set; }
@@ -547,6 +683,8 @@
     private (string Schluessel, string Name)? _vorgang;
     private readonly HashSet<int> _aufgeklappt = [];
     private bool _alleAuf;
+    // Mails, deren zitierter Verlauf aufgeklappt ist
+    private readonly HashSet<int> _zitatOffen = [];
     private string? _fehler;
 
     // E-Mail aus der Akte
@@ -582,7 +720,7 @@
         if (neuerKunde)
         {
             _tage = 30; _paar = null; _vorgang = null; _formular = null; _auswahl = null;
-            _aufgeklappt.Clear(); _alleAuf = false; _bearbeiteAufgabe = null;
+            _aufgeklappt.Clear(); _alleAuf = false; _bearbeiteAufgabe = null; _zitatOffen.Clear(); _unterhaltungGanz.Clear();
         }
         await AllesLadenAsync();
         // Kein Gespräch in 30 Tagen: gleich alles zeigen, statt eine leere Akte
@@ -770,6 +908,7 @@
         {
             _verlauf = await Http.GetFromJsonAsync<List<VerlaufEintrag>>($"api/kunden/{KundeId}/verlauf?{basis}&kategorien={kategorien}");
             _zaehler = (await Http.GetFromJsonAsync<VerlaufUebersicht>($"api/kunden/{KundeId}/verlauf/uebersicht?{basis}"))?.Kategorien;
+            BloeckeBilden();
         }
         catch (Exception ex)
         {
@@ -830,6 +969,12 @@
             _aufgeklappt.Add(id);
     }
 
+    private void ZitatUmschalten(int id)
+    {
+        if (!_zitatOffen.Remove(id))
+            _zitatOffen.Add(id);
+    }
+
     private void AlleAufklappen()
     {
         _alleAuf = !_alleAuf;
@@ -848,6 +993,9 @@
         else
             await VerlaufLadenAsync();
         _aufgeklappt.Add(aktivitaetId);
+        // Liegt der Eintrag in einer langen Unterhaltung, deren ältere Mails noch zu sind: ganz zeigen
+        if (_verlauf?.FirstOrDefault(e => e.Id == aktivitaetId)?.Unterhaltung is { } u)
+            _unterhaltungGanz.Add(u.Id);
         StateHasChanged();
         await Task.Yield();
         await JS.InvokeVoidAsync("akte.zeige", $"eintrag-{aktivitaetId}", "center");

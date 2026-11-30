@@ -495,6 +495,10 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
                 Vereinbarungen = db.Vereinbarungen.Where(v => v.AktivitaetId == a.Id).OrderBy(v => v.Id).Select(v => v.Text).ToList(),
             })
             .ToListAsync(ct);
+        // Mail-Wechsel: zitierten Verlauf einklappen, soweit er schon in der Akte steht, und Unterhaltungen bündeln
+        var wechsel = await Dienste.VerlaufZitate.BerechnenAsync(db, id,
+            roh.Where(a => a.Typ == Domain.Shared.AktivitaetsTyp.EMail && a.Stufe == Domain.Shared.AktivitaetsStufe.Wesentlich)
+                .Select(a => a.Id).ToList(), ct);
         return Ok(roh.Select(a =>
         {
             // Ansprechpartner mit Anrede („Frau Berger"), ohne Anrede mit Vorname
@@ -533,7 +537,8 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
             // /mail/message/<id> springt nach dem Odoo-Login direkt zur Nachricht im Chatter des Vorgangs
             odooUrl is not null && a.OdooId is not null ? $"{odooUrl}/mail/message/{a.OdooId}" : null,
             autor, bereich, kunde, an, a.StrangName ?? a.Bezug,
-            seiten.Rausoft, seiten.Kunde, a.Vereinbarungen.Count > 0 ? a.Vereinbarungen : null);
+            seiten.Rausoft, seiten.Kunde, a.Vereinbarungen.Count > 0 ? a.Vereinbarungen : null,
+            wechsel.Zitate.GetValueOrDefault(a.Id), wechsel.Unterhaltungen.GetValueOrDefault(a.Id));
         }).ToList());
     }
 

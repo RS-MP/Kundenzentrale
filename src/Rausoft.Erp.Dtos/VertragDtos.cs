@@ -236,7 +236,30 @@ public record VerlaufEintrag(
     /// <summary>Beteiligte auf Kundenseite (mit Funktion).</summary>
     List<AktePerson>? KundenTeilnehmer = null,
     /// <summary>In diesem Eintrag festgehaltene Vereinbarungen.</summary>
-    List<string>? Vereinbarungen = null);
+    List<string>? Vereinbarungen = null,
+    /// <summary>
+    /// Gesetzt, wenn die Mail frühere Mails zitiert, die schon in der Akte stehen — die Akte
+    /// zeigt dann nur den neuen Teil und klappt den Rest ein. <see cref="Inhalt"/> bleibt vollständig.
+    /// </summary>
+    VerlaufZitat? Zitat = null,
+    /// <summary>
+    /// Gesetzt, wenn die Mail zu einem Mail-Wechsel aus mehreren Mails gehört — die Akte
+    /// bündelt die Mails mit gleicher <see cref="VerlaufUnterhaltung.Id"/> zu einem Block.
+    /// </summary>
+    VerlaufUnterhaltung? Unterhaltung = null);
+
+/// <param name="Id">Id der ältesten Mail der Unterhaltung in der Akte.</param>
+/// <param name="Thema">Betreff ohne „AW:“/„WG:“.</param>
+/// <param name="Mails">Anzahl der Mails der Unterhaltung in der Akte — auch außerhalb des gewählten Zeitraums.</param>
+public record VerlaufUnterhaltung(int Id, string Thema, int Mails);
+
+/// <param name="Ab">Position im Inhalt, an der der zitierte Verlauf beginnt.</param>
+/// <param name="FruehereMails">Anzahl der zitierten früheren Mails.</param>
+/// <param name="NurHier">
+/// Zeilen aus dem zitierten Teil, die in keinem früheren Eintrag der Akte stehen (nie
+/// abgelegte Mail, Antwort im alten Text) — bleiben sichtbar. Null, wenn alles schon in der Akte liegt.
+/// </param>
+public record VerlaufZitat(int Ab, int FruehereMails, string? NurHier);
 
 /// <summary>Anhang am Verlauf: <paramref name="Lokal"/> = Datei in der Dokumentablage, sonst nur <paramref name="OdooLink"/>.</summary>
 public record VerlaufAnhang(int Id, string Dateiname, long Groesse, string? MimeType, bool Lokal, string? OdooLink);
