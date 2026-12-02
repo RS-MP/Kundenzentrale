@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Rausoft.Erp.Domain.Customers;
 using Rausoft.Erp.Domain.Shared;
 using Rausoft.Erp.OdooImport;
 
@@ -43,12 +44,40 @@ public class MailRegelnTests
     }
 
     [Fact]
-    public void SignaturIstHtmlUndIhrPlatzhalterVerschwindetOhneSignatur()
+    public void SignaturIstHtmlUndOhneSignaturStehtDerName()
     {
         Assert.Equal("<div><p>Max Vertrieb</p></div>", MailRegeln.Fuellen("<div>{{Mitarbeiter.Signatur}}</div>", Werte(), html: true));
-        Assert.Equal("<div></div>", MailRegeln.Fuellen("<div>{{Mitarbeiter.Signatur}}</div>", Werte(signatur: null), html: true));
+        // Odoo meinte „Signatur, sonst Name“ — eine Mail endet nie mit dem Gruß und nichts darunter
+        Assert.Equal("<div>Max Vertrieb</div>", MailRegeln.Fuellen("<div>{{Mitarbeiter.Signatur}}</div>", Werte(signatur: null), html: true));
+        Assert.Equal("<div>Müller &amp; Co</div>", MailRegeln.Fuellen("<div>{{Mitarbeiter.Signatur}}</div>",
+            MailRegeln.Werte("Muster GmbH", null, null, null, "Müller & Co", null, " "), html: true));
         Assert.True(MailRegeln.EnthaeltSignatur("<p>{{ mitarbeiter.signatur }}</p>"));
         Assert.False(MailRegeln.EnthaeltSignatur("<p>{{Mitarbeiter.Name}}</p>"));
+    }
+
+    [Fact]
+    public void BriefanredeKommtVomAnsprechpartnerSonstDamenUndHerren()
+    {
+        var mit = MailRegeln.Werte("Muster GmbH", null, "Erika Beispiel", null, "Max", null, null,
+            new Ansprechpartner { Anrede = Anrede.Frau, Titel = "Dr.", Nachname = "Beispiel" }.Briefanrede());
+        var ohneAnrede = MailRegeln.Werte("Muster GmbH", null, "Einkauf", null, "Max", null, null,
+            new Ansprechpartner { Anrede = Anrede.Keine, Nachname = "Einkauf" }.Briefanrede());
+        var ohneAnsprechpartner = MailRegeln.Werte("Muster GmbH", null, null, null, "Max", null, null);
+
+        Assert.Equal("<p>Sehr geehrte Frau Dr. Beispiel,</p>", MailRegeln.Fuellen("<p>{{Briefanrede}},</p>", mit, html: true));
+        Assert.Equal("<p>Sehr geehrte Damen und Herren,</p>", MailRegeln.Fuellen("<p>{{Briefanrede}},</p>", ohneAnrede, html: true));
+        Assert.Equal("<p>Sehr geehrte Damen und Herren,</p>", MailRegeln.Fuellen("<p>{{ briefanrede }},</p>", ohneAnsprechpartner, html: true));
+        // Die Anrede bleibt nie offen stehen
+        Assert.Empty(MailRegeln.Offene(MailRegeln.Fuellen("{{Briefanrede}},", ohneAnsprechpartner, html: true)));
+    }
+
+    [Fact]
+    public void JedeVariableImEditorWirdBeimMailenGefuellt()
+    {
+        var werte = Werte();
+
+        Assert.All(Rausoft.Erp.Dtos.TextbausteinVariablen.Alle, v => Assert.True(werte.ContainsKey(v.Name), v.Name));
+        Assert.Equal(werte.Count, Rausoft.Erp.Dtos.TextbausteinVariablen.Alle.Count);
     }
 
     [Fact]

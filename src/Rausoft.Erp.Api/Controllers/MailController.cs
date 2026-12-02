@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Rausoft.Erp.Api.Dienste;
 using Rausoft.Erp.Data;
+using Rausoft.Erp.Domain.Customers;
 using Rausoft.Erp.Domain.Shared;
 using Rausoft.Erp.Dtos;
 using Rausoft.Erp.OdooImport;
@@ -94,7 +95,7 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
             return NotFound();
         var ansprechpartner = daten.AnsprechpartnerId is not { } apId ? null
             : await db.Ansprechpartner.AsNoTracking().Where(a => a.Id == apId && a.KundeId == daten.KundeId)
-                .Select(a => new { a.Vorname, a.Nachname, a.Email }).FirstOrDefaultAsync(ct);
+                .Select(a => new { a.Anrede, a.Titel, a.Vorname, a.Nachname, a.Email }).FirstOrDefaultAsync(ct);
         if (daten.AnsprechpartnerId is not null && ansprechpartner is null)
             return BadRequest("Der Ansprechpartner gehört nicht zu diesem Kunden.");
         var baustein = daten.TextbausteinId is not { } bausteinId ? null
@@ -113,10 +114,14 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
 
         var signatur = daten.MitSignatur && !string.IsNullOrWhiteSpace(ich.MailSignaturHtml) ? ich.MailSignaturHtml : null;
         if (daten.MitSignatur && signatur is null)
-            hinweise.Add("Es ist noch keine Signatur hinterlegt — die Mail geht ohne.");
+            hinweise.Add(MailRegeln.EnthaeltSignatur(baustein?.InhaltHtml)
+                ? "Es ist noch keine Signatur hinterlegt — an ihrer Stelle steht dein Name."
+                : "Es ist noch keine Signatur hinterlegt — die Mail geht ohne.");
         var werte = MailRegeln.Werte(kunde.Firmenname, kunde.Kundennummer,
             ansprechpartner is null ? null : $"{ansprechpartner.Vorname} {ansprechpartner.Nachname}", ansprechpartner?.Email,
-            ich.Anzeigename, EchteAdresse(ich.Email), signatur);
+            ich.Anzeigename, EchteAdresse(ich.Email), signatur,
+            ansprechpartner is null ? null
+                : new Ansprechpartner { Anrede = ansprechpartner.Anrede, Titel = ansprechpartner.Titel, Nachname = ansprechpartner.Nachname }.Briefanrede());
 
         var betreff = MailRegeln.Fuellen(string.IsNullOrWhiteSpace(daten.Betreff) ? baustein?.Betreff : daten.Betreff, werte, html: false).Trim();
         // Setzt der Baustein die Signatur selbst ein, kommt sie nicht noch einmal ans Ende

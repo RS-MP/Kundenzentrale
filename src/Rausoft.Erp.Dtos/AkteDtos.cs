@@ -101,6 +101,24 @@ public record VereinbarungEintrag(
 
 public record VereinbarungAnlegen(string Text, int? AktivitaetId);
 
+/// <summary>
+/// Kasten „Status“ der Akte: ein Vorgang (Abo, Verkauf, Rechnung, Vertrag) mit seinem aktuellen
+/// Stand; die Schritte dahin stehen neueste zuerst.
+/// </summary>
+/// <param name="Art">„Abo“, „Verkauf“, „Rechnung“ oder „Vertrag“.</param>
+/// <param name="Offen">Es wartet noch etwas (Angebot ohne Antwort, Rechnung offen, Vertrag im Entwurf).</param>
+public record AkteStatusVorgang(
+    string Schluessel,
+    string Name,
+    string Art,
+    string Stand,
+    DateTime Zeitpunkt,
+    bool Offen,
+    List<AkteStatusSchritt> Schritte);
+
+/// <param name="Id">Verlaufseintrag — für „im Verlauf zeigen“.</param>
+public record AkteStatusSchritt(int Id, DateTime Zeitpunkt, string Text, string? Wer);
+
 /// <summary>Achtung-Hinweis am Kunden — für alle sichtbar, überall wo am Kunden gearbeitet wird.</summary>
 /// <param name="SperreVorgangId">
 /// Gesetzt bei einer automatischen Sperre (unterschriebener Vertrag fehlt): Sie kommt aus diesem

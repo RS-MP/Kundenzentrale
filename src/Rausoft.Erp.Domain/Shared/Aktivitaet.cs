@@ -118,8 +118,8 @@ public enum VerlaufKategorie
     Feldaenderungen = 4,
     /// <summary>
     /// Angebote und Aufträge: angelegt, gesendet, bestätigt, Erneuerungsangebot zum Abo.
-    /// Eigener Schalter, damit ein neues Angebot beim Öffnen der Akte zu sehen ist, ohne dass
-    /// alle Meilensteine (Rechnungen, CRM-Phasen) mitkommen.
+    /// Eigener Schalter, damit sich die Schritte eines Verkaufs zwischen den Mails zeigen lassen,
+    /// ohne dass alle Meilensteine (Rechnungen, CRM-Phasen) mitkommen.
     /// </summary>
     Verkauf = 5,
 }
@@ -127,12 +127,11 @@ public enum VerlaufKategorie
 public static class VerlaufKategorien
 {
     /// <summary>
-    /// Beim Öffnen der Akte eingeblendet: die Kommunikation (Entscheidung 23.10.2026) und der
-    /// Verkauf — „wir sehen nicht, wenn für einen Kunden ein neues Angebot erstellt wurde“
-    /// (MP 02.12.2026).
+    /// Beim Öffnen der Akte eingeblendet: die Kommunikation (Entscheidung 23.10.2026).
+    /// Statusänderungen (Angebot, Auftrag, Rechnung, Vertrag) stehen im Kasten „Status“ der Akte
+    /// (<see cref="AkteStatus"/>, MP 02.12.2026) und kommen im Verlauf nur auf Wunsch dazu.
     /// </summary>
-    public static readonly VerlaufKategorie[] Standard =
-        [VerlaufKategorie.Notizen, VerlaufKategorie.EMails, VerlaufKategorie.Verkauf];
+    public static readonly VerlaufKategorie[] Standard = [VerlaufKategorie.Notizen, VerlaufKategorie.EMails];
 
     /// <summary>Kategorie eines Eintrags aus Stufe und Typ.</summary>
     public static VerlaufKategorie Von(AktivitaetsStufe stufe, AktivitaetsTyp typ) => stufe switch

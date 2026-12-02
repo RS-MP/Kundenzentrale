@@ -13,3 +13,16 @@ window.textbausteinKopieren = async (html) => {
     }
     await navigator.clipboard.writeText(text);
 };
+
+// Variable an der Schreibmarke in das Textfeld des Editors setzen. Gibt den ganzen Text
+// zurück, damit die Seite ihn übernimmt — auch was getippt, aber noch nicht bestätigt ist.
+window.textbausteinEinfuegen = (id, text) => {
+    const feld = document.getElementById(id);
+    if (!feld) return text;
+    const von = feld.selectionStart ?? feld.value.length;
+    const bis = feld.selectionEnd ?? von;
+    feld.value = feld.value.slice(0, von) + text + feld.value.slice(bis);
+    feld.focus();
+    feld.selectionStart = feld.selectionEnd = von + text.length;
+    return feld.value;
+};

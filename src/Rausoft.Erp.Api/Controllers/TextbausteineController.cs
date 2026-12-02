@@ -122,10 +122,7 @@ public class TextbausteineController(ErpDbContext db, AngemeldeterMitarbeiter an
         }
         else if (t.EntferntAm is null)
         {
-            t.EntferntAm = DateTime.UtcNow;
-            t.EntferntVonId = await angemeldet.IdAsync(ct);
-            // Die Dateien kommen nach dem Wiederherstellen mit der nächsten Übernahme zurück
-            db.TextbausteinAnhaenge.RemoveRange(t.Anhaenge);
+            AlsEntferntMerken(t, await angemeldet.IdAsync(ct));
         }
         await db.SaveChangesAsync(ct);
         return NoContent();
@@ -146,6 +143,8 @@ public class TextbausteineController(ErpDbContext db, AngemeldeterMitarbeiter an
 
     /// <summary>
     /// Mailvorlagen aus Odoo übernehmen (nur lesend, wiederholbar über die Odoo-Nummer der Vorlage).
+    /// Übernommen wird nur, was rausoft selbst angelegt oder verändert hat
+    /// (<see cref="VorlagenHerkunftRegel"/>); das Ergebnis nennt jede Vorlage mit Herkunft.
     /// Hier bearbeitete Bausteine behalten ihren Text, entfernte bleiben entfernt. Die Dateien,
     /// die Odoo an eine Vorlage hängt, werden unabhängig vom Text abgeglichen
     /// (<see cref="AnhangAbgleich"/>). Mit <paramref name="probe"/> wird nur gezählt.
@@ -184,13 +183,29 @@ public class TextbausteineController(ErpDbContext db, AngemeldeterMitarbeiter an
             .ToLookup(a => a.TextbausteinId);
         var ich = await angemeldet.IdAsync(ct);
         int neu = 0, aktualisiert = 0, unveraendert = 0, lokal = 0, mitHinweisen = 0, entfernt = 0, anhaengeNeu = 0, anhaengeEntfernt = 0;
+        int system = 0, systemVorhanden = 0;
         var anhangHinweise = new List<string>();
+        var herkunft = new List<TextbausteinHerkunft>();
         foreach (var v in vorlagen)
         {
             vorhanden.TryGetValue(v.Id, out var t);
+            var urteil = VorlagenHerkunftRegel.Bestimmen(v.Herkunft);
+            herkunft.Add(new TextbausteinHerkunft(v.Id, v.Name, OdooMailvorlage.Verwendung(v.Modell),
+                VorlagenHerkunftRegel.Text(urteil.Herkunft), urteil.Grund, urteil.Bleibt,
+                t?.Id, t?.LokalGeaendert ?? false, t?.EntferntAm is not null));
             if (t?.EntferntAm is not null)
             {
                 entfernt++;
+                continue;
+            }
+            // Regel „eigene Vorlage“: Odoo-Systemvorlagen werden nicht übernommen. Ein schon
+            // vorhandener Baustein bleibt unberührt stehen, bis ein Admin aufräumt — die
+            // Übernahme entfernt nichts von selbst.
+            if (!urteil.Bleibt)
+            {
+                system++;
+                if (t is not null)
+                    systemVorhanden++;
                 continue;
             }
 
@@ -199,31 +214,46 @@ public class TextbausteineController(ErpDbContext db, AngemeldeterMitarbeiter an
             {
                 lokal++;
             }
-            else if (t is not null && t.OdooStand == v.Stand)
-            {
-                unveraendert++;
-            }
             else
             {
+                // Immer neu umsetzen, auch wenn Odoo nichts geändert hat: Nur so kommt eine
+                // verbesserte Umsetzung (Briefanrede, Signatur) bei schon übernommenen Bausteinen an.
                 var umgesetzt = OdooMailvorlage.Umsetzen(v.Betreff, v.BodyHtml);
                 if (umgesetzt.Hinweise.Count > 0)
                     mitHinweisen++;
-                if (t is null) neu++; else aktualisiert++;
-                if (!probe)
+                var name = VorgangsHilfen.Kuerzen(v.Name, 200);
+                var betreff = VorgangsHilfen.Kuerzen(umgesetzt.Betreff, 500);
+                var html = umgesetzt.Html.Length <= MaxHtml ? umgesetzt.Html : "";
+                var modell = v.Modell is null ? null : VorgangsHilfen.Kuerzen(v.Modell, 100);
+                var verwendung = OdooMailvorlage.Verwendung(v.Modell) is { } lesbar ? VorgangsHilfen.Kuerzen(lesbar, 100) : null;
+                var hinweise = umgesetzt.Html.Length > MaxHtml
+                    ? "Der Text der Odoo-Vorlage ist zu groß und wurde nicht übernommen."
+                    : umgesetzt.Hinweise.Count > 0 ? string.Join('\n', umgesetzt.Hinweise) : null;
+                var gleich = t is not null && t.Name == name && t.Betreff == betreff && t.InhaltHtml == html
+                             && t.OdooModell == modell && t.Verwendung == verwendung && t.Hinweise == hinweise;
+                if (gleich)
                 {
-                    if (t is null)
-                        db.Textbausteine.Add(t = new Textbaustein { Name = "", OdooId = v.Id });
-                    t.Name = VorgangsHilfen.Kuerzen(v.Name, 200);
-                    t.Betreff = VorgangsHilfen.Kuerzen(umgesetzt.Betreff, 500);
-                    t.InhaltHtml = umgesetzt.Html.Length <= MaxHtml ? umgesetzt.Html : "";
-                    t.OdooModell = v.Modell is null ? null : VorgangsHilfen.Kuerzen(v.Modell, 100);
-                    t.Verwendung = OdooMailvorlage.Verwendung(v.Modell) is { } verwendung ? VorgangsHilfen.Kuerzen(verwendung, 100) : null;
-                    t.Hinweise = umgesetzt.Html.Length > MaxHtml
-                        ? "Der Text der Odoo-Vorlage ist zu groß und wurde nicht übernommen."
-                        : umgesetzt.Hinweise.Count > 0 ? string.Join('\n', umgesetzt.Hinweise) : null;
-                    t.OdooStand = v.Stand;
-                    t.GeaendertAm = DateTime.UtcNow;
-                    t.GeaendertVonId = ich;
+                    unveraendert++;
+                    if (!probe)
+                        t!.OdooStand = v.Stand;
+                }
+                else
+                {
+                    if (t is null) neu++; else aktualisiert++;
+                    if (!probe)
+                    {
+                        if (t is null)
+                            db.Textbausteine.Add(t = new Textbaustein { Name = "", OdooId = v.Id });
+                        t.Name = name;
+                        t.Betreff = betreff;
+                        t.InhaltHtml = html;
+                        t.OdooModell = modell;
+                        t.Verwendung = verwendung;
+                        t.Hinweise = hinweise;
+                        t.OdooStand = v.Stand;
+                        t.GeaendertAm = DateTime.UtcNow;
+                        t.GeaendertVonId = ich;
+                    }
                 }
             }
 
@@ -285,11 +315,50 @@ public class TextbausteineController(ErpDbContext db, AngemeldeterMitarbeiter an
         }
         if (!probe)
             await db.SaveChangesAsync(ct);
+        var meldungen = new List<string>();
+        if (vorlagen.Count >= MailVorlagenLeser.MaxVorlagen)
+            meldungen.Add("Odoo hat mehr Vorlagen, als auf einmal gelesen werden — die Liste ist abgeschnitten.");
+        if (!gelesen.HerkunftLesbar)
+            meldungen.Add("Odoo gibt die Herkunft der Vorlagen nicht heraus (Modell ir.model.data) — eigene und Odoo-Systemvorlagen lassen sich nicht unterscheiden, es wurde nicht gefiltert.");
+        if (!gelesen.AnhaengeLesbar)
+            meldungen.Add("Die Anhänge der Vorlagen darf der Odoo-Benutzer der Anbindung nicht lesen (Modell ir.attachment) — übernommen wurden nur die Texte.");
+        if (systemVorhanden > 0)
+            meldungen.Add($"{systemVorhanden} Odoo-Systemvorlagen stehen noch als Textbaustein hier — „Systemvorlagen aufräumen …“ zeigt sie zum Entfernen.");
         return Ok(new TextbausteinUebernahme(probe, vorlagen.Count, neu, aktualisiert, unveraendert, lokal, mitHinweisen,
-            vorlagen.Count >= MailVorlagenLeser.MaxVorlagen ? "Odoo hat mehr Vorlagen, als auf einmal gelesen werden — die Liste ist abgeschnitten."
-            : !gelesen.AnhaengeLesbar ? "Die Anhänge der Vorlagen darf der Odoo-Benutzer der Anbindung nicht lesen (Modell ir.attachment) — übernommen wurden nur die Texte."
-            : null,
-            entfernt, anhaengeNeu, anhaengeEntfernt, anhangHinweise));
+            meldungen.Count > 0 ? string.Join(' ', meldungen) : null,
+            entfernt, anhaengeNeu, anhaengeEntfernt, anhangHinweise, system, herkunft, gelesen.HerkunftLesbar));
+    }
+
+    /// <summary>
+    /// „Systemvorlagen aufräumen“: entfernt die angehakten, aus Odoo übernommenen Bausteine auf
+    /// einmal — wie „Entfernen“ am einzelnen Baustein, also wiederherstellbar. Welche das sind,
+    /// entscheidet der Admin in der Vorschauliste; hier angelegte Bausteine fasst der Aufruf nicht an.
+    /// </summary>
+    [HttpPost("aufraeumen")]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<int>> Aufraeumen(TextbausteinAufraeumen daten, CancellationToken ct)
+    {
+        var ids = (daten.Ids ?? []).Distinct().ToList();
+        if (ids.Count == 0)
+            return BadRequest("Bitte mindestens einen Textbaustein anhaken.");
+        if (ids.Count > MailVorlagenLeser.MaxVorlagen)
+            return BadRequest("Zu viele Textbausteine auf einmal.");
+        var bausteine = await db.Textbausteine.Include(x => x.Anhaenge)
+            .Where(x => ids.Contains(x.Id) && x.OdooId != null && x.EntferntAm == null)
+            .ToListAsync(ct);
+        var ich = await angemeldet.IdAsync(ct);
+        foreach (var t in bausteine)
+            AlsEntferntMerken(t, ich);
+        await db.SaveChangesAsync(ct);
+        return Ok(bausteine.Count);
+    }
+
+    private void AlsEntferntMerken(Textbaustein t, int? ich)
+    {
+        t.EntferntAm = DateTime.UtcNow;
+        t.EntferntVonId = ich;
+        // Die Dateien kommen nach dem Wiederherstellen mit der nächsten Übernahme zurück
+        db.TextbausteinAnhaenge.RemoveRange(t.Anhaenge);
     }
 
     private static string? Pruefen(TextbausteinSpeichern daten) =>

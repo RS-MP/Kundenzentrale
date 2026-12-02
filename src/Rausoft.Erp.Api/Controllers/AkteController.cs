@@ -451,6 +451,129 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
 
     private static string? BeschreibungOderNull(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
+    // --- Status -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Kasten „Status“: Angebote, Aufträge, Rechnungen und Verträge des Kunden — je Vorgang der
+    /// aktuelle Stand, die Schritte zum Aufklappen. Quelle sind die Verlaufseinträge (Verkaufs-
+    /// und Rechnungs-Meilensteine aus Odoo, Vertragsereignisse der Kundenzentrale); CRM-Phasen
+    /// gehören nicht dazu. Aufträge einer Abo-Kette (Erneuerung, Upsell) zählen als ein Vorgang.
+    /// </summary>
+    [HttpGet("{id:int}/status")]
+    public async Task<ActionResult<List<AkteStatusVorgang>>> Status(int id, CancellationToken ct)
+    {
+        var roh = await db.Aktivitaeten.AsNoTracking()
+            .Where(a => a.KundeId == id
+                        && (a.Stufe == AktivitaetsStufe.Wesentlich || a.Stufe == AktivitaetsStufe.Meilenstein)
+                        && (a.Typ == AktivitaetsTyp.Angebot || a.Typ == AktivitaetsTyp.Rechnung
+                            || (a.Typ == AktivitaetsTyp.Vertrag && a.VerweisTyp == AktivitaetsVerweisTyp.Vertrag && a.VerweisId != null)))
+            .OrderByDescending(a => a.Zeitpunkt)
+            .Take(2000)
+            .Select(a => new
+            {
+                a.Id, a.Zeitpunkt, a.Betreff, a.Typ, a.VerweisId, a.StrangSchluessel, a.StrangName, a.Bezug,
+                a.OdooModell, a.OdooResId, a.AutorName,
+                Mitarbeiter = a.Mitarbeiter != null ? a.Mitarbeiter.Anzeigename : null,
+            })
+            .ToListAsync(ct);
+        if (roh.Count == 0)
+            return Ok(new List<AkteStatusVorgang>());
+
+        // Verträge: nur solche, die es noch gibt — der Entwurf wartet auf die Unterschrift
+        var vertragIds = roh.Where(a => a.Typ == AktivitaetsTyp.Vertrag).Select(a => a.VerweisId!.Value).Distinct().ToList();
+        var vertraege = await db.Vertraege.AsNoTracking()
+            .Where(v => vertragIds.Contains(v.Id))
+            .Select(v => new { v.Id, v.Vertragsnummer, v.Status })
+            .ToDictionaryAsync(v => v.Id, ct);
+
+        // Abos: Erneuerungen und Upsells sind in Odoo eigene Aufträge — sie gehören zum selben Abo
+        var abos = await db.Abos.AsNoTracking().Where(a => a.KundeId == id).ToListAsync(ct);
+        var ketten = Domain.Subscriptions.AboHistorie.Bilden(abos);
+        var ketteVonAuftrag = new Dictionary<int, int>();
+        for (var i = 0; i < ketten.Count; i++)
+            foreach (var station in ketten[i].Stationen.Where(s => s.Abo.OdooId is not null))
+                ketteVonAuftrag[station.Abo.OdooId!.Value] = i;
+
+        string Strang(string? strang, string? modell, int? resId, int eintragId) =>
+            strang ?? (modell is not null && resId is not null ? $"{modell}:{resId}" : $"eintrag:{eintragId}");
+
+        // Ein Strang (Verkauf mit seinen Rechnungen) gehört zur Abo-Kette, sobald einer seiner Aufträge dazugehört
+        var ketteVonStrang = new Dictionary<string, int>();
+        foreach (var a in roh.Where(a => a.Typ != AktivitaetsTyp.Vertrag && a.OdooModell == "sale.order" && a.OdooResId is not null))
+            if (ketteVonAuftrag.TryGetValue(a.OdooResId!.Value, out var kette))
+                ketteVonStrang[Strang(a.StrangSchluessel, a.OdooModell, a.OdooResId, a.Id)] = kette;
+
+        // Eine Kette nur aus Angeboten (Interessent) ist noch kein Abo
+        string AboName(int kette)
+        {
+            var k = ketten[kette];
+            var nurAngebote = k.Stationen.All(s => s.Zustand is Domain.Subscriptions.AboHistorie.Zustand.AngebotOffen
+                or Domain.Subscriptions.AboHistorie.Zustand.Storniert);
+            return $"{(nurAngebote ? "Angebot" : "Abo")} {(k.Laufend ?? k.Stationen[0]).Abo.Nummer}";
+        }
+
+        var arten = new Dictionary<string, string>();
+        var schritte = new List<AkteStatus.Schritt>();
+        foreach (var a in roh)
+        {
+            string schluessel, name, art;
+            if (a.Typ == AktivitaetsTyp.Vertrag)
+            {
+                if (!vertraege.TryGetValue(a.VerweisId!.Value, out var vertrag))
+                    continue;
+                (schluessel, name, art) = ($"vertrag:{vertrag.Id}", $"Vertrag {vertrag.Vertragsnummer}", "Vertrag");
+            }
+            else
+            {
+                var strang = Strang(a.StrangSchluessel, a.OdooModell, a.OdooResId, a.Id);
+                if (ketteVonStrang.TryGetValue(strang, out var kette))
+                    (schluessel, name, art) = ($"abo:{kette}", AboName(kette), "Abo");
+                else
+                    (schluessel, name, art) = (strang, a.StrangName ?? a.Bezug ?? (a.Typ == AktivitaetsTyp.Rechnung ? "Rechnung" : "Verkauf"),
+                        a.StrangSchluessel?.StartsWith("rechnung:") == true || (a.StrangSchluessel is null && a.Typ == AktivitaetsTyp.Rechnung)
+                            ? "Rechnung" : "Verkauf");
+            }
+            arten[schluessel] = art;
+            schritte.Add(new AkteStatus.Schritt(a.Id, a.Zeitpunkt, a.Betreff,
+                a.Mitarbeiter ?? Absender.Anzeigename(a.AutorName), a.Typ, schluessel, name));
+        }
+
+        return Ok(AkteStatus.Bilden(schritte).Select(v =>
+        {
+            var (stand, offen) = (v.Stand, v.Offen);
+            if (v.Schluessel.StartsWith("vertrag:") && vertraege.TryGetValue(int.Parse(v.Schluessel["vertrag:".Length..]), out var vertrag))
+            {
+                // Am Vertrag zählt sein Status, nicht der letzte Handgriff („umbenannt“, „Anlage zugeordnet“)
+                offen = vertrag.Status == Domain.Contracts.VertragsStatus.Entwurf;
+                stand = vertrag.Status switch
+                {
+                    Domain.Contracts.VertragsStatus.Entwurf => "Entwurf",
+                    Domain.Contracts.VertragsStatus.Aktiv => "aktiv",
+                    Domain.Contracts.VertragsStatus.Gekuendigt => "gekündigt",
+                    _ => "beendet",
+                };
+            }
+            else if (v.Schluessel.StartsWith("abo:"))
+            {
+                // Am Abo zählt, was Odoo führt: ein offenes Erneuerungs- oder Upsell-Angebot schlägt den letzten Vermerk
+                var kette = ketten[int.Parse(v.Schluessel["abo:".Length..])];
+                if (kette.OffeneAngebote.FirstOrDefault() is { } angebot)
+                    (stand, offen) = (angebot.Rolle switch
+                    {
+                        Domain.Subscriptions.AboHistorie.Rolle.Upsell => $"Upsell-Angebot {angebot.Abo.Nummer} offen",
+                        Domain.Subscriptions.AboHistorie.Rolle.Erneuerung => $"Erneuerungsangebot {angebot.Abo.Nummer} offen",
+                        _ => "offen",
+                    }, true);
+                else if (abos.Any(a => a.OdooStatus is not null))
+                    offen = v.Offen && v.Schritte[0].Typ == AktivitaetsTyp.Rechnung;
+            }
+            return new AkteStatusVorgang(v.Schluessel, v.Name, arten[v.Schluessel], stand, v.Zeitpunkt, offen,
+                v.Schritte.Select(s => new AkteStatusSchritt(s.Id, s.Zeitpunkt, AkteStatus.Kurz(s.Text, v.Name), s.Wer)).ToList());
+        })
+        .OrderByDescending(v => v.Offen).ThenByDescending(v => v.Zeitpunkt)
+        .ToList());
+    }
+
     // --- Vereinbarungen ---------------------------------------------------------------
 
     [HttpGet("{id:int}/vereinbarungen")]

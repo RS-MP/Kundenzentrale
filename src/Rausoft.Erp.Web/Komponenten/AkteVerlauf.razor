@@ -290,6 +290,67 @@
     </div>
 </div>
 
+@* ---------- Status ---------- *@
+@* Eigener Bereich für Statusänderungen (MP 02.12.2026): je Vorgang der aktuelle Stand, Schritte zum Aufklappen *@
+<div class="karte akte-block" id="akte-status">
+    <div class="karte-kopf">
+        <h2>Status</h2>
+        <span class="zahl">@(_status?.Count(v => v.Offen) ?? 0) offen</span>
+    </div>
+    <div class="liste-eng st-liste">
+        @if (_status is { Count: > 0 })
+        {
+            @foreach (var v in _statusGanz ? _status : _status.Take(StatusKurz))
+            {
+                var auf = _statusAuf.Contains(v.Schluessel);
+                var alleSchritte = v.Schritte.Count <= SchritteKurz + 1 || _statusSchritteGanz.Contains(v.Schluessel);
+                <div class="st-vorgang @(v.Offen ? "offen" : "") @(auf ? "auf" : "")">
+                    <button type="button" class="st-zeile" aria-expanded="@(auf ? "true" : "false")" @onclick="() => StatusUmschalten(v.Schluessel)">
+                        <span class="st-art">@v.Art</span>
+                        <span class="st-name">@StatusName(v)</span>
+                        <span class="st-stand">@v.Stand</span>
+                        @if (v.Offen)
+                        {
+                            <span class="st-offen">offen</span>
+                        }
+                        <span class="st-zeit">@v.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy")</span>
+                        <span class="st-pfeil" aria-hidden="true">▸</span>
+                    </button>
+                    @if (auf)
+                    {
+                        <div class="st-schritte">
+                            @foreach (var s in alleSchritte ? v.Schritte : v.Schritte.Take(SchritteKurz))
+                            {
+                                <button type="button" class="st-schritt" title="Im Verlauf zeigen" @onclick="() => ImVerlaufZeigenAsync(s.Id)">
+                                    <span class="dat">@s.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy")</span>
+                                    <span class="txt">@s.Text</span>
+                                    <span class="wer">@s.Wer</span>
+                                </button>
+                            }
+                            @if (!alleSchritte)
+                            {
+                                <button type="button" class="st-mehr" @onclick="() => _statusSchritteGanz.Add(v.Schluessel)">
+                                    ▸ @(v.Schritte.Count - SchritteKurz) ältere Schritte zeigen
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            @if (!_statusGanz && _status.Count > StatusKurz)
+            {
+                <button type="button" class="st-mehr" @onclick="() => _statusGanz = true">
+                    ▸ @(_status.Count - StatusKurz == 1 ? "1 weiteren Vorgang zeigen" : $"{_status.Count - StatusKurz} weitere Vorgänge zeigen")
+                </button>
+            }
+        }
+        else
+        {
+            <div class="leer-hinweis">Noch keine Angebote, Aufträge, Rechnungen oder Verträge.</div>
+        }
+    </div>
+</div>
+
 @* ---------- Verlauf ---------- *@
 <div class="karte akte-block" id="akte-verlauf">
     <div class="karte-kopf">
@@ -678,8 +739,8 @@
     private List<VerlaufEintrag>? _verlauf;
     private Dictionary<string, int>? _zaehler;
     private bool _mitOdoo = true;
-    /// <summary>Beim Öffnen die Kommunikation (Entscheidung 23.10.2026) und der Verkauf — ein neues Angebot soll ohne Umschalten zu sehen sein (MP 02.12.2026).</summary>
-    private readonly HashSet<string> _kategorien = ["Notizen", "EMails", "Verkauf"];
+    /// <summary>Beim Öffnen nur die Kommunikation (Entscheidung 23.10.2026). Statusänderungen stehen im Kasten „Status“; der Schalter „Angebote &amp; Aufträge“ zeigt sie bei Bedarf auch hier (MP 02.12.2026).</summary>
+    private readonly HashSet<string> _kategorien = ["Notizen", "EMails"];
     private (string R, string K, string Text)? _paar;
     private bool _matrix;
     // Aufgaben: kürzlich erledigte nur auf Wunsch zeigen
@@ -689,6 +750,22 @@
     private bool _alleAuf;
     // Mails, deren zitierter Verlauf aufgeklappt ist
     private readonly HashSet<int> _zitatOffen = [];
+    // Kasten „Status“: je Vorgang der aktuelle Stand; Offenes steht oben
+    private List<AkteStatusVorgang>? _status;
+    private const int StatusKurz = 5, SchritteKurz = 6;
+    private bool _statusGanz;
+    private readonly HashSet<string> _statusAuf = [];
+    private readonly HashSet<string> _statusSchritteGanz = [];
+
+    private void StatusUmschalten(string schluessel)
+    {
+        if (!_statusAuf.Remove(schluessel))
+            _statusAuf.Add(schluessel);
+    }
+
+    /// <summary>Die Art steht als Marke davor — im Namen nicht wiederholen („Abo S01193“ → „S01193“).</summary>
+    private static string StatusName(AkteStatusVorgang v) =>
+        v.Name.StartsWith(v.Art + " ", StringComparison.OrdinalIgnoreCase) ? v.Name[(v.Art.Length + 1)..] : v.Name;
     private string? _fehler;
 
     // E-Mail aus der Akte
@@ -725,6 +802,7 @@
         {
             _tage = 30; _paar = null; _vorgang = null; _formular = null; _auswahl = null;
             _aufgeklappt.Clear(); _alleAuf = false; _bearbeiteAufgabe = null; _zitatOffen.Clear(); _unterhaltungGanz.Clear();
+            _statusAuf.Clear(); _statusSchritteGanz.Clear(); _statusGanz = false;
         }
         await AllesLadenAsync();
         // Kein Gespräch in 30 Tagen: gleich alles zeigen, statt eine leere Akte
@@ -743,6 +821,7 @@
             _ueberblick = await Http.GetFromJsonAsync<AkteUeberblick>($"api/kunden/{KundeId}/ueberblick?tage={_tage}");
             _aufgaben = await Http.GetFromJsonAsync<List<AufgabeEintrag>>($"api/kunden/{KundeId}/aufgaben");
             _vereinbarungen = await Http.GetFromJsonAsync<List<VereinbarungEintrag>>($"api/kunden/{KundeId}/vereinbarungen");
+            _status = await Http.GetFromJsonAsync<List<AkteStatusVorgang>>($"api/kunden/{KundeId}/status");
         }
         catch (Exception ex)
         {

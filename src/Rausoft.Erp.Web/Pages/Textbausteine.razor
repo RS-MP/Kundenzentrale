@@ -8,15 +8,19 @@
 
 <div class="seitenkopf">
     <h1>Vorlagen</h1>
-    <span class="untertitel">E-Mail-Textbausteine: Betreff und formatierter Text für wiederkehrende Mails — übernommen aus den Odoo-Mailvorlagen</span>
+    <span class="untertitel">E-Mail-Textbausteine: Betreff und formatierter Text für wiederkehrende Mails — übernommen aus den eigenen Odoo-Mailvorlagen</span>
     <span style="flex:1"></span>
     @if (_daten?.DarfPflegen == true)
     {
         <button class="knopf sekundaer" disabled="@_uebernimmt" @onclick="() => UebernehmenAsync(true)"
-                title="Zählt nur, was übernommen würde — es wird nichts gespeichert.">Probelauf Odoo</button>
+                title="Zeigt, welche Odoo-Vorlagen bleiben und welche wegfallen — es wird nichts gespeichert.">Probelauf Odoo</button>
         <button class="knopf sekundaer" disabled="@_uebernimmt" @onclick="() => UebernehmenAsync(false)"
-                title="Liest alle Mailvorlagen aus Odoo. Hier bearbeitete Bausteine bleiben unberührt.">
+                title="Übernimmt die Mailvorlagen, die ihr in Odoo angelegt oder geändert habt. Hier bearbeitete Bausteine bleiben unberührt, entfernt wird nichts.">
             @(_uebernimmt ? "Übernimmt …" : "Aus Odoo übernehmen")
+        </button>
+        <button class="knopf sekundaer" disabled="@_uebernimmt" @onclick="AufraeumenOeffnenAsync"
+                title="Zeigt die Odoo-Systemvorlagen, die hier noch als Textbaustein stehen, zum Entfernen. Erst die Liste, dann die Auswahl.">
+            Systemvorlagen aufräumen …
         </button>
         <button class="knopf" @onclick="NeuOeffnen">+ Textbaustein</button>
     }
@@ -40,6 +44,83 @@
                 </ul>
             </details>
         }
+    </div>
+}
+
+@if (_ergebnis?.Vorlagen is { Count: > 0 } vorlagen)
+{
+    var bleibt = vorlagen.Where(v => v.Bleibt).ToList();
+    var weg = vorlagen.Where(v => !v.Bleibt).ToList();
+    <div class="karte" style="margin:0 0 16px; padding:14px 16px">
+        <div style="display:flex; gap:8px; align-items:baseline; flex-wrap:wrap">
+            <h2 style="margin:0">Vorlagen in Odoo</h2>
+            <span class="neben" style="color:var(--muted); font-size:12.5px">
+                Übernommen wird, was ihr in Odoo angelegt oder zuletzt selbst geändert habt.
+            </span>
+            <span style="flex:1"></span>
+            <button class="knopf sekundaer" @onclick="() => _ergebnis = null">Liste schließen</button>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; margin-top:10px">
+            <div>
+                <h3 style="margin:0 0 6px">Bleibt<span class="zahl" style="margin-left:6px">@bleibt.Count</span></h3>
+                <div style="max-height:320px; overflow-y:auto">
+                    @foreach (var v in bleibt) { @HerkunftZeile(v) }
+                    @if (bleibt.Count == 0) { <div class="leer-hinweis">Keine.</div> }
+                </div>
+            </div>
+            <div>
+                <h3 style="margin:0 0 6px">Fällt weg<span class="zahl" style="margin-left:6px">@weg.Count</span></h3>
+                <div style="max-height:320px; overflow-y:auto">
+                    @foreach (var v in weg) { @HerkunftZeile(v) }
+                    @if (weg.Count == 0)
+                    {
+                        <div class="leer-hinweis">@(_ergebnis.HerkunftLesbar ? "Keine." : "Odoo gibt die Herkunft nicht heraus — es fällt nichts weg.")</div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_aufraeumen is not null)
+{
+    <div class="vorschau-overlay" @onclick="() => _aufraeumen = null">
+        <div class="fenster" style="width:min(720px, 100%)" @onclick:stopPropagation="true">
+            <div class="fenster-kopf">
+                <h2>Systemvorlagen aufräumen</h2>
+                <button class="mehr" disabled="@_aufraeumt" @onclick="() => _aufraeumen = null">Schließen</button>
+            </div>
+            <div class="fenster-inhalt">
+                <div style="color:var(--muted); font-size:12.5px; margin-bottom:10px">
+                    Diese Textbausteine stammen aus Odoo-Systemvorlagen, die niemand von euch geändert hat. Angehakte werden
+                    entfernt: Sie verschwinden für alle und kommen bei der nächsten Übernahme nicht wieder. Unter „Entfernt“
+                    lässt sich jeder wiederherstellen.
+                </div>
+                <div style="display:flex; gap:8px; margin-bottom:8px">
+                    <button class="knopf sekundaer" @onclick="() => _aufraeumenWahl = _aufraeumen.Select(v => v.BausteinId!.Value).ToHashSet()">Alle anhaken</button>
+                    <button class="knopf sekundaer" @onclick="() => _aufraeumenWahl = []">Keinen anhaken</button>
+                </div>
+                @foreach (var v in _aufraeumen)
+                {
+                    var id = v.BausteinId!.Value;
+                    <label class="ll-haken" style="align-items:flex-start; padding:4px 0">
+                        <input type="checkbox" checked="@_aufraeumenWahl.Contains(id)" @onchange="e => AufraeumenHaken(id, e.Value is true)" />
+                        <span>
+                            @v.Name
+                            <span style="color:var(--muted); font-size:12.5px">
+                                — @(v.Verwendung ?? "Sonstiges") · @v.Grund@(v.LokalGeaendert ? " · hier bearbeitet, deshalb nicht angehakt" : "")
+                            </span>
+                        </span>
+                    </label>
+                }
+            </div>
+            <div class="fenster-fuss">
+                <button class="knopf" disabled="@(_aufraeumt || _aufraeumenWahl.Count == 0)" @onclick="AufraeumenAusfuehrenAsync">
+                    @(_aufraeumt ? "Entfernt …" : $"{_aufraeumenWahl.Count} ausgewählte entfernen")
+                </button>
+                <button class="knopf sekundaer" disabled="@_aufraeumt" @onclick="() => _aufraeumen = null">Abbrechen</button>
+            </div>
+        </div>
     </div>
 }
 
@@ -124,15 +205,27 @@ else
                     <label>Name<input type="text" maxlength="200" @bind="_bearbeiten.Name" /></label>
                     <label>Verwendung<input type="text" maxlength="100" @bind="_bearbeiten.Verwendung" placeholder="z. B. Angebot / Auftrag" /></label>
                     <label class="breit">Betreff<input type="text" maxlength="500" @bind="_bearbeiten.Betreff" /></label>
+                    <div class="breit">
+                        <div style="font-size:13px; color:var(--ink2); margin-bottom:4px">
+                            Variablen — ein Klick setzt sie an der Schreibmarke in den Text. Beim Mailen füllt die Kundenzentrale sie aus Kunde, Ansprechpartner und dir.
+                        </div>
+                        <div class="chips">
+                            @foreach (var v in TextbausteinVariablen.Alle)
+                            {
+                                <button type="button" class="chip" title="@v.Bedeutung" @onclick="() => VariableEinfuegenAsync(v.Name)">@("{{" + v.Name + "}}")</button>
+                            }
+                        </div>
+                    </div>
                     <label class="breit">
                         Text (HTML)
-                        <textarea rows="16" style="font-family:Consolas,monospace; font-size:12.5px" @bind="_bearbeiten.Html"></textarea>
+                        <textarea id="textbaustein-text" rows="16" style="font-family:Consolas,monospace; font-size:12.5px" @bind="_bearbeiten.Html"></textarea>
                     </label>
                     <label class="ll-haken"><input type="checkbox" @bind="_bearbeiten.Aktiv" /> Aktiv — für alle Mitarbeiter sichtbar</label>
                 </div>
                 <div class="neben" style="color:var(--muted); font-size:12.5px; margin-top:8px">
-                    Platzhalter stehen in doppelten geschweiften Klammern, z. B. {{Kunde.Name}} oder {{Beleg.Nummer}}. Skripte und
-                    eingebettete Inhalte werden beim Speichern entfernt.
+                    Jeder andere Platzhalter in doppelten geschweiften Klammern, z. B. {{Beleg.Nummer}}, bleibt beim Mailen offen:
+                    Die Mail lässt sich dann erst senden, wenn er von Hand ersetzt ist. Skripte und eingebettete Inhalte werden
+                    beim Speichern entfernt.
                 </div>
                 <div class="formular-aktionen">
                     <button class="knopf" disabled="@_speichert" @onclick="SpeichernAsync">@(_speichert ? "Speichert …" : "Speichern")</button>
@@ -231,6 +324,113 @@ else
     private bool _loeschenSicher;
     private int? _laedtAnhang;
     private List<string>? _anhangHinweise;
+
+    /// <summary>Letzter Probelauf oder letzte Übernahme — für die Liste „bleibt / fällt weg“.</summary>
+    private TextbausteinUebernahme? _ergebnis;
+
+    /// <summary>Fenster „Systemvorlagen aufräumen“: die Kandidaten und was davon angehakt ist.</summary>
+    private List<TextbausteinHerkunft>? _aufraeumen;
+    private HashSet<int> _aufraeumenWahl = [];
+    private bool _aufraeumt;
+
+    private RenderFragment HerkunftZeile(TextbausteinHerkunft v) => @<div style="padding:3px 0; border-bottom:1px solid var(--border)">
+        <div>@v.Name</div>
+        <div style="color:var(--muted); font-size:12.5px">
+            @(v.Verwendung ?? "Sonstiges") · @v.Grund@(v.Entfernt ? " · hier entfernt" : !v.Bleibt && v.BausteinId is not null ? " · steht noch als Textbaustein hier" : v.LokalGeaendert ? " · hier bearbeitet" : "")
+        </div>
+    </div>;
+
+    private async Task VariableEinfuegenAsync(string name)
+    {
+        if (_bearbeiten is null)
+            return;
+        try
+        {
+            // Das Skript setzt an der Schreibmarke ein und gibt den ganzen Text zurück — auch was getippt, aber noch nicht übernommen ist
+            _bearbeiten.Html = await JS.InvokeAsync<string>("textbausteinEinfuegen", "textbaustein-text", "{{" + name + "}}");
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Einfügen nicht möglich: {ex.Message}";
+        }
+    }
+
+    /// <summary>Liest Odoo (wie der Probelauf, ohne zu speichern) und zeigt die Systemvorlagen, die hier noch als Baustein stehen.</summary>
+    private async Task AufraeumenOeffnenAsync()
+    {
+        _uebernimmt = true;
+        _meldung = null;
+        _anhangHinweise = null;
+        try
+        {
+            var antwort = await Http.PostAsync("api/textbausteine/odoo-uebernahme?probe=true", null);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            var e = await antwort.Content.ReadFromJsonAsync<TextbausteinUebernahme>();
+            var kandidaten = (e?.Vorlagen ?? []).Where(v => !v.Bleibt && v.BausteinId is not null && !v.Entfernt).ToList();
+            if (e is null || e.Gelesen == 0 && e.Hinweis is not null)
+                _meldung = e?.Hinweis;
+            else if (!e.HerkunftLesbar)
+                _meldung = "Odoo gibt die Herkunft der Vorlagen nicht heraus (Modell ir.model.data) — Systemvorlagen lassen sich nicht erkennen. Einzelne Bausteine lassen sich weiter über „Entfernen“ am Baustein entfernen.";
+            else if (kandidaten.Count == 0)
+                _meldung = "Es gibt nichts aufzuräumen: Kein Textbaustein stammt aus einer unveränderten Odoo-Systemvorlage.";
+            else
+            {
+                _aufraeumen = kandidaten;
+                // Hier bearbeitete Bausteine sind nicht vorangehakt — die hat jemand bewusst angefasst
+                _aufraeumenWahl = kandidaten.Where(v => !v.LokalGeaendert).Select(v => v.BausteinId!.Value).ToHashSet();
+            }
+            _fehler = null;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Odoo konnte nicht gelesen werden: {ex.Message}";
+        }
+        finally
+        {
+            _uebernimmt = false;
+        }
+    }
+
+    private void AufraeumenHaken(int id, bool an)
+    {
+        if (an) _aufraeumenWahl.Add(id); else _aufraeumenWahl.Remove(id);
+    }
+
+    private async Task AufraeumenAusfuehrenAsync()
+    {
+        if (_aufraeumen is null || _aufraeumenWahl.Count == 0)
+            return;
+        _aufraeumt = true;
+        try
+        {
+            var antwort = await Http.PostAsJsonAsync("api/textbausteine/aufraeumen", new TextbausteinAufraeumen(_aufraeumenWahl.ToList()));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            var anzahl = await antwort.Content.ReadFromJsonAsync<int>();
+            _meldung = $"{anzahl} {(anzahl == 1 ? "Textbaustein ist" : "Textbausteine sind")} entfernt und {(anzahl == 1 ? "kommt" : "kommen")} bei der nächsten Übernahme nicht wieder. Unter „Entfernt“ {(anzahl == 1 ? "lässt er" : "lassen sie")} sich wiederherstellen.";
+            if (_detail is { } offen && _aufraeumenWahl.Contains(offen.Id))
+                _detail = null;
+            _aufraeumen = null;
+            _ergebnis = null;
+            _fehler = null;
+            await LadenAsync();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Das Aufräumen ist fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _aufraeumt = false;
+        }
+    }
 
     protected override Task OnInitializedAsync()
     {
@@ -446,9 +646,11 @@ else
                 return;
             }
             var e = await antwort.Content.ReadFromJsonAsync<TextbausteinUebernahme>();
+            _ergebnis = e;
             _meldung = e is null ? null
                 : e.Gelesen == 0 && e.Hinweis is not null ? e.Hinweis
                 : $"{(e.Probelauf ? "Probelauf — es wurde nichts gespeichert" : "Übernahme fertig")}: {e.Gelesen} Vorlagen in Odoo, " +
+                  $"davon {e.System} Odoo-Systemvorlagen, die nicht übernommen werden. Eure Vorlagen: " +
                   $"{e.Neu} neu, {e.Aktualisiert} aktualisiert, {e.Unveraendert} unverändert, {e.LokalGeaendert} hier bearbeitet und nicht angefasst. " +
                   $"{e.MitHinweisen} davon brauchen Nacharbeit (unbekannte Platzhalter oder Bedingungen)." +
                   (e.Entfernt > 0 ? $" {e.Entfernt} hier entfernt und deshalb ausgelassen." : "") +

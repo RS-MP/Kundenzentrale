@@ -184,23 +184,32 @@ public static partial class MailRegeln
 
     /// <summary>
     /// Was die Kundenzentrale über Kunde, Ansprechpartner und Mitarbeiter in Platzhalter
-    /// einsetzen kann. Fehlt ein Wert, bleibt der Platzhalter offen. Die Signatur ist die
-    /// Ausnahme: ohne Signatur verschwindet ihr Platzhalter.
+    /// einsetzen kann. Fehlt ein Wert, bleibt der Platzhalter offen. Zwei Ausnahmen, die immer
+    /// einen Wert haben: Die Briefanrede fällt ohne Ansprechpartner (oder ohne dessen Anrede)
+    /// auf „Sehr geehrte Damen und Herren“ zurück, und wo die Signatur stehen soll, steht ohne
+    /// Signatur der Name des Mitarbeiters — eine Mail endet nie mit „Mit freundlichen Grüßen“
+    /// und nichts darunter (Entscheidungen MP 02.12.2026).
     /// </summary>
+    /// <param name="briefanrede">Berechnete Anrede des Ansprechpartners (<see cref="Ansprechpartner.Briefanrede"/>), ohne Komma.</param>
     public static Dictionary<string, string?> Werte(
         string firma, string? kundennummer, string? ansprechpartner, string? ansprechpartnerEmail,
-        string mitarbeiter, string? mitarbeiterEmail, string? signaturHtml)
+        string mitarbeiter, string? mitarbeiterEmail, string? signaturHtml, string? briefanrede = null)
     {
         static string? Wert(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
         return new(StringComparer.OrdinalIgnoreCase)
         {
+            [OdooMailvorlage.BriefanredePlatzhalter] = Wert(briefanrede) ?? OhneAnrede,
             ["Kunde.Firma"] = Wert(firma),
             ["Kunde.Name"] = Wert(ansprechpartner) ?? Wert(firma),
             ["Kunde.Email"] = Wert(ansprechpartnerEmail),
             ["Kunde.Kundennummer"] = Wert(kundennummer),
             ["Mitarbeiter.Name"] = Wert(mitarbeiter),
             ["Mitarbeiter.Email"] = Wert(mitarbeiterEmail),
-            [SignaturPlatzhalter] = signaturHtml?.Trim() ?? "",
+            // Die Signatur ist selbst HTML und wird nicht kodiert — der Name als Ersatz deshalb hier
+            [SignaturPlatzhalter] = Wert(signaturHtml) ?? Kodieren(Wert(mitarbeiter) ?? ""),
         };
     }
+
+    /// <summary>Anrede, wenn kein Ansprechpartner gewählt ist — dieselbe, die er ohne Anrede bekäme.</summary>
+    public const string OhneAnrede = "Sehr geehrte Damen und Herren";
 }

@@ -401,8 +401,8 @@ public class ChatterFilterTests
         Assert.Equal(VerlaufKategorie.Notizen, VerlaufKategorien.Von(AktivitaetsStufe.Wesentlich, typ));
 
     [Fact]
-    public void Standard_SindKommunikationUndVerkauf() =>
-        Assert.Equal([VerlaufKategorie.Notizen, VerlaufKategorie.EMails, VerlaufKategorie.Verkauf], VerlaufKategorien.Standard);
+    public void Standard_SindNurNotizenUndEMails() =>
+        Assert.Equal([VerlaufKategorie.Notizen, VerlaufKategorie.EMails], VerlaufKategorien.Standard);
 
     [Theory]
     [InlineData("Ein Erneuerungsangebot S01271 wurde erstellt", "Erneuerungsangebot S01271 erstellt")]
@@ -411,14 +411,16 @@ public class ChatterFilterTests
     [InlineData("The renewal S01270 has been canceled.", "Erneuerung S01270 storniert")]
     [InlineData("Ein Upsell-Angebot S01300 wurde erstellt", "Upsell-Angebot S01300 erstellt")]
     [InlineData("Verkaufsauftrag erstellt", "Angebot angelegt")]
-    public void NeuesAngebot_WirdVerkaufsMeilenstein_UndIstBeimOeffnenSichtbar(string odooText, string betreff)
+    public void NeuesAngebot_WirdVerkaufsMeilenstein_UndStehtImStatusAlsOffen(string odooText, string betreff)
     {
         var b = Filter.Bewerten(Nachricht(messageType: "notification", subtypeXmlId: "mail.mt_note",
             modell: "sale.order", klartext: odooText));
         Assert.Equal(ChatterEntscheidung.Verdichten, b.Entscheidung);
         Assert.Equal(AktivitaetsTyp.Angebot, b.Typ);
         Assert.Equal(betreff, ChatterFilter.AngebotsBetreff(b.Grund, odooText));
-        Assert.Contains(VerlaufKategorien.Von(ChatterFilter.StufeVon(b), b.Typ!.Value), VerlaufKategorien.Standard);
+        Assert.Equal(VerlaufKategorie.Verkauf, VerlaufKategorien.Von(ChatterFilter.StufeVon(b), b.Typ!.Value));
+        // Der Kasten „Status“ der Akte wertet den Betreff aus: ein neues Angebot wartet, eine Stornierung nicht
+        Assert.Equal(!betreff.Contains("storniert"), AkteStatus.IstOffen(betreff, b.Typ!.Value));
     }
 
     [Theory]

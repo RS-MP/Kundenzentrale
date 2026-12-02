@@ -5,12 +5,14 @@ namespace Rausoft.Erp.OdooImport;
 
 /// <summary>Mailvorlage aus Odoo (mail.template) im Rohzustand — Umsetzung: <c>OdooMailvorlage</c>.</summary>
 /// <param name="Anhaenge">Dateien, die Odoo mit dieser Vorlage verschickt (ohne Inhalt).</param>
+/// <param name="Herkunft">Woran sich erkennen lässt, ob rausoft die Vorlage angelegt oder verändert hat (<see cref="VorlagenHerkunftRegel"/>).</param>
 public sealed record OdooMailVorlage(
     int Id, string Name, string? Betreff, string? BodyHtml, string? Modell, DateTime? Stand,
-    IReadOnlyList<OdooAnhangInfo> Anhaenge);
+    IReadOnlyList<OdooAnhangInfo> Anhaenge, OdooVorlagenHerkunft Herkunft);
 
 /// <param name="AnhaengeLesbar">Falsch, wenn der Odoo-Benutzer der Anbindung die Anhänge nicht lesen darf — dann fehlen sie, die Texte sind trotzdem da.</param>
-public sealed record OdooMailVorlagen(List<OdooMailVorlage> Vorlagen, bool AnhaengeLesbar);
+/// <param name="HerkunftLesbar">Falsch, wenn Odoo die Herkunft der Vorlagen nicht herausgibt — dann lässt sich nicht zwischen eigenen und Systemvorlagen unterscheiden.</param>
+public sealed record OdooMailVorlagen(List<OdooMailVorlage> Vorlagen, bool AnhaengeLesbar, bool HerkunftLesbar = true);
 
 /// <summary>
 /// Liest alle Mailvorlagen aus Odoo, in der deutschen Fassung. Nur lesend. Der Text kommt als
@@ -28,7 +30,7 @@ public static class MailVorlagenLeser
         var vorlagen = await odoo.AusfuehrenAsync("mail.template", "search_read", [Array.Empty<object>()],
             new Dictionary<string, object>
             {
-                ["fields"] = new[] { "id", "name", "subject", "body_html", "model", "write_date", "attachment_ids" },
+                ["fields"] = new[] { "id", "name", "subject", "body_html", "model", "write_date", "write_uid", "attachment_ids" },
                 ["order"] = "model, name, id",
                 ["limit"] = MaxVorlagen,
                 ["context"] = new Dictionary<string, object> { ["lang"] = "de_DE" },
@@ -37,6 +39,7 @@ public static class MailVorlagenLeser
             return new OdooMailVorlagen([], true);
         var zeilen = vorlagen.EnumerateArray().ToList();
 
+        var (module, systemBenutzer, herkunftLesbar) = await HerkunftAsync(odoo, zeilen.Select(v => v.GetProperty("id").GetInt32()).ToArray());
         var (anhaenge, lesbar) = await AnhaengeAsync(odoo, zeilen.SelectMany(v => OdooJson.Ids(v, "attachment_ids")).Distinct().ToArray());
         return new OdooMailVorlagen(zeilen
             .Select(v => new OdooMailVorlage(
@@ -46,8 +49,51 @@ public static class MailVorlagenLeser
                 OdooJson.Text(v, "body_html"),
                 OdooJson.Text(v, "model"),
                 OdooJson.ZeitpunktUtc(v, "write_date"),
-                OdooJson.Ids(v, "attachment_ids").Where(anhaenge.ContainsKey).Select(id => anhaenge[id]).ToList()))
-            .ToList(), lesbar);
+                OdooJson.Ids(v, "attachment_ids").Where(anhaenge.ContainsKey).Select(id => anhaenge[id]).ToList(),
+                new OdooVorlagenHerkunft(
+                    herkunftLesbar,
+                    VorlagenHerkunftRegel.MassgeblichesModul(module.GetValueOrDefault(v.GetProperty("id").GetInt32()) ?? []),
+                    OdooJson.Many2OneId(v, "write_uid"),
+                    OdooJson.Many2OneLabel(v, "write_uid"),
+                    systemBenutzer)))
+            .ToList(), lesbar, herkunftLesbar);
+    }
+
+    /// <summary>
+    /// Herkunft der Vorlagen: unter welchem Modul Odoo sie führt (externe Kennung, ir.model.data)
+    /// und welcher Benutzer der Odoo-Systembenutzer ist — gesucht über seine externe Kennung
+    /// <c>base.user_root</c>, nicht über eine feste Nummer. Darf der Odoo-Benutzer der Anbindung
+    /// das nicht lesen, kommen die Vorlagen ohne Herkunft zurück.
+    /// </summary>
+    private static async Task<(Dictionary<int, List<string>> Module, int? SystemBenutzer, bool Lesbar)> HerkunftAsync(IOdooAufruf odoo, int[] ids)
+    {
+        var module = new Dictionary<int, List<string>>();
+        if (ids.Length == 0)
+            return (module, null, true);
+        JsonElement kennungen, system;
+        try
+        {
+            kennungen = await odoo.AusfuehrenAsync("ir.model.data", "search_read",
+                [new object[] { new object[] { "model", "=", "mail.template" }, new object[] { "res_id", "in", ids } }],
+                new Dictionary<string, object> { ["fields"] = new[] { "module", "name", "res_id" } });
+            system = await odoo.AusfuehrenAsync("ir.model.data", "search_read",
+                [new object[] { new object[] { "module", "=", "base" }, new object[] { "name", "=", "user_root" }, new object[] { "model", "=", "res.users" } }],
+                new Dictionary<string, object> { ["fields"] = new[] { "res_id" }, ["limit"] = 1 });
+        }
+        catch (OdooFehlerException)
+        {
+            return (module, null, false);
+        }
+        if (kennungen.ValueKind == JsonValueKind.Array)
+            foreach (var k in kennungen.EnumerateArray())
+                if (OdooJson.Zahl(k, "res_id") is { } id && OdooJson.Text(k, "module") is { } modul)
+                {
+                    if (!module.TryGetValue(id, out var liste))
+                        module[id] = liste = [];
+                    liste.Add(modul);
+                }
+        var systemBenutzer = system.ValueKind == JsonValueKind.Array && system.GetArrayLength() > 0 ? OdooJson.Zahl(system[0], "res_id") : null;
+        return (module, systemBenutzer, true);
     }
 
     /// <summary>

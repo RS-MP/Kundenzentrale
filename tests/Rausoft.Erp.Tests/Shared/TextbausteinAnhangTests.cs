@@ -129,6 +129,7 @@ public class TextbausteinAnhangTests
                 new Dictionary<string, object> { ["id"] = 51, ["name"] = "Website", ["mimetype"] = false, ["file_size"] = 0, ["checksum"] = false, ["type"] = "url" },
                 // 52 liefert Odoo nicht (kein Zugriff) — die Vorlage kommt trotzdem
             },
+            ("ir.model.data", "search_read") => Array.Empty<object>(),
             _ => throw new InvalidOperationException($"Unerwarteter Aufruf {modell}.{methode}"),
         });
 
@@ -162,7 +163,7 @@ public class TextbausteinAnhangTests
         var odoo = new Attrappe((_, _) => Vorlagen());
 
         Assert.Empty(Assert.Single((await MailVorlagenLeser.LadenAsync(odoo)).Vorlagen).Anhaenge);
-        Assert.Equal([("mail.template", "search_read")], odoo.Aufrufe);
+        Assert.DoesNotContain(odoo.Aufrufe, a => a.Modell == "ir.attachment");
     }
 
     [Fact]

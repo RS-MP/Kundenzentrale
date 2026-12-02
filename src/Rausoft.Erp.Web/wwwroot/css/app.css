@@ -745,6 +745,42 @@ table.wer-mit-wem { border-collapse: separate; border-spacing: 0; width: 100%; f
 .vb-status { font: inherit; font-size: 12px; font-weight: 600; border: 0; border-radius: 5px; padding: 1px 8px; cursor: pointer; white-space: nowrap; }
 .vb-status.offen { color: var(--warn); background: var(--warn-bg); }
 .vb-status.erl { color: var(--good); background: var(--good-bg); }
+/* Kasten „Status“: je Vorgang (Abo, Verkauf, Rechnung, Vertrag) eine Zeile mit dem aktuellen Stand, Schritte zum Aufklappen */
+.st-vorgang { border-bottom: 1px dashed var(--border); }
+.st-vorgang:last-child { border-bottom: 0; }
+.st-zeile { display: grid; grid-template-columns: 64px minmax(70px, auto) minmax(0, 1fr) auto auto 14px; gap: 8px; align-items: baseline; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 7px 0; cursor: pointer; }
+.st-zeile:hover .st-name { text-decoration: underline; }
+.st-art { justify-self: start; font-size: 11.5px; font-weight: 600; color: var(--ink2); background: var(--surface2); border: 1px solid var(--border-strong); border-radius: 6px; padding: 0 7px; white-space: nowrap; }
+.st-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-stand { color: var(--ink2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-vorgang.offen .st-stand { color: var(--ink); font-weight: 600; }
+.st-offen { font-size: 12px; font-weight: 600; color: var(--warn); background: var(--warn-bg); border-radius: 5px; padding: 1px 8px; white-space: nowrap; }
+.st-zeit { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-pfeil { color: var(--muted); font-size: 12px; transition: transform .15s; }
+.st-vorgang.auf .st-pfeil { transform: rotate(90deg); }
+.st-vorgang.auf .st-stand { white-space: normal; }
+.st-schritte { margin: 0 0 8px 72px; border-left: 2px solid var(--border-strong); }
+.st-schritt { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; gap: 8px; width: 100%; text-align: left; font: inherit; font-size: 13px; color: var(--ink2); background: none; border: 0; padding: 3px 0 3px 10px; cursor: pointer; }
+.st-schritt:hover { background: color-mix(in srgb, var(--surface2) 60%, transparent); }
+.st-schritt .dat { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.st-schritt .txt { overflow-wrap: anywhere; }
+.st-schritt .wer { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.st-mehr { display: block; width: 100%; text-align: left; font: inherit; font-size: 12.5px; color: var(--muted); background: none; border: 0; padding: 5px 0 5px 10px; cursor: pointer; }
+.st-mehr:hover { color: var(--ink2); }
+.liste-eng > .st-mehr { padding-left: 0; }
+/* Schmale Spalte (kleines Fenster, Seitenleiste offen): Stand in die zweite Zeile, damit nichts abgeschnitten wird */
+.st-liste { container-type: inline-size; }
+.st-art { grid-column: 1; } .st-name { grid-column: 2; } .st-stand { grid-column: 3; }
+.st-offen { grid-column: 4; } .st-zeit { grid-column: 5; } .st-pfeil { grid-column: 6; }
+@container (max-width: 520px) {
+  .st-zeile { grid-template-columns: auto minmax(0, 1fr) auto auto 14px; row-gap: 1px; }
+  .st-offen { grid-column: 3; } .st-zeit { grid-column: 4; } .st-pfeil { grid-column: 5; }
+  .st-zeile .st-stand { grid-column: 1 / -1; grid-row: 2; white-space: normal; }
+  .st-schritte { margin-left: 6px; }
+  .st-schritt { grid-template-columns: 78px minmax(0, 1fr); }
+  .st-schritt .wer { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) { .st-pfeil { transition: none; } }
 
 /* Erfassen */
 .erfassen { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }

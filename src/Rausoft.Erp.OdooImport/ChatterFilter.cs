@@ -72,7 +72,7 @@ public record ChatterBewertung(
 /// - Hinweis „Lead wurde aus Ticket erstellt" → Verdichten (Herkunft).
 /// - Neues Angebot (02.12.2026): „Ein Erneuerungsangebot … wurde erstellt“, Upsell-Angebot,
 ///   „Die Erneuerung … wurde storniert“ und der Anlage-Vermerk eines Angebots → Verdichten
-///   als Verkaufs-Meilenstein. Die Akte zeigt Verkaufs-Meilensteine beim Öffnen mit an.
+///   als Verkaufs-Meilenstein. Die Akte zeigt sie im Kasten „Status“.
 /// - Abwesenheitsnotizen und andere Auto-Antworten → Verwerfen.
 /// - Manuelle Notizen → Notiz (intern); „Nachricht senden" → E-Mail ausgehend.
 /// - Echte E-Mails → E-Mail, Richtung nach Absender (Mitarbeiter oder Kunde).

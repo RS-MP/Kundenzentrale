@@ -82,16 +82,44 @@ ein neues Angebot erstellt wurde“ (Bild aus Odoo: „Ein Erneuerungsangebot S�
   Historie weiter wie bisher (Hinweis im Bericht).
 - **Im Verlauf:** Die Odoo-Vermerke „Erneuerungsangebot … erstellt“, „Upsell-Angebot … erstellt“,
   „Erneuerung … storniert“ und der Anlage-Vermerk eines Angebots waren Systemmeldungen und
-  damit ausgeblendet. Sie sind jetzt Verkaufs-Meilensteine. Neuer Schalter **„Angebote &
-  Aufträge“** (angelegt, gesendet, bestätigt, Status, Erneuerung), **beim Öffnen der Akte
-  eingeschaltet** — das ändert die Entscheidung vom 23.10.2026 („beim Öffnen nur die
-  Kommunikation“) für den Verkauf; Rechnungen und CRM-Phasen bleiben unter „Meilensteine“ aus.
+  damit ausgeblendet. Sie sind jetzt Verkaufs-Meilensteine und stehen im Kasten „Status“
+  (siehe unten). Im Verlauf gibt es dafür den Schalter **„Angebote & Aufträge“** (angelegt,
+  gesendet, bestätigt, Status, Erneuerung) — beim Öffnen **aus**; es bleibt bei der
+  Entscheidung vom 23.10.2026 („beim Öffnen nur die Kommunikation“).
 - Code: `AboHistorie` (Domain), `AboImporter.Status`, `ChatterFilter.AngebotsEreignis`,
   `VerlaufKategorie.Verkauf`, API `GET api/kunden/{id}/abos/historie`, Karte in `KundeAkte.razor`.
 - **Offen / ungeprüft:** nur gegen erfundene Daten geprüft — ob MPs Odoo die Felder und die
   Wortlaute so liefert, zeigt der erste Lauf auf dem Server. Der englische und der
   Upsell-Wortlaut sowie „Verkaufsauftrag erstellt“ sind angenommen, nicht gesehen. Rechnungen
   je Abo stehen nicht in der Historie.
+
+### Kasten „Status“ in der Akte (MP 02.12.2026)
+
+MP: „Wäre es nicht übersichtlicher, wenn wir einen eigenen Bereich für den Status bzw. die
+Statusänderungen einführen, also wie Verlauf, Vereinbart & offen?“ — ja: Der Verlauf ist für
+Gespräche und Mails; Statuszeilen dazwischen stören, und den aktuellen Stand musste man sich
+aus mehreren Zeilen zusammensuchen.
+
+- **Platz:** linke Spalte, zwischen „Vereinbart & offen“ und „Verlauf“.
+- **Je Vorgang eine Zeile** mit Art (Abo, Verkauf, Rechnung, Vertrag), Nummer, **aktuellem
+  Stand**, Marke „offen“ und Datum. Offenes steht oben, dann das Jüngste. Die ersten fünf
+  Vorgänge sind sichtbar, der Rest per Knopf.
+- **Klick auf die Zeile** zeigt die Schritte (Datum, Text, wer), neueste zuerst; ein Klick auf
+  einen Schritt zeigt ihn im Verlauf.
+- **Was hineingehört** (mit MP so vereinbart): Angebote und Aufträge, Rechnung gestellt/bezahlt,
+  Verträge. **Nicht:** CRM-Phasen (Vertriebsinternes) — die bleiben unter „Meilensteine“ im Verlauf.
+- **Was als ein Vorgang zählt:** ein Verkauf mit seinen Aufträgen und Rechnungen (der Strang
+  aus dem Chatter-Import); alle Aufträge einer Abo-Kette (Erneuerung, Upsell) samt ihren
+  Rechnungen als „Abo S…“; je Vertrag der Kundenzentrale ein Vorgang.
+- **Stand und „offen“:** Verkauf/Rechnung nach dem letzten Schritt — ein angelegtes oder
+  gesendetes Angebot und eine gestellte Rechnung warten, bestätigt/bezahlt/storniert nicht.
+  Am Abo schlägt ein offenes Erneuerungs- oder Upsell-Angebot den letzten Vermerk. Am Vertrag
+  zählt sein Status (Entwurf = offen), nicht der letzte Handgriff („umbenannt“).
+- Reine Auswertung der Verlaufseinträge, keine Migration. Code: `AkteStatus` (Domain),
+  `GET api/kunden/{id}/status` (`AkteController`), Kasten in `AkteVerlauf.razor`.
+- **Offen:** nur mit erfundenen Daten geprüft. Rechnungen stehen nur drin, soweit der
+  Chatter-Import sie als „gestellt/bezahlt“ liefert — das ist kein Offene-Posten-Stand aus der
+  Buchhaltung. Die Vorgänge der Kundenzentrale (Bestellung → Teilaufgaben) sind noch nicht dabei.
 
 ### Mail-Unterhaltungen: Überschrift (MP 02.12.2026)
 
@@ -1203,6 +1231,52 @@ Zwischenablage kopieren und in Outlook einfügen.
 - **Sicherheit:** Fremdes HTML wird beim Speichern gesäubert (keine Skripte,
   Formulare, eingebetteten Inhalte, Ereignis-Attribute) und nur in einem
   abgeschotteten Rahmen angezeigt (`iframe sandbox`).
+
+#### Nur eigene Vorlagen, Floskeln als Variablen (Entscheidung 02.12.2026, MP)
+
+Anlass (MP): „Wir sollten nur von uns entwickelte und veränderte Vorlagen
+übernehmen. Aktuell ist auch viel System-Schrott von Odoo dabei.“ Von 76
+übernommenen Bausteinen waren 44 Odoo-Systemvorlagen (Kalender, Gamification,
+Zwei-Faktor-Anmeldung, Odoo-Standard-Mahnstufen …). Das ersetzt „alle
+Mailvorlagen“ vom 26.11.2026.
+
+- **Regel „eigene Vorlage“** (`VorlagenHerkunftRegel`): Übernommen wird, was
+  bei rausoft angelegt wurde (Odoo führt die Vorlage unter keinem Modul —
+  externe Kennung in `ir.model.data` fehlt oder ist `__export__`,
+  `__import__`, `__custom__`, `studio_customization`) **oder** mit einem
+  Odoo-Modul kam, aber zuletzt von einem Menschen geändert wurde (`write_uid`
+  ist nicht der Odoo-Systembenutzer). Der Systembenutzer wird über seine
+  Kennung `base.user_root` gesucht, nicht über eine feste Nummer. Die zweite
+  Bedingung braucht es, weil rausoft Odoo-Standardvorlagen umgeschrieben hat
+  („Rechnung: Versand“, „Verkauf: Angebot senden“ …). Im Zweifel bleibt die
+  Vorlage: Gibt Odoo die Herkunft nicht heraus, wird nicht gefiltert.
+- **Probelauf und Übernahme zeigen jede Vorlage** mit Herkunft und Begründung
+  in zwei Listen: „Bleibt“ und „Fällt weg“.
+- **Die Übernahme entfernt nichts.** Schon übernommene Systemvorlagen bleiben
+  stehen, bis ein Admin über **„Systemvorlagen aufräumen …“** die Vorschauliste
+  öffnet und die angehakten entfernt (hier bearbeitete sind nicht vorangehakt).
+  Entfernt heißt wie am einzelnen Baustein: unter „Entfernt“ wiederherstellbar.
+- **Anrede als Variable `{{Briefanrede}}`** — dieselbe Regel wie in den
+  Vertragsvorlagen (`Ansprechpartner.Briefanrede`): „Sehr geehrte Frau Dr. X“ /
+  „Sehr geehrter Herr Y“; ohne Ansprechpartner oder ohne Anrede „Sehr geehrte
+  Damen und Herren“. Das Komma steht im Text. Die Übernahme ersetzt die
+  Anrede-Zweige der Odoo-Vorlagen (Herr / Frau / Damen und Herren, auch
+  „Guten Tag …“ und „Hallo …“ als Zweig) und das fest getippte „Sehr geehrte
+  Frau / sehr geehrter Herr [Nachname]“. Eine einzelne, bewusst geschriebene
+  Anrede bleibt, wie sie ist.
+- **Schluss:** Odoos „Signatur, sonst Name“ wird zu `{{Mitarbeiter.Signatur}}`
+  allein; ohne hinterlegte Signatur setzt die Kundenzentrale dort den Namen
+  des Mitarbeiters ein.
+- **`{{Kunde.Email}}`** für die Hilfsvariable `empfaenger.email` der eigenen
+  Vorlagen (E-Mail des Ansprechpartners).
+- **Handmarken** in eckigen Klammern („[Keeper-Einmal-Link einfügen]“) werden
+  offene Platzhalter — die Mail lässt sich erst senden, wenn sie ersetzt sind.
+- **Hinweise nur, wo Nacharbeit nötig ist:** Bedingungen, die nur die Anrede,
+  die Signatur oder Hilfsvariablen betreffen, erzeugen kein „nacharbeiten“ mehr.
+- **Nicht bearbeitete Bausteine werden bei jeder Übernahme neu umgesetzt** —
+  nur so kommt eine verbesserte Umsetzung bei schon übernommenen an.
+- **Editor:** Die Variablen, die beim Mailen gefüllt werden, stehen als Knöpfe
+  über dem Text (`TextbausteinVariablen`).
 
 ### Erfassung aus Outlook (BCC-Postfach)
 
