@@ -1,0 +1,204 @@
+@* Fenster „Ansprechpartner“ in der Kundenakte: anlegen oder bearbeiten (MP 30.11.2026).
+   Name, Anrede, Position, E-Mail, Telefon und Aktiv führt auch Odoo — sie werden beim Speichern
+   dorthin geschrieben. Titel, Mobilnummer, Notiz und die Rolle „Vertrag“ gelten nur hier.
+   Die übrigen Rollen kommen aus Odoo und sind hier nur Anzeige. *@
+@inject HttpClient Http
+
+@* Ein Klick neben das Fenster schließt es bewusst nicht — sonst wäre die Eingabe weg *@
+<div class="vorschau-overlay">
+    <div class="fenster" style="width:min(760px, 100%)">
+        <div class="fenster-kopf">
+            <h2>@(Person is null ? "Neuer Ansprechpartner" : "Ansprechpartner bearbeiten")</h2>
+            <button class="mehr" disabled="@_sende" @onclick="SchliessenAsync">Schließen</button>
+        </div>
+        <div class="fenster-inhalt">
+            <div style="color:var(--muted); font-size:12.5px; margin-bottom:12px">
+                Für <b>@Firmenname</b>.
+                @if (Person?.NurAusOdoo == true)
+                {
+                    <span>
+                        Dieser Eintrag ist die Rechnungs-E-Mail der Firma aus Odoo. Name und Adresse werden dort geändert —
+                        hier lassen sich Mobilnummer, Notiz und die Rolle „Vertrag“ pflegen.
+                    </span>
+                }
+                else if (KundeInOdoo)
+                {
+                    <span>
+                        Name, Anrede, Position, E-Mail, Telefon und „Aktiv“ werden beim Speichern auch in Odoo eingetragen.
+                        Titel, Mobilnummer, Notiz und die Rolle „Vertrag“ gibt es nur in der Kundenzentrale.
+                    </span>
+                }
+            </div>
+            @if (_fehler is not null)
+            {
+                <div class="fehler" style="margin-bottom:12px">@_fehler</div>
+            }
+            @* Feste zwei Spalten: Anrede | Titel, Vorname | Nachname, Telefon | Mobil *@
+            <div class="formular" style="grid-template-columns:1fr 1fr">
+                <label>
+                    Anrede
+                    <select @bind="_anrede" disabled="@Fest">
+                        <option value="">— keine —</option>
+                        <option value="Herr">Herr</option>
+                        <option value="Frau">Frau</option>
+                    </select>
+                </label>
+                <label>
+                    Titel
+                    <input type="text" maxlength="50" @bind="_titel" disabled="@Fest" placeholder="z. B. Dr." />
+                </label>
+                <label>
+                    Vorname
+                    <input type="text" maxlength="100" @bind="_vorname" disabled="@Fest" />
+                </label>
+                <label>
+                    Nachname
+                    <input type="text" maxlength="100" @bind="_nachname" disabled="@Fest" placeholder="Pflichtfeld" />
+                </label>
+                <label class="breit">
+                    Position
+                    <input type="text" maxlength="200" @bind="_position" disabled="@Fest" placeholder="z. B. Geschäftsführung, Einkauf" />
+                </label>
+                <label class="breit">
+                    E-Mail
+                    <input type="text" inputmode="email" autocomplete="off" maxlength="200" @bind="_email" disabled="@Fest" />
+                </label>
+                <label>
+                    Telefon
+                    <input type="text" maxlength="50" @bind="_telefon" disabled="@Fest" />
+                </label>
+                <label>
+                    Mobil
+                    <input type="text" maxlength="50" @bind="_mobil" />
+                </label>
+                <div class="breit" style="font-size:13px; color:var(--ink2)">
+                    Rollen
+                    <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-top:4px">
+                        <label class="ll-haken">
+                            <input type="checkbox" @bind="_vertrag" /> Vertrag
+                        </label>
+                        @if (OdooRollen.Count > 0)
+                        {
+                            <span style="color:var(--muted)" title="Diese Rollen kommen aus Odoo und werden dort geändert.">
+                                aus Odoo: @string.Join(" · ", OdooRollen)
+                            </span>
+                        }
+                        else
+                        {
+                            <span style="color:var(--muted)">
+                                Hauptansprechpartner, Technik und Rechnungsempfang kommen aus Odoo.
+                            </span>
+                        }
+                    </div>
+                </div>
+                <label class="breit">
+                    Notiz
+                    <textarea rows="3" maxlength="2000" @bind="_notiz" placeholder="z. B. nur vormittags erreichbar"></textarea>
+                </label>
+                <div class="breit">
+                    <label class="ll-haken">
+                        <input type="checkbox" @bind="_aktiv" disabled="@Fest" /> Aktiv
+                    </label>
+                    @if (!_aktiv)
+                    {
+                        <div style="color:var(--muted); font-size:12.5px; margin-top:4px">
+                            Inaktive Ansprechpartner bleiben im Verlauf erhalten und stehen ausgegraut in der Liste.
+                            @(KundeInOdoo ? "In Odoo wird der Kontakt archiviert." : "")
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="fenster-fuss">
+            <button class="knopf" disabled="@_sende" @onclick="SpeichernAsync">
+                @(_sende ? "Speichere …" : Person is null ? "Anlegen" : "Speichern")
+            </button>
+            <button class="knopf sekundaer" disabled="@_sende" @onclick="SchliessenAsync">Abbrechen</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int KundeId { get; set; }
+    [Parameter, EditorRequired] public string Firmenname { get; set; } = "";
+
+    /// <summary>Der Ansprechpartner, der bearbeitet wird; ohne Angabe wird ein neuer angelegt.</summary>
+    [Parameter] public AnsprechpartnerEintrag? Person { get; set; }
+
+    /// <summary>Die Firma gibt es in Odoo — dann wird dorthin zurückgeschrieben.</summary>
+    [Parameter] public bool KundeInOdoo { get; set; }
+
+    /// <summary>
+    /// Fenster ohne Speichern geschlossen. <c>true</c> = die Akte zeigt einen veralteten Stand
+    /// (jemand anderes hat den Ansprechpartner geändert) und soll neu geladen werden.
+    /// </summary>
+    [Parameter] public EventCallback<bool> Geschlossen { get; set; }
+
+    [Parameter] public EventCallback<AnsprechpartnerErgebnis> Gespeichert { get; set; }
+
+    private string _anrede = "";
+    private string? _titel, _vorname, _nachname, _position, _email, _telefon, _mobil, _notiz;
+    private bool _vertrag;
+    private bool _aktiv = true;
+    private bool _sende;
+    private bool _veraltet;
+    private string? _fehler;
+
+    /// <summary>Sammel-Eintrag der Rechnungs-E-Mail: Die Angaben aus Odoo sind hier fest.</summary>
+    private bool Fest => Person?.NurAusOdoo == true;
+
+    private List<string> OdooRollen => Person?.Rollen.Where(r => r != "Vertrag").ToList() ?? [];
+
+    protected override void OnInitialized()
+    {
+        if (Person is not { } p)
+            return;
+        _anrede = p.Anrede;
+        (_titel, _vorname, _nachname, _position) = (p.Titel, p.Vorname, p.Nachname, p.Position);
+        (_email, _telefon, _mobil, _notiz) = (p.Email, p.TelefonFestnetz, p.TelefonMobil, p.Notiz);
+        _vertrag = p.Rollen.Contains("Vertrag");
+        _aktiv = p.Aktiv;
+    }
+
+    private async Task SpeichernAsync()
+    {
+        _fehler = null;
+        if (string.IsNullOrWhiteSpace(_nachname))
+        {
+            _fehler = "Bitte einen Nachnamen eingeben (bei einem Sammelpostfach dessen Bezeichnung, z. B. „Einkauf“).";
+            return;
+        }
+        _sende = true;
+        try
+        {
+            var eingabe = new AnsprechpartnerEingabe(_anrede, _titel, _vorname, _nachname, _position, _email,
+                _telefon, _mobil, _notiz, _vertrag, _aktiv, Person?.RowVersion);
+            var antwort = Person is null
+                ? await Http.PostAsJsonAsync($"api/kunden/{KundeId}/ansprechpartner", eingabe)
+                : await Http.PutAsJsonAsync($"api/kunden/{KundeId}/ansprechpartner/{Person.Id}", eingabe);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                // Beim Ändern heißt „Konflikt“: Der geladene Stand ist veraltet — nach dem Schließen neu laden
+                _veraltet |= Person is not null && antwort.StatusCode == System.Net.HttpStatusCode.Conflict;
+                return;
+            }
+            if (await antwort.Content.ReadFromJsonAsync<AnsprechpartnerErgebnis>() is { } ergebnis)
+                await Gespeichert.InvokeAsync(ergebnis);
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Ansprechpartner: {ex.Message}";
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+
+    private async Task SchliessenAsync()
+    {
+        if (!_sende)
+            await Geschlossen.InvokeAsync(_veraltet);
+    }
+}

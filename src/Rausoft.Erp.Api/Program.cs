@@ -121,6 +121,7 @@ builder.Services.AddScoped<VertragsEingangDienst>();
 builder.Services.AddScoped<OdooSchreibZugang>();
 builder.Services.AddSingleton<AltCrmZugang>();
 builder.Services.AddScoped<KundennummerDienst>();
+builder.Services.AddScoped<AnsprechpartnerDienst>();
 builder.Services.AddScoped<VerkaufsUeberwachung>();
 builder.Services.AddScoped<ZahlungsDienst>();
 // Hintergrund-Takte nur im Produktivsystem: Server-Status-Meldung ans Portal,

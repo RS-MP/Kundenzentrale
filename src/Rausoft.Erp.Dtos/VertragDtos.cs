@@ -278,6 +278,33 @@ public record AboEintrag(
 
 public record AboPositionEintrag(string Produkt, decimal Menge);
 
+/// <summary>
+/// Historie eines Abos: alle Aufträge, die in Odoo aufeinander folgen (Erstauftrag, Erneuerungen,
+/// Upsells, auch offene und stornierte Angebote), neueste zuerst. Ohne Preise.
+/// </summary>
+public record AboKette(List<AboStation> Stationen);
+
+/// <param name="Rolle">„Erstauftrag“, „Erneuerung“ oder „Upsell“.</param>
+/// <param name="Zustand">„Angebot offen“, „storniert“, „läuft“, „abgelöst“, „beendet“ oder „übernommen“.</param>
+/// <param name="Angelegt">Auftragsdatum in Odoo — bei einem Angebot der Tag, an dem es angelegt wurde.</param>
+/// <param name="Aenderungen">Unterschied der Positionen zum Vorgänger.</param>
+/// <param name="Ereignisse">Verkaufs-Meilensteine aus dem Verlauf, die an diesem Auftrag hängen; neueste zuerst.</param>
+public record AboStation(
+    int AboId,
+    string Nummer,
+    string Rolle,
+    string Zustand,
+    DateOnly? Beginn,
+    DateOnly? Ende,
+    DateOnly? Angelegt,
+    List<AboAenderung> Aenderungen,
+    List<AboEreignis> Ereignisse);
+
+/// <summary><paramref name="Vorher"/> null = neu dazugekommen, <paramref name="Jetzt"/> null = entfallen.</summary>
+public record AboAenderung(string Produkt, decimal? Vorher, decimal? Jetzt);
+
+public record AboEreignis(DateTime Zeitpunkt, string Text, string? Wer);
+
 public record VertragsKennzahlen(
     int Gesamt,
     int LaufzeitFehlt,

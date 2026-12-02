@@ -181,6 +181,9 @@ public class NachgestelltesOdoo : IOdooAufruf
         Setzen(modell, schema, satz, werte);
         if (modell == "mail.activity" && satz.GetValueOrDefault("res_model_id") is int modellId)
             satz["res_model"] = Satz("ir.model", modellId)["model"];
+        // Wie Odoo: ein neuer Datensatz ist aktiv, wenn nichts anderes angegeben ist
+        if (schema.ContainsKey("active") && !satz.ContainsKey("active"))
+            satz["active"] = true;
         satz["id"] = _naechsteNummer++;
         Tabelle(modell).Add(satz);
         return (int)satz["id"]!;

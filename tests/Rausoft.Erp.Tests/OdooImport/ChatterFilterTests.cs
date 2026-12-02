@@ -354,6 +354,9 @@ public class ChatterFilterTests
     [InlineData(AktivitaetsStufe.Wesentlich, AktivitaetsTyp.Notiz, VerlaufKategorie.Notizen)]
     [InlineData(AktivitaetsStufe.Wesentlich, AktivitaetsTyp.Vertrag, VerlaufKategorie.Meilensteine)]
     [InlineData(AktivitaetsStufe.Meilenstein, AktivitaetsTyp.Rechnung, VerlaufKategorie.Meilensteine)]
+    [InlineData(AktivitaetsStufe.Meilenstein, AktivitaetsTyp.Angebot, VerlaufKategorie.Verkauf)]
+    [InlineData(AktivitaetsStufe.Wesentlich, AktivitaetsTyp.Angebot, VerlaufKategorie.Verkauf)]
+    [InlineData(AktivitaetsStufe.Systemmeldung, AktivitaetsTyp.Angebot, VerlaufKategorie.Systemmeldungen)]
     [InlineData(AktivitaetsStufe.Systemmeldung, AktivitaetsTyp.EMail, VerlaufKategorie.Systemmeldungen)]
     [InlineData(AktivitaetsStufe.Feldaenderung, AktivitaetsTyp.System, VerlaufKategorie.Feldaenderungen)]
     public void Kategorie_AusStufeUndTyp(AktivitaetsStufe stufe, AktivitaetsTyp typ, VerlaufKategorie erwartet) =>
@@ -398,8 +401,35 @@ public class ChatterFilterTests
         Assert.Equal(VerlaufKategorie.Notizen, VerlaufKategorien.Von(AktivitaetsStufe.Wesentlich, typ));
 
     [Fact]
-    public void Standard_SindNurNotizenUndEMails() =>
-        Assert.Equal([VerlaufKategorie.Notizen, VerlaufKategorie.EMails], VerlaufKategorien.Standard);
+    public void Standard_SindKommunikationUndVerkauf() =>
+        Assert.Equal([VerlaufKategorie.Notizen, VerlaufKategorie.EMails, VerlaufKategorie.Verkauf], VerlaufKategorien.Standard);
+
+    [Theory]
+    [InlineData("Ein Erneuerungsangebot S01271 wurde erstellt", "Erneuerungsangebot S01271 erstellt")]
+    [InlineData("A renewal quotation S01271 has been created", "Erneuerungsangebot S01271 erstellt")]
+    [InlineData("Die Erneuerung S01270 wurde storniert.", "Erneuerung S01270 storniert")]
+    [InlineData("The renewal S01270 has been canceled.", "Erneuerung S01270 storniert")]
+    [InlineData("Ein Upsell-Angebot S01300 wurde erstellt", "Upsell-Angebot S01300 erstellt")]
+    [InlineData("Verkaufsauftrag erstellt", "Angebot angelegt")]
+    public void NeuesAngebot_WirdVerkaufsMeilenstein_UndIstBeimOeffnenSichtbar(string odooText, string betreff)
+    {
+        var b = Filter.Bewerten(Nachricht(messageType: "notification", subtypeXmlId: "mail.mt_note",
+            modell: "sale.order", klartext: odooText));
+        Assert.Equal(ChatterEntscheidung.Verdichten, b.Entscheidung);
+        Assert.Equal(AktivitaetsTyp.Angebot, b.Typ);
+        Assert.Equal(betreff, ChatterFilter.AngebotsBetreff(b.Grund, odooText));
+        Assert.Contains(VerlaufKategorien.Von(ChatterFilter.StufeVon(b), b.Typ!.Value), VerlaufKategorien.Standard);
+    }
+
+    [Theory]
+    [InlineData("sale.order", "Rechnung RE/2026/00774 bezahlt")]
+    [InlineData("sale.order", "Angebot erstellt, bitte noch die Lizenzzahl mit dem Kunden klären")]
+    [InlineData("res.partner", "Ein Erneuerungsangebot S01271 wurde erstellt")]
+    public void AndereMeldungen_BleibenSystemmeldung(string modell, string text)
+    {
+        var b = Filter.Bewerten(Nachricht(messageType: "notification", modell: modell, klartext: text));
+        Assert.Equal(ChatterEntscheidung.Verwerfen, b.Entscheidung);
+    }
 
     [Fact]
     public void KategorienFilter_StimmtMitVonUeberein()

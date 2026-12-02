@@ -427,10 +427,10 @@
                 var ganz = block.Mails.Count <= UnterhaltungKurz + 1 || _unterhaltungGanz.Contains(uh.Id);
                 <div class="uh" id="unterhaltung-@uh.Id">
                     <div class="uh-kopf">
-                        <span class="uh-ic" aria-hidden="true">✉</span>
+                        <span class="uh-marke"><span aria-hidden="true">✉</span> Unterhaltung</span>
                         <span class="uh-thema">@uh.Thema</span>
                         <span class="uh-meta">
-                            Unterhaltung · @block.Mails.Count Mails · seit @block.Mails[^1].Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy")
+                            <b>@block.Mails.Count Mails</b> · seit @block.Mails[^1].Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy")
                             @if (uh.Mails > block.Mails.Count)
                             {
                                 <text> · @(uh.Mails - block.Mails.Count) weitere außerhalb der Auswahl</text>
@@ -665,7 +665,8 @@
     private static readonly (int Tage, string Text)[] Zeitraeume = [(14, "14 Tage"), (30, "30 Tage"), (90, "90 Tage"), (AlleTage, "Alles")];
     private static readonly (string Schluessel, string Name)[] Kategorien =
     [
-        ("Notizen", "Gespräche & Notizen"), ("EMails", "E-Mails"), ("Meilensteine", "Meilensteine"),
+        ("Notizen", "Gespräche & Notizen"), ("EMails", "E-Mails"), ("Verkauf", "Angebote & Aufträge"),
+        ("Meilensteine", "Meilensteine"),
         ("Systemmeldungen", "Systemmeldungen"), ("Feldaenderungen", "Feldänderungen"),
     ];
 
@@ -677,8 +678,8 @@
     private List<VerlaufEintrag>? _verlauf;
     private Dictionary<string, int>? _zaehler;
     private bool _mitOdoo = true;
-    /// <summary>Beim Öffnen nur die Kommunikation (Entscheidung 23.10.2026).</summary>
-    private readonly HashSet<string> _kategorien = ["Notizen", "EMails"];
+    /// <summary>Beim Öffnen die Kommunikation (Entscheidung 23.10.2026) und der Verkauf — ein neues Angebot soll ohne Umschalten zu sehen sein (MP 02.12.2026).</summary>
+    private readonly HashSet<string> _kategorien = ["Notizen", "EMails", "Verkauf"];
     private (string R, string K, string Text)? _paar;
     private bool _matrix;
     // Aufgaben: kürzlich erledigte nur auf Wunsch zeigen
@@ -1239,11 +1240,11 @@
             "Aufgabe" => ("Aufgabe erledigt", "✓", "aufgabe"),
             _ => ("Notiz", "✎", "notiz"),
         },
+        "Verkauf" => ("Verkauf", "◆", "meilenstein"),
         "Meilensteine" => e.Typ switch
         {
             "Vertrag" => ("Vertrag", "◆", "meilenstein"),
             "Rechnung" => ("Rechnung", "◆", "meilenstein"),
-            "Angebot" => ("Verkauf", "◆", "meilenstein"),
             _ when e.Quelle == "Kundenzentrale" => ("Ereignis", "•", "ereignis"),
             _ => ("Meilenstein", "◆", "meilenstein"),
         },

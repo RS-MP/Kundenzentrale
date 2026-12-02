@@ -23,6 +23,47 @@ Option dokumentiert.
 
 ## Nachzuziehende Schritte (Testbetrieb → Server)
 
+- [ ] **Abo-Historie, Angebote im Verlauf, Überschrift der Mail-Unterhaltungen (02.12.2026):**
+  Publish wie üblich; die Migration `AboHistorie` läuft beim Start (fünf neue Spalten an `Abos`,
+  nichts wird umgebaut).
+  1. **Import-Paket mitkopieren** (`publish-import` → `C:\Kundenzentrale-Import`): Der nächtliche
+     Lauf (`import`, `abos`, `chatter-import`) füllt Historie und Meilensteine sonst nicht.
+  2. **Einmal von Hand anstoßen** (oder die Nacht abwarten): Administration → Odoo-Anbindung →
+     Import (Kontakte und Abos), danach „Chatter → Kunden-Timeline“ → Import. Der Chatter-Import
+     bewertet vorhandene Einträge neu — die alten Vermerke „Ein Erneuerungsangebot … wurde
+     erstellt“ wandern dabei von den Systemmeldungen zu „Angebote & Aufträge“.
+  3. **Im Bericht des Abo-Imports nachsehen:** Steht dort „Felder der Abo-Historie nicht lesbar“,
+     kennt Odoo eines der Felder `state`, `subscription_id`, `origin_order_id`, `date_order`
+     nicht — dann bitte die Meldung weitergeben; der Import läuft in dem Fall wie bisher.
+  4. **Kontrolle am Kunden aus dem Bild** (Erneuerungsangebot vom 01.12.2026): Karte „Betrieb &
+     Lizenzen“ zeigt das laufende Abo, darunter „Erneuerungsangebot S… offen“, „Historie“ mit dem
+     stornierten Angebot; im Verlauf stehen die drei Vermerke, ohne dass ein Schalter umgestellt
+     wird. **Achtung:** Die Zahl „laufende Abos“ kann bei Kunden mit offenem Erneuerungsangebot
+     um eins sinken — das Angebot zählte bisher fälschlich als laufendes Abo.
+
+- [ ] **Ansprechpartner anlegen und ändern, Rückschreiben nach Odoo (30.11.2026):**
+  Publish wie üblich; die Migration `AnsprechpartnerOdooOffen` läuft beim Start (zwei Spalten
+  an `Ansprechpartner`: `OdooOffen`, `OdooHinweis` — nichts wird umgebaut).
+  1. **Das Import-Paket gehört zu diesem Update dazu:** `dotnet publish src/Rausoft.Erp.OdooImport
+     -c Release -o publish-import` (macht Claude) → Inhalt nach `C:\Kundenzentrale-Import`
+     (und in den Import-Ordner des Testsystems, falls dort einer läuft). **Nicht auslassen:**
+     Das alte Import-Programm kennt die Markierung „noch nicht in Odoo“ nicht und würde hier
+     geänderte Ansprechpartner in der Nacht wieder mit dem Odoo-Stand überschreiben.
+  2. **Schreibziel prüfen** (Administration → Odoo → Odoo-Testdatenbank): Bei „Aus“ bleibt
+     jede Änderung an Name, Anrede, Position, E-Mail, Telefon, Aktiv hier stehen und zeigt
+     „Änderung noch nicht in Odoo“. Bei „Test“ geht sie in die Testdatenbank (Probebetrieb,
+     Markierung bleibt). Erst bei „Produktiv“ steht sie im echten Odoo.
+  3. **Durchspielen im Testsystem gegen die Odoo-Testdatenbank:** an einem Kunden einen
+     Ansprechpartner ändern (E-Mail, Position, Anrede, Titel) und einen neu anlegen; in der
+     Testdatenbank am Kontakt nachsehen: Name („Titel Nachname“), Vorname, Nachname, Anrede,
+     Position, E-Mail, Telefon; neuer Kontakt hängt unter der Firma. Zweimal „In Odoo
+     eintragen“ darf keinen zweiten Kontakt erzeugen. Kontakt auf inaktiv setzen → in Odoo
+     archiviert.
+  4. **Der API-Benutzer** braucht in Odoo das Recht, Kontakte anzulegen und zu ändern (für die
+     Kundennummer hatte er das Ändern schon).
+  5. Nach dem Umstellen auf „Produktiv“: Offene Änderungen aus dem Probebetrieb je Person in
+     der Akte mit „In Odoo eintragen“ nachtragen (ein Sammel-Knopf fehlt noch).
+
 - [ ] **Kundennummern: altes CRM bleibt der Zähler, Rückschreiben nach Odoo (30.11.2026):**
   Publish wie üblich, die Migration `KundennummernVergabe` läuft beim Start (drei Spalten an
   `Kunden`, nichts wird umgebaut). Solange nichts eingerichtet ist, ändert sich für die

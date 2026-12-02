@@ -37,6 +37,17 @@ public class Ansprechpartner
 
     public int? OdooId { get; set; }
 
+    /// <summary>
+    /// Hier geänderte Felder, die noch nicht im echten Odoo stehen (Regeln:
+    /// <see cref="AnsprechpartnerRegeln"/>). Der Import lässt genau diese Felder in Ruhe und
+    /// nimmt die Markierung weg, sobald Odoo denselben Wert führt. Ohne <see cref="OdooId"/>
+    /// heißt eine Markierung: Der Kontakt ist in Odoo noch anzulegen.
+    /// </summary>
+    public AnsprechpartnerOdooFeld OdooOffen { get; set; }
+
+    /// <summary>Klartext, warum die Änderung noch nicht in Odoo steht.</summary>
+    public string? OdooHinweis { get; set; }
+
     public string? Notiz { get; set; }
 
     public byte[] RowVersion { get; set; } = [];
@@ -71,6 +82,24 @@ public enum Anrede
     Keine = 0,
     Herr = 1,
     Frau = 2,
+}
+
+/// <summary>
+/// Die Angaben eines Ansprechpartners, die auch Odoo führt (res.partner). Titel, Mobilnummer,
+/// Notiz und die Rolle „Vertrag“ kennt Odoo nicht — sie gelten nur in der Kundenzentrale.
+/// </summary>
+[Flags]
+public enum AnsprechpartnerOdooFeld
+{
+    Keine = 0,
+    /// <summary>Vor- und Nachname (in Odoo zusätzlich das Namensfeld aus Titel und Nachname).</summary>
+    Name = 1,
+    Anrede = 2,
+    Position = 4,
+    Email = 8,
+    Telefon = 16,
+    Aktiv = 32,
+    Alle = Name | Anrede | Position | Email | Telefon | Aktiv,
 }
 
 [Flags]

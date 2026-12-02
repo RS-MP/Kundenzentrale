@@ -24,6 +24,11 @@ namespace Rausoft.Erp.OdooImport;
 ///   Finesolutions = Rechnungsempfänger, "Finesolutions-Direktkunde" = nur vermittelt.
 /// - Rechnungs-E-Mail (x_studio_e_mail_rechnungen): Rolle Rechnungsempfang am
 ///   passenden Ansprechpartner, sonst eigener Sammel-Ansprechpartner.
+/// - Ansprechpartner lassen sich seit 30.11.2026 in der Kundenakte anlegen und ändern
+///   (<see cref="AnsprechpartnerRegeln"/>): Was hier geändert wurde und noch nicht in Odoo
+///   steht, überschreibt der Import nicht; Titel, Mobilnummer, Notiz und die Rolle „Vertrag“
+///   fasst er nie an. Hier angelegte Personen werden über E-Mail-Adresse bzw. Namen mit dem
+///   Odoo-Kontakt verknüpft statt doppelt angelegt.
 /// </summary>
 public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = null)
 {
@@ -51,9 +56,8 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
              "x_studio_hauptansprechpartner", "x_studio_technischer_ansprechpartner"]);
         var personen = await LadeAlleAsync(
             [new object[] { "is_company", "=", false }],
-            ["id", "name", "active", "parent_id", "type", "function", "email", "phone",
-             "street", "street2", "zip", "city", "country_id",
-             "x_studio_anrede", "x_title_custom", "x_studio_vorname", "x_studio_nachname"]);
+            ["id", "parent_id", "type", "street", "street2", "zip", "city", "country_id",
+             .. AnsprechpartnerOdoo.LeseFelder]);
         Console.WriteLine($"Geladen aus Odoo: {firmen.Count} Firmen, {personen.Count} Personen/Adresskinder");
 
         // Bestehende Datensätze für Upsert einlesen
@@ -300,26 +304,33 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
             var typ = Text(person, "type");
             if (typ == "contact")
             {
-                if (!ansprechpartnerNachOdoo.TryGetValue(odooId, out var ap))
+                var werte = AnsprechpartnerOdoo.Lesen(person, odooId);
+                if (ansprechpartnerNachOdoo.TryGetValue(odooId, out var ap))
+                {
+                    _stat.AnsprechpartnerAktualisiert++;
+                }
+                else if (AnsprechpartnerRegeln.HierVorhanden(kunde.Ansprechpartner, werte) is { } hier)
+                {
+                    // In der Kundenzentrale angelegt (oder aus einer Mail ergänzt) und jetzt auch in Odoo: verknüpfen statt doppeln
+                    ap = hier;
+                    ap.OdooId = odooId;
+                    ansprechpartnerNachOdoo[odooId] = ap;
+                    _stat.AnsprechpartnerVerknuepft++;
+                }
+                else
                 {
                     ap = new Ansprechpartner { KundeId = kunde.Id, Nachname = "", OdooId = odooId };
                     kunde.Ansprechpartner.Add(ap);
                     ansprechpartnerNachOdoo[odooId] = ap;
                     _stat.AnsprechpartnerNeu++;
                 }
-                else
-                {
-                    _stat.AnsprechpartnerAktualisiert++;
-                }
 
-                var (vorname, nachname) = Namen(person);
-                ap.Vorname = Kuerzen(vorname, 100);
-                ap.Nachname = Kuerzen(nachname, 100) ?? $"(ohne Name, Odoo {odooId})";
-                ap.Anrede = Anrede(person);
-                ap.Position = Kuerzen(Text(person, "function"), 200);
-                ap.Email = Kuerzen(Text(person, "email"), 200);
-                ap.TelefonFestnetz = Kuerzen(Text(person, "phone"), 50);
-                ap.Aktiv = person.GetProperty("active").GetBoolean();
+                // Hier geänderte Felder, die noch nicht in Odoo stehen, bleiben (AnsprechpartnerRegeln)
+                var offenVorher = ap.OdooOffen != AnsprechpartnerOdooFeld.Keine;
+                if (AnsprechpartnerRegeln.AusOdoo(ap, werte))
+                    _stat.AnsprechpartnerInOdooAngekommen++;
+                else if (offenVorher)
+                    _stat.AnsprechpartnerHierGeaendert++;
             }
             else
             {
@@ -361,15 +372,15 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
                 }
                 else
                 {
-                    var sammel = kunde.Ansprechpartner.FirstOrDefault(a =>
-                        a.OdooId is null && a.Rollen.HasFlag(AnsprechpartnerRolle.Rechnungsempfang));
+                    // Nur der eigene Sammel-Eintrag — nie ein hier angelegter Ansprechpartner, der die Rolle trägt
+                    var sammel = kunde.Ansprechpartner.FirstOrDefault(AnsprechpartnerRegeln.IstSammelRechnungsempfang);
                     if (sammel is null)
                     {
                         kunde.Ansprechpartner.Add(new Ansprechpartner
                         {
                             KundeId = kunde.Id,
                             Anrede = Domain.Customers.Anrede.Keine,
-                            Nachname = "Rechnungsempfang",
+                            Nachname = AnsprechpartnerRegeln.SammelNachname,
                             Email = email,
                             Rollen = AnsprechpartnerRolle.Rechnungsempfang,
                         });
@@ -451,39 +462,6 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
 
     // --- Zuordnungshelfer -----------------------------------------------------
 
-    private (string? Vorname, string? Nachname) Namen(JsonElement person)
-    {
-        var vorname = Text(person, "x_studio_vorname");
-        var nachname = Text(person, "x_studio_nachname");
-        if (nachname is not null)
-            return (vorname, nachname);
-
-        // Fallback: Namensfeld splitten — letztes Wort = Nachname (abgestimmt)
-        var name = Text(person, "name");
-        if (name is null)
-            return (vorname, null);
-        var teile = name.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return teile.Length <= 1
-            ? (vorname, name)
-            : (vorname ?? string.Join(' ', teile[..^1]), teile[^1]);
-    }
-
-    private static Anrede Anrede(JsonElement person)
-    {
-        var anrede = Many2OneLabel(person, "x_studio_anrede");
-        if (anrede is not null)
-            return anrede.StartsWith("Mr", StringComparison.OrdinalIgnoreCase)
-                ? Domain.Customers.Anrede.Herr
-                : Domain.Customers.Anrede.Frau;
-
-        return Text(person, "x_title_custom") switch
-        {
-            "Mister" => Domain.Customers.Anrede.Herr,
-            "Madam" or "Frau" => Domain.Customers.Anrede.Frau,
-            _ => Domain.Customers.Anrede.Keine,
-        };
-    }
-
     private string Land(JsonElement element)
     {
         var landId = Many2OneId(element, "country_id");
@@ -522,6 +500,7 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
     {
         public int KundenNeu, KundenAktualisiert, KundenOhneNummer, KundenNummerNachgezogen, KundenNummerInOdooAngekommen;
         public int AnsprechpartnerNeu, AnsprechpartnerAktualisiert, PersonenOhneFirma;
+        public int AnsprechpartnerVerknuepft, AnsprechpartnerInOdooAngekommen, AnsprechpartnerHierGeaendert;
         public int AdressenNeu, PartnerNeu, RechnungsEmpfaengerNeu;
         public List<string> Warnungen { get; } = [];
 
@@ -533,6 +512,10 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
                 $"{KundenNummerInOdooAngekommen} hier vergebene in Odoo angekommen)");
             Console.WriteLine($"Ansprechpartner: {AnsprechpartnerNeu} neu, {AnsprechpartnerAktualisiert} aktualisiert, " +
                 $"{PersonenOhneFirma} ohne zuordenbare Firma übersprungen");
+            if (AnsprechpartnerVerknuepft + AnsprechpartnerInOdooAngekommen + AnsprechpartnerHierGeaendert > 0)
+                Console.WriteLine($"                 {AnsprechpartnerVerknuepft} hier angelegte mit Odoo verknüpft, " +
+                    $"{AnsprechpartnerInOdooAngekommen} hier geänderte in Odoo angekommen, " +
+                    $"{AnsprechpartnerHierGeaendert} hier geändert und noch nicht in Odoo (nicht überschrieben)");
             Console.WriteLine($"Adressen:        {AdressenNeu} neu · Partner: {PartnerNeu} neu · " +
                 $"Sammel-Rechnungsempfänger: {RechnungsEmpfaengerNeu}");
             foreach (var warnung in Warnungen.Take(20))

@@ -449,6 +449,7 @@ public class ErpDbContext(
             e.Property(a => a.Nachname).HasMaxLength(100);
             e.Property(a => a.TelefonFestnetz).HasMaxLength(50);
             e.Property(a => a.TelefonMobil).HasMaxLength(50);
+            e.Property(a => a.OdooHinweis).HasMaxLength(500);
             e.Property(a => a.Notiz).HasColumnType("nvarchar(max)");
             e.Property(a => a.RowVersion).IsRowVersion();
         });
@@ -579,6 +580,8 @@ public class ErpDbContext(
         {
             e.HasIndex(a => a.OdooId).IsUnique().HasFilter("[OdooId] IS NOT NULL");
             e.Property(a => a.Nummer).HasMaxLength(20);
+            e.Property(a => a.OdooStatus).HasMaxLength(20);
+            e.Property(a => a.OdooAboStatus).HasMaxLength(20);
             e.HasOne(a => a.Kunde).WithMany().OnDelete(DeleteBehavior.Restrict);
             e.HasMany(a => a.Positionen).WithOne(p => p.Abo!)
                 .HasForeignKey(p => p.AboId).OnDelete(DeleteBehavior.Cascade);

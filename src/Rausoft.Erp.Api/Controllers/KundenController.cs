@@ -233,7 +233,11 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
                 .ThenBy(a => a.Nachname)
                 .Select(a => new AnsprechpartnerEintrag(
                     a.Id, AnredeText(a.Anrede), a.Titel, a.Vorname, a.Nachname, a.Position,
-                    a.Email, a.TelefonFestnetz, a.TelefonMobil, RollenTexte(a.Rollen), a.Aktiv))
+                    a.Email, a.TelefonFestnetz, a.TelefonMobil, RollenTexte(a.Rollen), a.Aktiv,
+                    a.Notiz, a.RowVersion, a.OdooId is not null,
+                    // Ohne Odoo-Kontakt der Firma gibt es dort nichts nachzutragen
+                    a.OdooOffen != AnsprechpartnerOdooFeld.Keine && kunde.OdooId is not null, a.OdooHinweis,
+                    AnsprechpartnerRegeln.IstSammelRechnungsempfang(a)))
                 .ToList(),
             kunde.Adressen
                 .Where(a => a.Aktiv)
@@ -444,6 +448,62 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
                 .OrderByDescending(p => p.Menge)
                 .Select(p => new AboPositionEintrag(p.Produkt, p.Menge))
                 .ToList())).ToList());
+    }
+
+    /// <summary>
+    /// Historie der Abos: je Abo die Kette seiner Aufträge in Odoo (Erstauftrag, Erneuerungen,
+    /// Upsells, offene und stornierte Angebote) mit den Änderungen an den Lizenzen und den
+    /// Verkaufs-Meilensteinen aus dem Verlauf. Ketten mit laufendem Abo zuerst. Ohne Preise.
+    /// </summary>
+    [HttpGet("{id:int}/abos/historie")]
+    public async Task<ActionResult<List<AboKette>>> AboHistorie(int id, CancellationToken ct)
+    {
+        var abos = await db.Abos.AsNoTracking()
+            .Where(a => a.KundeId == id)
+            .Include(a => a.Positionen)
+            .ToListAsync(ct);
+        if (abos.Count == 0)
+            return Ok(new List<AboKette>());
+
+        // Was der Verlauf zu diesen Aufträgen an Verkaufs-Meilensteinen kennt (Angebot gesendet,
+        // Auftrag bestätigt, Erneuerungsangebot erstellt …)
+        var odooIds = abos.Where(a => a.OdooId != null).Select(a => a.OdooId!.Value).ToList();
+        var ereignisse = (await db.Aktivitaeten.AsNoTracking()
+                .Where(a => a.KundeId == id && a.OdooModell == "sale.order" && a.OdooResId != null
+                            && odooIds.Contains(a.OdooResId.Value)
+                            && a.Typ == Domain.Shared.AktivitaetsTyp.Angebot
+                            && a.Stufe == Domain.Shared.AktivitaetsStufe.Meilenstein)
+                .OrderByDescending(a => a.Zeitpunkt)
+                .Select(a => new
+                {
+                    AuftragId = a.OdooResId!.Value, a.Zeitpunkt, a.Betreff,
+                    Wer = a.Mitarbeiter != null ? a.Mitarbeiter.Anzeigename : a.AutorName,
+                })
+                .ToListAsync(ct))
+            .ToLookup(e => e.AuftragId);
+
+        return Ok(Domain.Subscriptions.AboHistorie.Bilden(abos).Select(kette => new AboKette(kette.Stationen
+            .Select(s => new AboStation(
+                s.Abo.Id,
+                s.Abo.Nummer,
+                s.Rolle.ToString(),
+                s.Zustand switch
+                {
+                    Domain.Subscriptions.AboHistorie.Zustand.AngebotOffen => "Angebot offen",
+                    Domain.Subscriptions.AboHistorie.Zustand.Storniert => "storniert",
+                    Domain.Subscriptions.AboHistorie.Zustand.Laufend => "läuft",
+                    Domain.Subscriptions.AboHistorie.Zustand.Abgeloest => "abgelöst",
+                    Domain.Subscriptions.AboHistorie.Zustand.Beendet => "beendet",
+                    _ => "übernommen",
+                },
+                s.Abo.LaufzeitBeginn ?? s.Abo.Beginn,
+                s.Abo.Ende,
+                s.Abo.Auftragsdatum,
+                s.Aenderungen.Select(a => new AboAenderung(a.Produkt, a.Vorher, a.Jetzt)).ToList(),
+                s.Abo.OdooId is { } odooId
+                    ? ereignisse[odooId].Select(e => new AboEreignis(e.Zeitpunkt, e.Betreff, Domain.Shared.Absender.Anzeigename(e.Wer))).ToList()
+                    : []))
+            .ToList())).ToList());
     }
 
     /// <summary>

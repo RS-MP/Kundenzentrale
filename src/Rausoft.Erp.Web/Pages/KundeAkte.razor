@@ -136,14 +136,15 @@ else
 
         <div>
             <details class="gruppe" open>
-                <summary>Betrieb &amp; Lizenzen<span class="zahl">@(_laufendeAbos.Count) Abo@(_laufendeAbos.Count == 1 ? "" : "s")</span></summary>
+                <summary>Betrieb &amp; Lizenzen<span class="zahl">@(_laufendeAbos.Count) Abo@(_laufendeAbos.Count == 1 ? "" : "s")@AngeboteZusatz()</span></summary>
                 <div class="gruppe-inhalt">
                     @if (_laufendeAbos.Count == 0)
                     {
-                        <div style="color:var(--muted)">Kein laufendes Abo@(_abos?.Count > 0 ? $" ({_abos.Count} frühere/abgelöste)" : "").</div>
+                        <div style="color:var(--muted)">Kein laufendes Abo.</div>
                     }
                     @foreach (var abo in _laufendeAbos)
                     {
+                        var kette = KetteVon(abo.Id);
                         <div style="padding:4px 0 8px">
                             <div style="display:flex; gap:10px; align-items:baseline">
                                 <span style="font-weight:600">@abo.Nummer</span>
@@ -168,7 +169,33 @@ else
                                     </div>
                                 }
                             </div>
+                            @* Offenes Erneuerungs- oder Upsell-Angebot zu diesem Abo: ungefragt sichtbar *@
+                            @AboAngebote(kette)
+                            @AboHistorieTeil(kette)
                         </div>
+                    }
+                    @* Angebote ohne laufendes Abo *@
+                    @foreach (var kette in KettenNurAngebot)
+                    {
+                        <div style="padding:4px 0 8px">
+                            @AboAngebote(kette)
+                            @AboHistorieTeil(kette)
+                        </div>
+                    }
+                    @if (FruehereKetten.Count > 0)
+                    {
+                        <details class="abo-hist">
+                            <summary>Frühere Abos und Angebote<span class="anz">@FruehereKetten.Sum(k => k.Stationen.Count)</span></summary>
+                            @foreach (var kette in FruehereKetten)
+                            {
+                                <div class="abo-kette">
+                                    @foreach (var station in kette.Stationen)
+                                    {
+                                        @AboStationZeile(station)
+                                    }
+                                </div>
+                            }
+                        </details>
                     }
                 </div>
             </details>
@@ -220,6 +247,14 @@ else
             <details class="gruppe" open>
                 <summary>Ansprechpartner<span class="zahl">@_wichtige.Count von @(_kunde.Ansprechpartner.Count)</span></summary>
                 <div class="gruppe-inhalt">
+                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:6px">
+                        <button class="knopf sekundaer" @onclick="() => AnsprechpartnerOeffnen(null)"
+                                title="Neuen Ansprechpartner für diesen Kunden anlegen">+ Ansprechpartner</button>
+                        @if (_apMeldung is not null)
+                        {
+                            <span class="status @(_apGut ? "gut" : "warnung")" style="font-size:13px; white-space:normal">@_apMeldung</span>
+                        }
+                    </div>
                     @foreach (var person in _wichtige)
                     {
                         @PersonZeile(person)
@@ -328,6 +363,13 @@ else
                                Geschlossen="() => _nummerFenster = false" Vergeben="KundennummerVergebenAusFensterAsync" />
 }
 
+@if (_apFenster && _kunde is not null)
+{
+    <AnsprechpartnerFenster KundeId="Id" Firmenname="@_kunde.Firmenname" Person="_apBearbeiten"
+                            KundeInOdoo="@(_kunde.OdooId is not null)"
+                            Geschlossen="AnsprechpartnerGeschlossenAsync" Gespeichert="AnsprechpartnerGespeichertAsync" />
+}
+
 @if (_fensterOffen && _kunde is not null)
 {
     <VertragAusVorlageFenster KundeId="Id" Vorlagen="_vorlagen" Abos="_abos"
@@ -360,6 +402,20 @@ else
     }
     private List<AboEintrag>? _abos;
     private List<AboEintrag> _laufendeAbos = [];
+    // Historie der Abos: je Abo die Kette seiner Aufträge in Odoo (Erneuerungen, Upsells, Angebote)
+    private List<AboKette> _aboKetten = [];
+    private const string ZustandLaeuft = "läuft", ZustandAngebot = "Angebot offen";
+    private List<AboKette> KettenNurAngebot => _aboKetten
+        .Where(k => !k.Stationen.Any(s => s.Zustand == ZustandLaeuft) && k.Stationen.Any(s => s.Zustand == ZustandAngebot)).ToList();
+    private List<AboKette> FruehereKetten => _aboKetten
+        .Where(k => !k.Stationen.Any(s => s.Zustand is ZustandLaeuft or ZustandAngebot)).ToList();
+    private AboKette? KetteVon(int aboId) => _aboKetten.FirstOrDefault(k => k.Stationen.Any(s => s.AboId == aboId));
+
+    private string AngeboteZusatz()
+    {
+        var offen = _aboKetten.Sum(k => k.Stationen.Count(s => s.Zustand == ZustandAngebot));
+        return offen == 0 ? "" : offen == 1 ? " · 1 Angebot offen" : $" · {offen} Angebote offen";
+    }
     private List<AnsprechpartnerEintrag> _wichtige = [];
     private List<AnsprechpartnerEintrag> _weitere = [];
     private bool _weitereOffen;
@@ -379,6 +435,7 @@ else
     {
         _fehler = null;
         _nummerMeldung = null;
+        _apMeldung = null;
         _kunde = null;
         _weitereOffen = false;
         try
@@ -400,6 +457,9 @@ else
             _vertraege = vertraege?.Eintraege;
             _abos = await Http.GetFromJsonAsync<List<AboEintrag>>($"api/kunden/{Id}/abos");
             _laufendeAbos = _abos?.Where(a => a.Status == "Laufend").ToList() ?? [];
+            _aboKetten = _abos is { Count: > 0 }
+                ? await Http.GetFromJsonAsync<List<AboKette>>($"api/kunden/{Id}/abos/historie") ?? []
+                : [];
             _vorlagen = await Http.GetFromJsonAsync<List<VorlageAuswahl>>("api/vertraege/vorlagen") ?? [];
             _serverListe = await Http.GetFromJsonAsync<List<ServerEintrag>>("api/server") ?? [];
             _serverAuswahl = _kunde?.ServerId?.ToString() ?? "";
@@ -434,14 +494,17 @@ else
     }
 
     private RenderFragment PersonZeile(AnsprechpartnerEintrag person) => @<div class="person @(person.Aktiv ? "" : "inaktiv")">
-        <div class="name">
-            @person.Anrede @person.Titel @person.Vorname @person.Nachname
-            @if (person.Rollen.Count > 0 || person.Position is not null)
-            {
-                <span style="color:var(--muted); font-size:12px; font-weight:400; margin-left:6px">
-                    @string.Join(" · ", new[] { person.Position }.Where(p => p is not null).Concat(person.Rollen))
-                </span>
-            }
+        <div style="display:flex; gap:10px; align-items:flex-start; justify-content:space-between">
+            <div class="name" style="min-width:0">
+                @person.Anrede @person.Titel @person.Vorname @person.Nachname
+                @if (person.Rollen.Count > 0 || person.Position is not null || !person.Aktiv)
+                {
+                    <span style="color:var(--muted); font-size:12px; font-weight:400; margin-left:6px">
+                        @string.Join(" · ", new[] { person.Aktiv ? null : "inaktiv", person.Position }.Where(p => p is not null).Concat(person.Rollen))
+                    </span>
+                }
+            </div>
+            <button class="knopf sekundaer klein" style="flex:none" @onclick="() => AnsprechpartnerOeffnen(person)">Bearbeiten</button>
         </div>
         <div class="details">
             @if (person.Email is not null)
@@ -450,10 +513,87 @@ else
             }
             @if (person.TelefonFestnetz is not null)
             {
-                <span> · @person.TelefonFestnetz</span>
+                <span>@(person.Email is not null ? " · " : "")Tel. @person.TelefonFestnetz</span>
+            }
+            @if (person.TelefonMobil is not null)
+            {
+                <span>@(person.Email is not null || person.TelefonFestnetz is not null ? " · " : "")Mobil @person.TelefonMobil</span>
             }
         </div>
+        @if (person.Notiz is not null)
+        {
+            <div class="details" style="white-space:pre-line">@person.Notiz</div>
+        }
+        @if (person.OdooOffen)
+        {
+            @* Hier geändert bzw. angelegt, im echten Odoo steht es noch nicht — sichtbar und mit Knopf zum Nachtragen *@
+            <div class="details" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:2px">
+                <span class="warntext" title="@person.OdooHinweis">@(person.InOdoo ? "Änderung noch nicht in Odoo" : "noch nicht in Odoo angelegt")</span>
+                <button class="knopf sekundaer klein" disabled="@_apSende" @onclick="() => AnsprechpartnerNachOdooAsync(person)"
+                        title="@(person.OdooHinweis ?? "Am Odoo-Kontakt eintragen")">In Odoo eintragen</button>
+            </div>
+        }
     </div>;
+
+    // --- Ansprechpartner anlegen und bearbeiten ---
+    private bool _apFenster;
+    private AnsprechpartnerEintrag? _apBearbeiten;
+    private bool _apSende;
+    private bool _apGut;
+    private string? _apMeldung;
+
+    private void AnsprechpartnerOeffnen(AnsprechpartnerEintrag? person)
+    {
+        _apMeldung = null;
+        _apBearbeiten = person;
+        _apFenster = true;
+    }
+
+    private async Task AnsprechpartnerGeschlossenAsync(bool veraltet)
+    {
+        _apFenster = false;
+        // Jemand anderes hat den Ansprechpartner inzwischen geändert: den neuen Stand holen
+        if (veraltet)
+            await OnParametersSetAsync();
+    }
+
+    private async Task AnsprechpartnerGespeichertAsync(AnsprechpartnerErgebnis ergebnis)
+    {
+        _apFenster = false;
+        await AnsprechpartnerNeuLadenAsync(ergebnis);
+    }
+
+    private async Task AnsprechpartnerNachOdooAsync(AnsprechpartnerEintrag person)
+    {
+        _apMeldung = null;
+        _apSende = true;
+        try
+        {
+            var antwort = await Http.PostAsync($"api/kunden/{Id}/ansprechpartner/{person.Id}/odoo", null);
+            if (antwort.IsSuccessStatusCode && await antwort.Content.ReadFromJsonAsync<AnsprechpartnerErgebnis>() is { } ergebnis)
+                await AnsprechpartnerNeuLadenAsync(ergebnis);
+            else
+                (_apGut, _apMeldung) = (false, await antwort.Content.ReadAsStringAsync());
+        }
+        catch (Exception ex)
+        {
+            (_apGut, _apMeldung) = (false, $"Ansprechpartner: {ex.Message}");
+        }
+        finally
+        {
+            _apSende = false;
+        }
+    }
+
+    /// <summary>Akte neu laden, die Meldung zeigen und den betroffenen Ansprechpartner sichtbar lassen.</summary>
+    private async Task AnsprechpartnerNeuLadenAsync(AnsprechpartnerErgebnis ergebnis)
+    {
+        await OnParametersSetAsync();
+        (_apGut, _apMeldung) = (!ergebnis.OdooOffen, ergebnis.Meldung);
+        // Steht die Person unter „weitere“, die Liste aufklappen — sonst sähe man die Änderung nicht
+        if (_weitere.Any(a => a.Id == ergebnis.Id))
+            _weitereOffen = true;
+    }
 
     private bool _fensterOffen;
 
@@ -657,6 +797,91 @@ else
             _fehler = $"Individualentwicklung konnte nicht gespeichert werden: {ex.Message}";
         }
     }
+
+    /// <summary>Offene Angebote einer Abo-Kette als eigene, sofort sichtbare Zeile.</summary>
+    private RenderFragment AboAngebote(AboKette? kette) => __builder =>
+    {
+        foreach (var angebot in kette?.Stationen.Where(s => s.Zustand == ZustandAngebot) ?? [])
+        {
+            <div class="abo-angebot">
+                <span class="status warnung">@AngebotsName(angebot)&nbsp;<b>@angebot.Nummer</b>&nbsp;offen</span>
+                @if (angebot.Angelegt is { } angelegt)
+                {
+                    <span class="abo-st-zeit">angelegt @angelegt.ToString("dd.MM.yyyy")</span>
+                }
+            </div>
+        }
+    };
+
+    /// <summary>Historie einer Abo-Kette zum Aufklappen: alle Aufträge, neueste zuerst.</summary>
+    private RenderFragment AboHistorieTeil(AboKette? kette) => __builder =>
+    {
+        if (kette is null)
+            return;
+        <details class="abo-hist">
+            <summary>Historie<span class="anz">@kette.Stationen.Count @(kette.Stationen.Count == 1 ? "Auftrag" : "Aufträge")</span></summary>
+            <div class="abo-kette">
+                @foreach (var station in kette.Stationen)
+                {
+                    @AboStationZeile(station)
+                }
+            </div>
+        </details>
+    };
+
+    private RenderFragment AboStationZeile(AboStation s) => __builder =>
+    {
+        <div class="abo-station @(s.Zustand == ZustandLaeuft ? "laeuft" : "")">
+            <div class="abo-st-kopf">
+                <b>@s.Nummer</b>
+                <span>@(s.Zustand is ZustandAngebot or "storniert" ? AngebotsName(s) : s.Rolle)</span>
+                <span class="pill @(s.Zustand is ZustandLaeuft or ZustandAngebot ? "" : "ruhig")">@s.Zustand</span>
+                <span class="abo-st-zeit">@StationZeit(s)</span>
+            </div>
+            @foreach (var a in s.Aenderungen)
+            {
+                <div class="abo-aend">@AenderungText(a)</div>
+            }
+            @foreach (var e in s.Ereignisse)
+            {
+                <div class="abo-ereignis">
+                    <span class="dat">@e.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy")</span>
+                    <span>@e.Text@(e.Wer is null ? "" : $" · {e.Wer}")</span>
+                </div>
+            }
+        </div>
+    };
+
+    private static string AngebotsName(AboStation s) => s.Rolle switch
+    {
+        "Erneuerung" => "Erneuerungsangebot",
+        "Upsell" => "Upsell-Angebot",
+        _ => "Angebot",
+    };
+
+    /// <summary>Angebote zeigen den Tag, an dem sie angelegt wurden; Abos ihre Laufzeit.</summary>
+    private static string StationZeit(AboStation s)
+    {
+        if (s.Zustand is ZustandAngebot or "storniert" or "übernommen")
+            return s.Angelegt is { } angelegt ? $"angelegt {angelegt:dd.MM.yyyy}" : "";
+        return (s.Beginn, s.Ende) switch
+        {
+            ({ } von, { } bis) => $"{von:dd.MM.yyyy} – {bis:dd.MM.yyyy}",
+            ({ } von, null) => $"{(s.Zustand == ZustandLaeuft ? "seit" : "ab")} {von:dd.MM.yyyy}",
+            (null, { } bis) => $"bis {bis:dd.MM.yyyy}",
+            _ => "",
+        };
+    }
+
+    private static string AenderungText(AboAenderung a) => (a.Vorher, a.Jetzt) switch
+    {
+        (null, { } neu) => $"+ {Menge(neu)}{a.Produkt}",
+        ({ } alt, null) => $"− {Menge(alt)}{a.Produkt} (entfällt)",
+        ({ } alt, { } neu) => $"{alt:0.#} → {neu:0.#} × {a.Produkt}",
+        _ => a.Produkt,
+    };
+
+    private static string Menge(decimal menge) => menge == 1 ? "" : $"{menge:0.#} × ";
 
     private static string IntervallText(int monate) => monate switch
     {

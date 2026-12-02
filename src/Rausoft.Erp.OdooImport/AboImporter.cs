@@ -27,31 +27,19 @@ public class AboImporter(OdooClient odoo, bool dryRun, string? verbindung = null
         var options = new DbContextOptionsBuilder<ErpDbContext>().UseSqlServer(verbindungsZeichenfolge).Options;
         await using var db = new ErpDbContext(options);
 
-        // Abos aus Odoo laden
-        var abosRoh = new List<JsonElement>();
-        for (var offset = 0; ; offset += 500)
+        // Abos aus Odoo laden — mit den Feldern der Historie (Vorgänger, Ursprung, Auftragsstatus).
+        // Kennt die Odoo-Version eines davon nicht, läuft der Import ohne sie weiter wie bisher.
+        List<JsonElement> abosRoh;
+        var mitHistorie = true;
+        try
         {
-            var batch = await odoo.AusfuehrenAsync("sale.order", "search_read",
-                [new object[] { new object[] { "is_subscription", "=", true } }],
-                new Dictionary<string, object>
-                {
-                    ["fields"] = new[]
-                    {
-                        "id", "name", "partner_id", "plan_id", "subscription_state",
-                        "start_date", "end_date", "next_invoice_date", "x_studio_startdatum_laufzeit",
-                    },
-                    ["limit"] = 500,
-                    ["offset"] = offset,
-                    ["order"] = "id",
-                });
-            var anzahl = 0;
-            foreach (var element in batch.EnumerateArray())
-            {
-                abosRoh.Add(element);
-                anzahl++;
-            }
-            if (anzahl < 500)
-                break;
+            abosRoh = await AbosLadenAsync([.. GrundFelder, .. HistorieFelder]);
+        }
+        catch (InvalidOperationException ex)
+        {
+            mitHistorie = false;
+            Console.WriteLine($"Hinweis: Felder der Abo-Historie nicht lesbar ({Kuerzen(ex.Message, 150)}) — Import ohne Historie.");
+            abosRoh = await AbosLadenAsync(GrundFelder);
         }
 
         // Positionen aller Abos in einem Rutsch (Abschnitts-/Nullzeilen aussortieren)
@@ -130,7 +118,15 @@ public class AboImporter(OdooClient odoo, bool dryRun, string? verbindung = null
             }
 
             abo!.Nummer = Text(roh, "name") ?? $"S{odooId}";
-            abo.Status = Status(Text(roh, "subscription_state"));
+            abo.Status = Status(mitHistorie ? Text(roh, "state") : null, Text(roh, "subscription_state"));
+            if (mitHistorie)
+            {
+                abo.OdooStatus = Kuerzen(Text(roh, "state") ?? "", 20) is { Length: > 0 } s ? s : null;
+                abo.OdooAboStatus = Kuerzen(Text(roh, "subscription_state") ?? "", 20) is { Length: > 0 } z ? z : null;
+                abo.VorgaengerOdooId = OdooJson.Many2OneId(roh, "subscription_id");
+                abo.UrsprungOdooId = OdooJson.Many2OneId(roh, "origin_order_id");
+                abo.Auftragsdatum = OdooJson.Zeitpunkt(roh, "date_order") is { } bestellt ? DateOnly.FromDateTime(bestellt) : null;
+            }
             abo.IntervallMonate = IntervallMonate(roh);
             abo.Beginn = Datum(roh, "start_date");
             abo.LaufzeitBeginn = Datum(roh, "x_studio_startdatum_laufzeit");
@@ -190,12 +186,63 @@ public class AboImporter(OdooClient odoo, bool dryRun, string? verbindung = null
         Console.WriteLine($"Gespeichert ({geschrieben} Datensätze inkl. Audit-Log).");
     }
 
-    private static AboStatus Status(string? odooZustand) => odooZustand switch
+    private static readonly string[] GrundFelder =
+    [
+        "id", "name", "partner_id", "plan_id", "subscription_state",
+        "start_date", "end_date", "next_invoice_date", "x_studio_startdatum_laufzeit",
+    ];
+
+    /// <summary>Für die Historie: Auftragsstatus, Vorgänger (subscription_id), Ursprung der Kette, Auftragsdatum.</summary>
+    private static readonly string[] HistorieFelder = ["state", "subscription_id", "origin_order_id", "date_order"];
+
+    private async Task<List<JsonElement>> AbosLadenAsync(string[] felder)
     {
-        "3_progress" or "2_renewal" => AboStatus.Laufend,
-        "5_renewed" => AboStatus.Abgeloest,
-        "6_churn" => AboStatus.Beendet,
-        _ => AboStatus.Entwurf,
+        var abos = new List<JsonElement>();
+        for (var offset = 0; ; offset += 500)
+        {
+            var batch = await odoo.AusfuehrenAsync("sale.order", "search_read",
+                [new object[] { new object[] { "is_subscription", "=", true } }],
+                new Dictionary<string, object>
+                {
+                    ["fields"] = felder,
+                    ["limit"] = 500,
+                    ["offset"] = offset,
+                    ["order"] = "id",
+                });
+            var anzahl = 0;
+            foreach (var element in batch.EnumerateArray())
+            {
+                abos.Add(element);
+                anzahl++;
+            }
+            if (anzahl < 500)
+                return abos;
+        }
+    }
+
+    /// <summary>
+    /// Status eines Abos aus Auftragsstatus (sale.order.state) und Abo-Zustand (subscription_state).
+    /// Ein Auftrag, der in Odoo noch Angebot ist (draft/sent), ist nie ein laufendes Abo — auch
+    /// nicht das Erneuerungsangebot („2_renewal“), das Odoo zu einem laufenden Abo anlegt. Ein
+    /// storniertes Angebot ebenso wenig. Ohne Auftragsstatus (alte Odoo-Version) gilt allein der
+    /// Abo-Zustand wie bisher.
+    /// </summary>
+    public static AboStatus Status(string? auftragsStatus, string? aboZustand) => auftragsStatus switch
+    {
+        "draft" or "sent" => AboStatus.Entwurf,
+        "cancel" => aboZustand switch
+        {
+            "3_progress" or "4_paused" or "6_churn" => AboStatus.Beendet,
+            "5_renewed" => AboStatus.Abgeloest,
+            _ => AboStatus.Entwurf,
+        },
+        _ => aboZustand switch
+        {
+            "3_progress" or "2_renewal" => AboStatus.Laufend,
+            "5_renewed" => AboStatus.Abgeloest,
+            "6_churn" => AboStatus.Beendet,
+            _ => AboStatus.Entwurf,
+        },
     };
 
     private static int IntervallMonate(JsonElement roh)

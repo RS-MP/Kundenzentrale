@@ -58,9 +58,51 @@ Layout-Entscheidung nach Ansicht beider Varianten.
   Benutzerzahl — **abgeleitet aus den aktiven Abo-Positionen**, nicht manuell
   gepflegt.
 
+### Abo-Historie und neue Angebote sichtbar (MP 02.12.2026)
+
+Anlass: „Wir sehen bei den Abos keine Historie“ und „Wir sehen nicht, wenn für einen Kunden
+ein neues Angebot erstellt wurde“ (Bild aus Odoo: „Ein Erneuerungsangebot S… wurde erstellt“,
+„Die Erneuerung S… wurde storniert“).
+
+- **Kette je Abo:** Odoo legt für jede Erneuerung und jedes Upsell einen eigenen Auftrag an, der
+  auf seinen Vorgänger zeigt (`subscription_id`, Ursprung `origin_order_id`). Der Abo-Import
+  liest das mit, dazu Auftragsstatus (`state`) und Auftragsdatum. Die Karte „Betrieb &
+  Lizenzen“ zeigt je laufendem Abo den Knopf **„Historie“**: alle Aufträge der Kette, neueste
+  zuerst, je Auftrag Art (Erstauftrag, Erneuerung, Upsell), Zustand (Angebot offen, storniert,
+  läuft, abgelöst, beendet, übernommen), Laufzeit bzw. Anlagedatum, **was sich an den Lizenzen
+  gegenüber dem Vorgänger geändert hat** („5 → 10 × …“, „+ …“, „− … (entfällt)“) und die
+  Verkaufs-Meilensteine aus dem Verlauf. Ohne Preise.
+- **Offenes Angebot ungefragt sichtbar:** Ein Erneuerungs- oder Upsell-Angebot zu einem
+  laufenden Abo steht als eigene, hervorgehobene Zeile direkt unter den Lizenzen; der Kopf der
+  Karte zählt „n Angebot(e) offen“. Angebote ohne laufendes Abo (Interessent) ebenso. Beendete
+  Abos und stornierte Angebote ohne laufendes Abo stehen unter „Frühere Abos und Angebote“.
+- **Status-Zuordnung genauer:** Ein Auftrag, der in Odoo noch Angebot ist (`draft`/`sent`), gilt
+  nie als laufendes Abo — bisher zählte das Erneuerungsangebot (`2_renewal`) als „Laufend“.
+  Storniertes ebenso wenig. Kennt eine Odoo-Version die Felder nicht, läuft der Import ohne
+  Historie weiter wie bisher (Hinweis im Bericht).
+- **Im Verlauf:** Die Odoo-Vermerke „Erneuerungsangebot … erstellt“, „Upsell-Angebot … erstellt“,
+  „Erneuerung … storniert“ und der Anlage-Vermerk eines Angebots waren Systemmeldungen und
+  damit ausgeblendet. Sie sind jetzt Verkaufs-Meilensteine. Neuer Schalter **„Angebote &
+  Aufträge“** (angelegt, gesendet, bestätigt, Status, Erneuerung), **beim Öffnen der Akte
+  eingeschaltet** — das ändert die Entscheidung vom 23.10.2026 („beim Öffnen nur die
+  Kommunikation“) für den Verkauf; Rechnungen und CRM-Phasen bleiben unter „Meilensteine“ aus.
+- Code: `AboHistorie` (Domain), `AboImporter.Status`, `ChatterFilter.AngebotsEreignis`,
+  `VerlaufKategorie.Verkauf`, API `GET api/kunden/{id}/abos/historie`, Karte in `KundeAkte.razor`.
+- **Offen / ungeprüft:** nur gegen erfundene Daten geprüft — ob MPs Odoo die Felder und die
+  Wortlaute so liefert, zeigt der erste Lauf auf dem Server. Der englische und der
+  Upsell-Wortlaut sowie „Verkaufsauftrag erstellt“ sind angenommen, nicht gesehen. Rechnungen
+  je Abo stehen nicht in der Historie.
+
+### Mail-Unterhaltungen: Überschrift (MP 02.12.2026)
+
+Der Kopf einer gebündelten Unterhaltung war nicht deutlich genug als Überschrift zu erkennen.
+Er ist jetzt eine eigene, farbig hinterlegte Leiste mit Marke „Unterhaltung“, größerem Thema
+und Anzahl der Mails; der Block hat links einen kräftigen Balken.
+
 ## Kontaktverwaltung
 
-- Kunden anlegen (Nummernkreis automatisch), Ansprechpartner pflegen.
+- Kunden anlegen (Nummernkreis automatisch), Ansprechpartner pflegen
+  (Ansprechpartner: umgesetzt 30.11.2026, siehe unten).
 - **Anrede + Titel + Vorname + Nachname als getrennte Felder** (Odoo-Ärgernis).
   Briefanrede wird immer daraus berechnet: „Sehr geehrte Frau X“ /
   „Sehr geehrter Herr Y“ / ohne Anrede „Sehr geehrte Damen und Herren“.
@@ -70,6 +112,50 @@ Layout-Entscheidung nach Ansicht beider Varianten.
 - **CTI zur eigenen Telefonsoftware:** Klick auf Nummer wählt; nach Auflegen
   kommen Dauer/Richtung zurück, Gesprächsnotiz wird ergänzt, Eintrag landet in
   der Timeline.
+
+### Ansprechpartner anlegen und ändern, Rückschreiben nach Odoo (Entscheidung 30.11.2026, MP)
+
+Bisher kamen alle Ansprechpartner aus Odoo und ließen sich hier nur ansehen. Odoo kennt je
+Kontakt nur eine Telefonnummer — die Kundenzentrale führt Telefon und Mobil getrennt.
+
+- **In der Akte:** Gruppe „Ansprechpartner“ mit Knopf **„+ Ansprechpartner“** und je Person
+  **„Bearbeiten“**. Fenster mit Anrede (Herr/Frau/keine), Titel, Vorname, Nachname, Position,
+  E-Mail, Telefon, Mobil, Rolle „Vertrag“, Notiz und „Aktiv“. Die Zeile zeigt Telefon, Mobil
+  und Notiz. Gelöscht wird nie (Ansprechpartner hängen im Verlauf) — sie werden auf inaktiv gesetzt.
+- **Wer darf:** jeder angemeldete Mitarbeiter. Jede Änderung steht mit Name und Zeitpunkt im
+  Verlauf der Akte (Schalter „Feldänderungen“: welches Feld, alt → neu).
+- **Felder, die auch Odoo führt** (Name, Anrede, Position, E-Mail, Telefon, Aktiv): Beim
+  Speichern wird die Änderung am Odoo-Kontakt eingetragen — über das Schreibziel (Aus/Test/
+  Produktiv) wie die Kundennummer. Geschrieben werden nur die geänderten Felder; was in Odoo
+  inzwischen an anderen Feldern geändert wurde, bleibt. Klappt das Schreiben nicht (Schreiben
+  aus, Probebetrieb gegen die Testdatenbank, Odoo nicht erreichbar), bleibt die Änderung hier
+  stehen und die Zeile zeigt **„Änderung noch nicht in Odoo“** mit dem Knopf **„In Odoo
+  eintragen“**. Der Odoo-Import überschreibt genau diese Felder nicht und nimmt die Markierung
+  weg, sobald Odoo denselben Wert führt.
+- **Felder, die Odoo nicht kennt** (Titel, Mobilnummer, Notiz, Rolle „Vertrag“): gelten nur
+  hier, der Import fasst sie nie an. Ausnahme Titel: Er steht in Odoo im Namensfeld des
+  Kontakts („Dr. Muster“, wie beim Anlegen aus Website-Anfragen) und wird mit dem Namen
+  dorthin geschrieben; Vor- und Nachname gehen zusätzlich in die Odoo-Zusatzfelder.
+- **Neue Ansprechpartner** entstehen auch in Odoo, als Kontakt unter der Firma. Vorher wird
+  dort nachgesehen: Gibt es die Person schon (gleiche E-Mail-Adresse, sonst gleicher Vor- und
+  Nachname), wird sie verknüpft statt doppelt angelegt. Solange sie noch nicht in Odoo steht:
+  „noch nicht in Odoo angelegt“ mit demselben Knopf. Im Probebetrieb entsteht der Kontakt nur
+  in der Testdatenbank; deren Nummer wird hier nie gespeichert.
+- **Rollen:** Hauptansprechpartner, Technik und Rechnungsempfang kommen weiter aus Odoo
+  (Felder an der Firma) und sind hier nur Anzeige. Pflegbar ist „Vertrag“.
+- **Sammel-Eintrag „Rechnungsempfang“** (Rechnungs-E-Mail der Firma aus Odoo, kein eigener
+  Odoo-Kontakt): Name und Adresse sind hier fest; Mobilnummer, Notiz und „Vertrag“ lassen
+  sich pflegen.
+- **Odoo-Import:** Hier angelegte Ansprechpartner gehen nie verloren. Taucht die Person in
+  Odoo auf, verknüpft der Import sie über E-Mail-Adresse bzw. Namen. Während ein Import aus
+  der Administration läuft, lässt sich nicht speichern (Hinweis, kurz warten).
+- Keine festen Odoo-Nummern: Anrede (Herr/Frau bzw. Mr./Ms.) und Zusatzfelder werden in der
+  jeweiligen Datenbank nachgeschlagen. Lässt sich die Anrede nicht zuordnen, wird der Rest
+  geschrieben und die Anrede bleibt als offen markiert.
+- Code: `AnsprechpartnerRegeln` (Domain), `AnsprechpartnerOdoo` (Lesen/Schreiben),
+  `AnsprechpartnerDienst` + `AnsprechpartnerController` (API), `AnsprechpartnerFenster` (Web).
+- **Offen:** Sammel-Nachtrag aller offenen Änderungen auf einen Klick (heute je Person in der
+  Akte); CTI (Klick auf Nummer wählt) wie unten beschrieben.
 
 ### Kundennummern: Vergabe hier, Rückschreiben nach Odoo (Entscheidung 30.11.2026, MP)
 

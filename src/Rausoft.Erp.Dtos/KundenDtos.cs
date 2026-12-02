@@ -132,7 +132,41 @@ public record AnsprechpartnerEintrag(
     string? TelefonFestnetz,
     string? TelefonMobil,
     List<string> Rollen,
-    bool Aktiv);
+    bool Aktiv,
+    string? Notiz = null,
+    // Stand der Zeile — beim Speichern zurückgeben, damit niemand die Änderung eines anderen überschreibt
+    byte[]? RowVersion = null,
+    // Den Kontakt gibt es in Odoo
+    bool InOdoo = false,
+    // Hier geändert bzw. angelegt, steht aber noch nicht im echten Odoo; OdooHinweis sagt, warum
+    bool OdooOffen = false,
+    string? OdooHinweis = null,
+    // Sammel-Eintrag für die Rechnungs-E-Mail der Firma: Name und E-Mail kommen aus Odoo und sind hier fest
+    bool NurAusOdoo = false);
+
+/// <summary>
+/// Ansprechpartner anlegen oder ändern (Fenster in der Kundenakte). Die Rollen
+/// Hauptansprechpartner, Technik und Rechnungsempfang kommen aus Odoo — pflegbar ist nur „Vertrag“.
+/// </summary>
+/// <param name="Anrede">„Herr“, „Frau“ oder leer.</param>
+/// <param name="RowVersion">Beim Ändern Pflicht: der Stand, den das Fenster geladen hat.</param>
+public record AnsprechpartnerEingabe(
+    string? Anrede,
+    string? Titel,
+    string? Vorname,
+    string? Nachname,
+    string? Position,
+    string? Email,
+    string? TelefonFestnetz,
+    string? TelefonMobil,
+    string? Notiz,
+    bool Vertrag,
+    bool Aktiv,
+    byte[]? RowVersion = null);
+
+/// <summary>Ergebnis von Anlegen, Ändern und „In Odoo eintragen“.</summary>
+/// <param name="OdooOffen">Die Änderung steht noch nicht im echten Odoo; <paramref name="Meldung"/> sagt, warum.</param>
+public record AnsprechpartnerErgebnis(int Id, bool OdooOffen, string Meldung);
 
 public record AdresseEintrag(
     int Id,

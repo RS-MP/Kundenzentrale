@@ -116,25 +116,37 @@ public enum VerlaufKategorie
     Meilensteine = 2,
     Systemmeldungen = 3,
     Feldaenderungen = 4,
+    /// <summary>
+    /// Angebote und Aufträge: angelegt, gesendet, bestätigt, Erneuerungsangebot zum Abo.
+    /// Eigener Schalter, damit ein neues Angebot beim Öffnen der Akte zu sehen ist, ohne dass
+    /// alle Meilensteine (Rechnungen, CRM-Phasen) mitkommen.
+    /// </summary>
+    Verkauf = 5,
 }
 
 public static class VerlaufKategorien
 {
-    /// <summary>Beim Öffnen der Akte eingeblendet: die Kommunikation (Entscheidung 23.10.2026).</summary>
-    public static readonly VerlaufKategorie[] Standard = [VerlaufKategorie.Notizen, VerlaufKategorie.EMails];
+    /// <summary>
+    /// Beim Öffnen der Akte eingeblendet: die Kommunikation (Entscheidung 23.10.2026) und der
+    /// Verkauf — „wir sehen nicht, wenn für einen Kunden ein neues Angebot erstellt wurde“
+    /// (MP 02.12.2026).
+    /// </summary>
+    public static readonly VerlaufKategorie[] Standard =
+        [VerlaufKategorie.Notizen, VerlaufKategorie.EMails, VerlaufKategorie.Verkauf];
 
     /// <summary>Kategorie eines Eintrags aus Stufe und Typ.</summary>
     public static VerlaufKategorie Von(AktivitaetsStufe stufe, AktivitaetsTyp typ) => stufe switch
     {
         AktivitaetsStufe.Feldaenderung => VerlaufKategorie.Feldaenderungen,
         AktivitaetsStufe.Systemmeldung => VerlaufKategorie.Systemmeldungen,
-        AktivitaetsStufe.Meilenstein => VerlaufKategorie.Meilensteine,
+        AktivitaetsStufe.Meilenstein => typ == AktivitaetsTyp.Angebot ? VerlaufKategorie.Verkauf : VerlaufKategorie.Meilensteine,
         _ => typ switch
         {
             AktivitaetsTyp.EMail => VerlaufKategorie.EMails,
             // Gespräche und Aufgaben gehören zur Kommunikation
             AktivitaetsTyp.Notiz or AktivitaetsTyp.Anruf or AktivitaetsTyp.Termin or AktivitaetsTyp.Aufgabe => VerlaufKategorie.Notizen,
-            // Vertrags-, Angebots-, Rechnungs- und Systemereignisse der Kundenzentrale
+            AktivitaetsTyp.Angebot => VerlaufKategorie.Verkauf,
+            // Vertrags-, Rechnungs- und Systemereignisse der Kundenzentrale
             _ => VerlaufKategorie.Meilensteine,
         },
     };
@@ -150,10 +162,13 @@ public static class VerlaufKategorien
         var meilensteine = gewaehlt.Contains(VerlaufKategorie.Meilensteine);
         var system = gewaehlt.Contains(VerlaufKategorie.Systemmeldungen);
         var felder = gewaehlt.Contains(VerlaufKategorie.Feldaenderungen);
+        var verkauf = gewaehlt.Contains(VerlaufKategorie.Verkauf);
         return a =>
             (felder && a.Stufe == AktivitaetsStufe.Feldaenderung)
             || (system && a.Stufe == AktivitaetsStufe.Systemmeldung)
-            || (meilensteine && (a.Stufe == AktivitaetsStufe.Meilenstein
+            || (verkauf && a.Typ == AktivitaetsTyp.Angebot
+                && (a.Stufe == AktivitaetsStufe.Meilenstein || a.Stufe == AktivitaetsStufe.Wesentlich))
+            || (meilensteine && a.Typ != AktivitaetsTyp.Angebot && (a.Stufe == AktivitaetsStufe.Meilenstein
                 || (a.Stufe == AktivitaetsStufe.Wesentlich && a.Typ != AktivitaetsTyp.EMail
                     && a.Typ != AktivitaetsTyp.Notiz && a.Typ != AktivitaetsTyp.Anruf
                     && a.Typ != AktivitaetsTyp.Termin && a.Typ != AktivitaetsTyp.Aufgabe)))

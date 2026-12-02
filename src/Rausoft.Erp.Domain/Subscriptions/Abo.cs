@@ -36,6 +36,24 @@ public class Abo
     /// <summary>sale.order-Id in Odoo (Import-Referenz).</summary>
     public int? OdooId { get; set; }
 
+    // --- Historie (02.12.2026): Odoo führt jede Erneuerung und jedes Upsell als eigenen Auftrag,
+    // der auf seinen Vorgänger zeigt. Daraus entsteht die Kette eines Abos (AboHistorie). ---
+
+    /// <summary>Auftragsstatus in Odoo (sale.order.state): draft, sent, sale, cancel. Null = noch nicht nachgelesen.</summary>
+    public string? OdooStatus { get; set; }
+
+    /// <summary>Abo-Zustand in Odoo (subscription_state), z. B. „2_renewal“ = Erneuerungsangebot, „7_upsell“.</summary>
+    public string? OdooAboStatus { get; set; }
+
+    /// <summary>Odoo-Id des Auftrags, aus dem dieser als Erneuerung oder Upsell entstand (subscription_id).</summary>
+    public int? VorgaengerOdooId { get; set; }
+
+    /// <summary>Odoo-Id des ersten Auftrags der Kette (origin_order_id).</summary>
+    public int? UrsprungOdooId { get; set; }
+
+    /// <summary>Auftragsdatum in Odoo (date_order) — bei einem Angebot der Tag, an dem es angelegt wurde.</summary>
+    public DateOnly? Auftragsdatum { get; set; }
+
     public List<AboPosition> Positionen { get; set; } = [];
 }
 

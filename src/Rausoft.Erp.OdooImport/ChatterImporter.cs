@@ -521,6 +521,7 @@ public class ChatterImporter(OdooClient odoo, bool dryRun, string? nurKunde = nu
         {
             "Wartungs-Haken geändert" => WartungText(n),
             "Auftragsstatus geändert" => (Aenderung("Status") ?? Aenderung("State")) is { } s ? $"Status: {s}" : "Auftragsstatus geändert",
+            _ when ChatterFilter.AngebotsBetreff(b.Grund, n.Klartext) is { } angebot => angebot,
             _ => ErsteZeile(n.Klartext) is { Length: > 0 } z ? z : b.Grund,
         };
 

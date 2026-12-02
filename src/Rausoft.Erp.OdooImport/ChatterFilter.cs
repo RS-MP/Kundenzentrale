@@ -70,6 +70,9 @@ public record ChatterBewertung(
 ///   (Entscheidung 22.10.2026) — die Analyse listet sie mit Name und Größe.
 /// - Passwort-Zeilen im Text werden maskiert (Zugangsdaten-Mails).
 /// - Hinweis „Lead wurde aus Ticket erstellt" → Verdichten (Herkunft).
+/// - Neues Angebot (02.12.2026): „Ein Erneuerungsangebot … wurde erstellt“, Upsell-Angebot,
+///   „Die Erneuerung … wurde storniert“ und der Anlage-Vermerk eines Angebots → Verdichten
+///   als Verkaufs-Meilenstein. Die Akte zeigt Verkaufs-Meilensteine beim Öffnen mit an.
 /// - Abwesenheitsnotizen und andere Auto-Antworten → Verwerfen.
 /// - Manuelle Notizen → Notiz (intern); „Nachricht senden" → E-Mail ausgehend.
 /// - Echte E-Mails → E-Mail, Richtung nach Absender (Mitarbeiter oder Kunde).
@@ -173,6 +176,12 @@ public class ChatterFilter(IReadOnlySet<int> internePartnerIds, int? odooBotPart
             return new(ChatterEntscheidung.Verdichten, "Herkunft aus Ticket",
                 AktivitaetsTyp.System, AktivitaetsRichtung.Intern);
 
+        // Neues Angebot am Kunden: Odoo schreibt das nur als Benachrichtigung in den Chatter
+        // (am Abo: „Ein Erneuerungsangebot S01271 wurde erstellt“). Ohne diese Regel fiele es
+        // unter die ausgeblendeten Systemmeldungen und niemand sähe es in der Akte (MP 02.12.2026).
+        if (n.Modell == "sale.order" && AngebotsEreignis(n.Klartext) is { } ereignis)
+            return new(ChatterEntscheidung.Verdichten, ereignis, AktivitaetsTyp.Angebot, AktivitaetsRichtung.Intern);
+
         switch (n.MessageType)
         {
             case "notification":
@@ -214,6 +223,61 @@ public class ChatterFilter(IReadOnlySet<int> internePartnerIds, int? odooBotPart
 
     private static bool BeginntMit(string? text, string[] anfaenge) =>
         text is not null && anfaenge.Any(a => text.StartsWith(a, StringComparison.OrdinalIgnoreCase));
+
+    public const string GrundErneuerungsangebot = "Erneuerungsangebot erstellt";
+    public const string GrundUpsellAngebot = "Upsell-Angebot erstellt";
+    public const string GrundErneuerungStorniert = "Erneuerung storniert";
+    public const string GrundAngebotAngelegt = "Angebot angelegt";
+
+    // Meldungen des Odoo-Abomoduls am bestehenden Abo, deutsch und englisch. Die deutschen
+    // Wortlaute stammen aus MPs Odoo (Bild vom 02.12.2026); die Auftragsnummer steht mittendrin.
+    private static readonly Regex ErneuerungsangebotErstellt = new(
+        @"^(Ein\s+Erneuerungsangebot\s+(?<nr>\S+)\s+wurde\s+erstellt|An?\s+renewal\s+quotation\s+(?<nr>\S+)\s+has\s+been\s+created)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex UpsellAngebotErstellt = new(
+        @"^(Ein\s+Up-?sell\S*\s+(?<nr>\S+)\s+wurde\s+erstellt|An?\s+upsell\s+quotation\s+(?<nr>\S+)\s+has\s+been\s+created)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex ErneuerungStorniert = new(
+        @"^(Die\s+Erneuerung\s+(?<nr>\S+)\s+wurde\s+storniert|The\s+renewal\s+(?<nr>\S+)\s+has\s+been\s+cancell?ed)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    // Anlage-Vermerk am neuen Angebot selbst — nur der ganze Text, sonst träfe es jede Notiz, die so anfängt
+    private static readonly Regex AngebotAngelegt = new(
+        @"^(Verkaufsauftrag|Angebot|Auftrag|Sales\s+Order|Quotation)\s+(wurde\s+)?(erstellt|angelegt|created)\.?$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Erkennt die Odoo-Vermerke „neues Angebot“ an einem Auftrag: Erneuerungs- und Upsell-Angebot
+    /// zu einem Abo, stornierte Erneuerung, Anlage eines Angebots. Liefert den Grund oder null.
+    /// </summary>
+    public static string? AngebotsEreignis(string? klartext)
+    {
+        var text = klartext?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > 200)
+            return null;
+        if (ErneuerungsangebotErstellt.IsMatch(text)) return GrundErneuerungsangebot;
+        if (UpsellAngebotErstellt.IsMatch(text)) return GrundUpsellAngebot;
+        if (ErneuerungStorniert.IsMatch(text)) return GrundErneuerungStorniert;
+        return AngebotAngelegt.IsMatch(text) ? GrundAngebotAngelegt : null;
+    }
+
+    /// <summary>
+    /// Betreff des Verlaufseintrags zu einem Angebots-Vermerk, mit der Auftragsnummer aus dem
+    /// Odoo-Text („Erneuerungsangebot S01271 erstellt“). Null, wenn der Grund keiner davon ist.
+    /// </summary>
+    public static string? AngebotsBetreff(string grund, string? klartext)
+    {
+        var text = klartext?.Trim() ?? "";
+        string? Nummer(Regex muster) =>
+            muster.Match(text) is { Success: true } m ? m.Groups["nr"].Value.TrimEnd('.', ',', ';') : null;
+        return grund switch
+        {
+            GrundErneuerungsangebot => Nummer(ErneuerungsangebotErstellt) is { } nr ? $"Erneuerungsangebot {nr} erstellt" : grund,
+            GrundUpsellAngebot => Nummer(UpsellAngebotErstellt) is { } nr ? $"Upsell-Angebot {nr} erstellt" : grund,
+            GrundErneuerungStorniert => Nummer(ErneuerungStorniert) is { } nr ? $"Erneuerung {nr} storniert" : grund,
+            GrundAngebotAngelegt => grund,
+            _ => null,
+        };
+    }
 
     // Was der Browser nicht anzeigt: Kommentare sowie Kopf-, Stil- und Skriptbereiche samt Inhalt
     private static readonly Regex NichtAngezeigt = new(

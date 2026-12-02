@@ -609,7 +609,14 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("OdooHinweis")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<int?>("OdooId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("OdooOffen")
                         .HasColumnType("int");
 
                     b.Property<string>("Position")
@@ -1961,6 +1968,9 @@ namespace Rausoft.Erp.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateOnly?>("Auftragsdatum")
+                        .HasColumnType("date");
+
                     b.Property<DateOnly?>("Beginn")
                         .HasColumnType("date");
 
@@ -1984,10 +1994,24 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<string>("OdooAboStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<int?>("OdooId")
                         .HasColumnType("int");
 
+                    b.Property<string>("OdooStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("UrsprungOdooId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("VorgaengerOdooId")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
