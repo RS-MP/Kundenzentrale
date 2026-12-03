@@ -1325,6 +1325,50 @@ Standard-Schlüsselbund).
 
 ### T2 · Release-Weg (ersetzt das bisherige Update-Ritual)
 
+**Seit 03.12.2026 mit einem Befehl** — `veroeffentlichen.ps1` im Projektordner
+(Entscheidung MP: Claude spielt selbst ins Testsystem ein, Produktiv bleibt bei MP):
+
+```powershell
+.\veroeffentlichen.ps1 -Ziel Test
+```
+
+Schwachstellen-Scan → Tests → `publish` frisch bauen → `stand.txt` (Commit und
+Bauzeit) hineinlegen → ins Testsystem einspielen → Aufruf der Adresse.
+
+```powershell
+.\veroeffentlichen.ps1 -Ziel Produktiv
+```
+
+Spielt **denselben** `publish`-Ordner ins Produktivsystem ein. Es wird nicht neu
+gebaut; weicht `stand.txt` in `publish` von der im Testsystem ab, bricht das Skript
+ab. Vor dem Einspielen ist das Wort „Produktiv“ einzutippen.
+
+- **Zielordner:** `-Pfad` oder die Umgebungsvariablen `KUNDENZENTRALE_PFAD_TEST` /
+  `KUNDENZENTRALE_PFAD_PRODUKTIV` (Freigabepfade auf `C:\Kundenzentrale-Test` bzw.
+  `C:\Kundenzentrale`). Nötig ist nur Schreibrecht auf den Ordner — kein Zugriff auf
+  den IIS: Das Skript legt `app_offline.htm` ab (die Anwendung fährt herunter und
+  gibt ihre Dateien frei), leert `wwwroot\_framework`, kopiert und nimmt die Datei
+  wieder weg. `appsettings.Production.json` bleibt liegen.
+- **Verwechslung ausgeschlossen:** `-Ziel Test` nimmt nur einen Ordner an, dessen
+  `appsettings.Production.json` `Instanz:Testsystem` = true trägt, `-Ziel Produktiv`
+  nur einen ohne.
+- **Welcher Stand läuft wo:** `stand.txt` im jeweiligen Ordner.
+- **Freigabe des Testsystems:** `\\RS-W2019-01\Kundenzentrale-Test` (im Skript als
+  Vorgabe hinterlegt). **Achtung beim Anlegen einer Freigabe:** Der Freigabe-Assistent
+  von Windows ersetzt die NTFS-Rechte am Ordner durch die gewählten Benutzer — der
+  App-Pool verliert sein Leserecht und der IIS meldet nach dem nächsten Neustart 500.
+  Danach auf dem Server:
+  `icacls "C:\Kundenzentrale-Test" /grant "IIS APPPOOL\Kundenzentrale-Test:(OI)(CI)RX"`
+  (für Produktiv entsprechend mit `C:\Kundenzentrale` und Pool „Kundenzentrale“). Das
+  Skript bricht vor dem Einspielen ab, wenn am Zielordner kein IIS-Leserecht steht.
+- Das Skript ruft die Adresse vor und nach dem Einspielen auf; antwortet die Anwendung
+  danach nicht mit 200, endet es mit einer roten Meldung (Exit 2).
+- Stand 03.12.2026: am Testsystem durchgelaufen (Antwort 200 vorher, Anhalten über
+  `app_offline.htm`, Kopieren, Antwort 200 nachher). Ins Produktivsystem ist mit dem
+  Skript noch nicht eingespielt worden; dafür fehlt noch dessen Freigabe.
+
+Von Hand (falls das Skript nicht zur Verfügung steht):
+
 1. Vorab wie bisher: Schwachstellen-Scan, `publish` frisch bauen.
 2. **Test:** App-Pool „Kundenzentrale-Test" beenden → `wwwroot\_framework`
    leeren → `publish` nach `C:\Kundenzentrale-Test` kopieren → starten →

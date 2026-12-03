@@ -371,6 +371,14 @@
                     Eigene Tests über den Google Tag Assistant und hier gelöschte Anfragen bleiben außen vor.
                 </span>
             </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px">
+                <button class="knopf sekundaer" disabled="@(_chatter?.Laeuft == true)" @onclick='() => ChatterStartenAsync("mahn")'>Mahnstatus prüfen</button>
+                <span style="color:var(--muted); font-size:12.5px">
+                    Zeigt, über welche Felder Odoo Mahnungen und Mahnstufen hergibt und wie viele Rechnungen mehr als
+                    30 Tage über der Fälligkeit liegen (nur lesen, ohne Kundennamen und Beträge) —
+                    Grundlage für die Zahlungswarnung in der Kundenakte.
+                </span>
+            </div>
             @if (_chatter?.Fehler is not null)
             {
                 <div class="krittext" style="margin-top:6px; font-size:13px">@_chatter.Fehler</div>
@@ -1009,6 +1017,7 @@
             "anfragen" => "Auswertung der Website-Anfragen",
             "anfragen-probe" => "Probelauf Übernahme der Website-Anfragen",
             "anfragen-import" => "Übernahme der Website-Anfragen",
+            "mahn" => "Prüfung des Mahnstatus",
             _ => "Lauf",
         };
         var kunde = _chatter.Kunde is { Length: > 0 } k ? $" für {k}" : "";

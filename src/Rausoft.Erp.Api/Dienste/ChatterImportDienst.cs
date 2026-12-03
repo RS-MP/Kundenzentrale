@@ -27,6 +27,8 @@ public class ChatterImportDienst(
     public const string ModusAnfragenProbe = "anfragen-probe";
     /// <summary>Website-Anfragen aus Odoo übernehmen (Odoo nur lesen, Anfragen in der Kundenzentrale anlegen).</summary>
     public const string ModusAnfragenImport = "anfragen-import";
+    /// <summary>Prüft, über welche Felder Odoo den Mahnstatus hergibt (nur lesen, ohne Kundennamen und Beträge).</summary>
+    public const string ModusMahn = "mahn";
 
     private readonly object _sperre = new();
     private Puffer _bericht = new();
@@ -73,6 +75,9 @@ public class ChatterImportDienst(
                     break;
                 case ModusAnfragen:
                     await new AnfragenAnalyse(odoo, ausgabe: aus).AusfuehrenAsync();
+                    break;
+                case ModusMahn:
+                    await new MahnAnalyse(odoo, ausgabe: aus).AusfuehrenAsync();
                     break;
                 case ModusAnfragenProbe:
                 case ModusAnfragenImport:

@@ -89,6 +89,13 @@ if (args.Contains("anhangtest"))
         return 1;
     }
 }
+// Modus "mahn-analyse": prüft, ob und über welche Felder Odoo den Mahnstatus hergibt
+// (für die Zahlungswarnung in der Kundenakte) — nur lesen, ohne Kundennamen und Beträge.
+if (args.Contains("mahn-analyse"))
+{
+    await new MahnAnalyse(odoo).AusfuehrenAsync();
+    return 0;
+}
 // Modus "anfragen-analyse": zählt, was Odoo zu früheren Website-Anfragen enthält
 // (Verkaufschancen mit Formular- und Herkunftsfeldern) — nur lesen.
 if (args.Contains("anfragen-analyse"))
