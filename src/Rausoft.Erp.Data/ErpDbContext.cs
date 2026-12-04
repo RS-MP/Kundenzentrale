@@ -29,6 +29,7 @@ public class ErpDbContext(
     public DbSet<AktivitaetTeilnehmer> AktivitaetTeilnehmer => Set<AktivitaetTeilnehmer>();
     public DbSet<Vereinbarung> Vereinbarungen => Set<Vereinbarung>();
     public DbSet<Aufgabe> Aufgaben => Set<Aufgabe>();
+    public DbSet<AufgabenEreignis> AufgabenEreignisse => Set<AufgabenEreignis>();
     public DbSet<AuditLogEintrag> AuditLog => Set<AuditLogEintrag>();
     public DbSet<Einstellung> Einstellungen => Set<Einstellung>();
 
@@ -199,6 +200,14 @@ public class ErpDbContext(
             e.HasOne(a => a.WartetAuf).WithMany().HasForeignKey(a => a.WartetAufId).OnDelete(DeleteBehavior.NoAction);
             // Beim Löschen eines Vertrags löst der Vertrags-Controller die Zuordnung selbst (kein zweiter Kaskadenweg über den Kunden)
             e.HasOne(a => a.Vertrag).WithMany().HasForeignKey(a => a.VertragId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<AufgabenEreignis>(e =>
+        {
+            e.Property(x => x.Text).HasColumnType("nvarchar(max)");
+            e.HasIndex(x => new { x.AufgabeId, x.Zeitpunkt });
+            e.HasOne(x => x.Aufgabe).WithMany(a => a.Ereignisse).HasForeignKey(x => x.AufgabeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Mitarbeiter).WithMany().HasForeignKey(x => x.MitarbeiterId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // --- Vorgänge (Bestellung → Teilaufgaben je Bereich) -----------------
@@ -858,7 +867,7 @@ public class ErpDbContext(
     // GeheimeEinstellung: NIE auditieren — sonst landet der (verschlüsselte)
     // Wert im Audit-JSON. Server: der Healthcheck-Takt würde das Log fluten.
     private static readonly HashSet<Type> NichtAuditieren =
-        [typeof(AuditLogEintrag), typeof(Aktivitaet), typeof(AktivitaetAnhang), typeof(AktivitaetTeilnehmer), typeof(Nummernkreis),
+        [typeof(AuditLogEintrag), typeof(Aktivitaet), typeof(AktivitaetAnhang), typeof(AktivitaetTeilnehmer), typeof(AufgabenEreignis), typeof(Nummernkreis),
          typeof(GeheimeEinstellung), typeof(Domain.Servers.Server), typeof(Domain.Servers.ZertifikatEreignis)];
 
     // Eigenschaften, die Hintergrundläufe im Takt pflegen oder die nur Nutzdaten tragen —
@@ -889,6 +898,8 @@ public class ErpDbContext(
         [typeof(TextbausteinAnhang)] = [nameof(TextbausteinAnhang.Inhalt)],
         // Der Mailtext steht im Verlauf der Akte — im Audit reichen Empfänger, Betreff und Stand.
         [typeof(Ausgangsmail)] = [nameof(Ausgangsmail.InhaltHtml)],
+        // „Neu“-Kennzeichen kommen und gehen mit jedem „Gesehen“ — was passiert ist, steht im Verlauf der Aufgabe.
+        [typeof(Aufgabe)] = [nameof(Aufgabe.NeuesFuerErstellerSeit), nameof(Aufgabe.NeuesFuerZustaendigSeit)],
     };
 
     // Einstellungen, die Hintergrundläufe als Zeitstempel fortschreiben (kein Admin-Handeln),

@@ -1,0 +1,108 @@
+@* Was an einer Aufgabe passiert ist und was der Betrachter dazu tun kann — in der Akte und unter
+   „Meine Aufgaben“ gleich: von wem die Aufgabe stammt, der Verlauf (Änderungen, Weitergaben, Notizen;
+   das Neueste steht immer offen da), dazu Notiz, Zurückgeben und „Gesehen“.
+   Nur für in der Kundenzentrale angelegte Aufgaben ohne Vorgang (Entscheidung 04.12.2026). *@
+@inject HttpClient Http
+
+<div class="auf-begl">
+    @if (Verlauf is { Count: > 0 } verlauf)
+    {
+        var zeigen = _ganz ? verlauf : verlauf.Take(1);
+        @foreach (var e in zeigen)
+        {
+            <div class="auf-ereignis @(Neu && e == verlauf[0] ? "neu" : "")">
+                <span class="kopf">@(e.Von ?? "Automatisch") · @e.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy HH:mm") · @e.Art</span>
+                <span class="text">@e.Text</span>
+            </div>
+        }
+    }
+    <div class="auf-begl-akt">
+        @if (Verlauf is { Count: > 1 } alle)
+        {
+            <button type="button" class="link" @onclick="() => _ganz = !_ganz">@(_ganz ? "Verlauf einklappen" : $"Ganzer Verlauf ({alle.Count})")</button>
+        }
+        @if (Rechte is { Notiz: true } && !Erledigt)
+        {
+            <button type="button" class="link" title="Notiz oder Rückfrage an die Aufgabe schreiben — sichtbar für alle" @onclick='() => Eingabe("notiz")'>Notiz / Rückfrage</button>
+        }
+        @if (Rechte is { Zurueckgeben: true })
+        {
+            <button type="button" class="link" title="Mit Begründung zurück an den, der die Aufgabe angelegt hat" @onclick='() => Eingabe("zurueck")'>Zurückgeben</button>
+        }
+        @if (Neu)
+        {
+            <button type="button" class="link" title="Kennzeichen „Neu“ wegnehmen" disabled="@_sendet" @onclick='() => SendenAsync("gesehen", null)'>Gesehen</button>
+        }
+    </div>
+    @if (_eingabe is not null)
+    {
+        <div class="auf-begl-eingabe">
+            <textarea rows="2" maxlength="4000" @bind="_text" @bind:event="oninput"
+                      placeholder="@(_eingabe == "zurueck" ? "Warum geht die Aufgabe zurück?" : "Notiz oder Rückfrage — sichtbar für alle")"></textarea>
+            @if (_fehler is not null)
+            {
+                <div class="fehler" style="margin:0; padding:6px 10px">@_fehler</div>
+            }
+            <div class="knoepfe">
+                <button type="button" class="knopf sekundaer klein" @onclick="() => _eingabe = null">Abbrechen</button>
+                <button type="button" class="knopf klein" disabled="@(_sendet || string.IsNullOrWhiteSpace(_text))"
+                        @onclick='() => SendenAsync(_eingabe == "zurueck" ? "zurueckgeben" : "notiz", _text)'>
+                    @(_eingabe == "zurueck" ? "Zurückgeben" : "Speichern")
+                </button>
+            </div>
+        </div>
+    }
+    else if (_fehler is not null)
+    {
+        <div class="fehler" style="margin:4px 0 0; padding:6px 10px">@_fehler</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int AufgabeId { get; set; }
+    [Parameter] public AufgabeRechte? Rechte { get; set; }
+    [Parameter] public List<AufgabeEreignisEintrag>? Verlauf { get; set; }
+    [Parameter] public bool Neu { get; set; }
+    [Parameter] public bool Erledigt { get; set; }
+    /// <summary>Nach Notiz, Zurückgeben oder „Gesehen“ — die Liste lädt neu.</summary>
+    [Parameter] public EventCallback Geaendert { get; set; }
+
+    private bool _ganz, _sendet;
+    private string? _eingabe, _fehler;
+    private string _text = "";
+
+    private void Eingabe(string art)
+    {
+        _eingabe = _eingabe == art ? null : art;
+        _fehler = null;
+    }
+
+    private async Task SendenAsync(string aktion, string? text)
+    {
+        _sendet = true;
+        _fehler = null;
+        try
+        {
+            var antwort = text is null
+                ? await Http.PostAsync($"api/aufgaben/{AufgabeId}/{aktion}", null)
+                : await Http.PostAsJsonAsync($"api/aufgaben/{AufgabeId}/{aktion}", new AufgabeNotiz(text.Trim()));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _eingabe = null;
+            _text = "";
+            AufgabenSignal.Melden();
+            await Geaendert.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Fehler: {ex.Message}";
+        }
+        finally
+        {
+            _sendet = false;
+        }
+    }
+}

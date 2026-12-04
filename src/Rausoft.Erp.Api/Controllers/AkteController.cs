@@ -16,7 +16,7 @@ namespace Rausoft.Erp.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/kunden")]
-public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet) : ControllerBase
+public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet, AufgabenDienst aufgaben) : ControllerBase
 {
     private const int MaxTage = 3650;
 
@@ -217,7 +217,10 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
             .Select(a => new
             {
                 a.Id, a.Titel, a.Art, a.Beschreibung, a.Status, a.Bezug, a.StrangSchluessel, a.Quelle, a.ErledigtAm, a.VorgangId,
-                a.ErstelltVonId, a.ZustaendigId, a.OdooId,
+                a.ErstelltVonId, a.ZustaendigId, a.OdooId, a.ZustaendigBereichId, a.ErstelltAm,
+                a.NeuesFuerErstellerSeit, a.NeuesFuerZustaendigSeit,
+                ErstelltVon = a.ErstelltVon != null ? a.ErstelltVon.Anzeigename : null,
+                PersonBereichId = a.Zustaendig != null ? a.Zustaendig.BereichId : null,
                 Faellig = a.Status == AufgabenStatus.WartetAufKunden ? a.Wiedervorlage : a.Faellig,
                 Person = a.Zustaendig != null ? a.Zustaendig.Anzeigename : null,
                 PersonBereich = a.Zustaendig != null && a.Zustaendig.Bereich != null ? a.Zustaendig.Bereich.Name : null,
@@ -244,8 +247,8 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
             .GroupBy(n => n.VorgangId)
             .ToDictionary(g => g.Key, g => g.First());
 
-        var ich = await AktuellerMitarbeiterId(ct);
-        var istAdmin = await angemeldet.HatRolleAsync(MitarbeiterRolle.Admin, ct);
+        var betrachter = await aufgaben.BetrachterAsync(ct);
+        var verlauf = await aufgaben.VerlaufAsync(liste.Where(a => a.VorgangId == null).Select(a => a.Id).ToList(), ct);
         var gezeigt = new HashSet<int>();
         return Ok(liste
             .OrderBy(a => a.Status == AufgabenStatus.Erledigt)
@@ -254,6 +257,9 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
             {
                 var erster = a.VorgangId is { } vid && a.Status != AufgabenStatus.Erledigt && gezeigt.Add(vid);
                 var n = erster ? nachrichten.GetValueOrDefault(a.VorgangId!.Value) : null;
+                var lage = new AufgabenLage(a.VorgangId, a.OdooId, a.ErstelltVonId, a.ZustaendigId, a.ZustaendigBereichId, a.PersonBereichId);
+                var erledigt = a.Status == AufgabenStatus.Erledigt;
+                var rechte = a.VorgangId is null ? AufgabenDienst.Rechte(lage, betrachter, erledigt) : null;
                 return new AufgabeEintrag(a.Id, a.Titel, a.Art, a.Beschreibung, a.Faellig,
                     a.Person ?? (a.Pool is not null ? $"Pool {a.Pool}" : a.ZustaendigName),
                     a.Person is not null ? a.PersonBereich : a.Pool,
@@ -263,8 +269,13 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
                     a.VorgangId, a.Status == AufgabenStatus.WartetAufKunden,
                     erster ? hinweise.GetValueOrDefault(a.VorgangId!.Value) : null,
                     n is null ? null : new VorgangNachricht(n.Zeitpunkt, n.Von, n.Betreff, Kuerzen(n.Inhalt!, 400)),
-                    AufgabenRegeln.DarfAendern(a.VorgangId, a.OdooId),
-                    AufgabenRegeln.DarfLoeschen(a.VorgangId, a.OdooId, a.ErstelltVonId, a.ZustaendigId, ich, istAdmin));
+                    rechte is { Auftrag: true } or { Steuern: true },
+                    rechte is { Loeschen: true },
+                    rechte,
+                    a.ErstelltVon,
+                    a.VorgangId is null && a.OdooId is null ? a.ErstelltAm : null,
+                    a.VorgangId is null && AufgabenDienst.NeuFuer(lage, betrachter, erledigt, a.NeuesFuerErstellerSeit, a.NeuesFuerZustaendigSeit),
+                    verlauf[a.Id].ToList() is { Count: > 0 } v ? v : null);
             })
             .ToList());
     }
@@ -277,9 +288,12 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
         if (await AufgabePruefenAsync(anlage, null, null, ct) is { } fehler)
             return BadRequest(fehler);
         var vorgang = await VorgangPruefenAsync(id, anlage.Vorgang, ct);
+        var ich = await AktuellerMitarbeiterId(ct);
 
         var aufgabe = new Aufgabe
         {
+            // Wer eine Aufgabe von jemand anderem bekommt, sieht sie als „Neu“
+            NeuesFuerZustaendigSeit = anlage.ZustaendigId == ich && ich is not null ? null : DateTime.UtcNow,
             KundeId = id,
             Titel = anlage.Titel.Trim(),
             Art = ArtOderStandard(anlage.Art),
@@ -290,7 +304,8 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
             Bezug = vorgang?.Name,
             StrangSchluessel = vorgang?.Schluessel,
             ErstelltAm = DateTime.UtcNow,
-            ErstelltVonId = await AktuellerMitarbeiterId(ct),
+            // Immer das angemeldete Konto — im Namen eines anderen lässt sich keine Aufgabe anlegen
+            ErstelltVonId = ich,
         };
         db.Aufgaben.Add(aufgabe);
         await db.SaveChangesAsync(ct);
@@ -309,13 +324,21 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
             return NotFound();
         if (aufgabe.VorgangId is not null)
             return BadRequest("Vorgangsschritte werden im Vorgang erledigt (Pflichtfelder, Weitergabe an den nächsten Bereich).");
-        var ich = await AktuellerMitarbeiterId(ct);
+        var betrachter = await aufgaben.BetrachterAsync(ct);
+        var lage = await aufgaben.LageAsync(aufgabe, ct);
+        if (!AufgabenRegeln.DarfErledigen(lage, betrachter))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                "Erledigen darf, bei wem die Aufgabe liegt oder wer sie angelegt hat. Als Vertretung bitte erst übernehmen.");
+        var ich = betrachter.Id;
+        var eigene = AufgabenRegeln.IstEigene(lage);
         var warErledigt = aufgabe.Status == AufgabenStatus.Erledigt;
         if (setzen.Erledigt && !warErledigt)
         {
             aufgabe.Status = AufgabenStatus.Erledigt;
             aufgabe.ErledigtAm = DateTime.UtcNow;
             aufgabe.ErledigtVonId = ich;
+            if (eigene)
+                aufgaben.Vermerken(aufgabe, betrachter, AufgabenEreignisArt.Erledigt, "Aufgabe erledigt");
             if (aufgabe.KundeId is { } kundeId)
             {
                 var eintrag = new Aktivitaet
@@ -341,6 +364,8 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
             aufgabe.Status = AufgabenStatus.Offen;
             aufgabe.ErledigtAm = null;
             aufgabe.ErledigtVonId = null;
+            if (eigene)
+                aufgaben.Vermerken(aufgabe, betrachter, AufgabenEreignisArt.WiederGeoeffnet, "Aufgabe wieder geöffnet");
         }
         await db.SaveChangesAsync(ct);
         return NoContent();
@@ -352,11 +377,24 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
     {
         var a = await db.Aufgaben.AsNoTracking()
             .Where(x => x.Id == aufgabeId && x.VorgangId == null && x.OdooId == null && x.Status != AufgabenStatus.Entfallen)
-            .Select(x => new AufgabeDetail(x.Id, x.KundeId, x.Titel, x.Art, x.Beschreibung, x.Faellig,
-                x.ZustaendigId, x.ZustaendigBereichId, x.Zustaendig != null ? x.Zustaendig.Anzeigename : x.ZustaendigName,
-                x.StrangSchluessel, x.Bezug))
+            .Select(x => new
+            {
+                Detail = new AufgabeDetail(x.Id, x.KundeId, x.Titel, x.Art, x.Beschreibung, x.Faellig,
+                    x.ZustaendigId, x.ZustaendigBereichId, x.Zustaendig != null ? x.Zustaendig.Anzeigename : x.ZustaendigName,
+                    x.StrangSchluessel, x.Bezug, true, true),
+                x.ErstelltVonId,
+                PersonBereichId = x.Zustaendig != null ? x.Zustaendig.BereichId : null,
+            })
             .FirstOrDefaultAsync(ct);
-        return a is null ? NotFound() : Ok(a);
+        if (a is null)
+            return NotFound();
+        var lage = new AufgabenLage(null, null, a.ErstelltVonId, a.Detail.ZustaendigId, a.Detail.ZustaendigBereichId, a.PersonBereichId);
+        var betrachter = await aufgaben.BetrachterAsync(ct);
+        return Ok(a.Detail with
+        {
+            DarfAuftrag = AufgabenRegeln.DarfAuftragAendern(lage, betrachter),
+            DarfSteuern = AufgabenRegeln.DarfSteuern(lage, betrachter),
+        });
     }
 
     /// <summary>
@@ -375,31 +413,89 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
             return BadRequest("Die Aufgabe ist erledigt — zum Ändern bitte erst wieder öffnen.");
         if (await AufgabePruefenAsync(daten, aufgabe.ZustaendigId, aufgabe.ZustaendigBereichId, ct) is { } fehler)
             return BadRequest(fehler);
+        if (daten.Anmerkung is { Length: > MaxBeschreibung })
+            return BadRequest($"Die Anmerkung ist zu lang (höchstens {MaxBeschreibung} Zeichen).");
 
-        aufgabe.Titel = daten.Titel.Trim();
-        aufgabe.Art = ArtOderStandard(daten.Art);
-        aufgabe.Beschreibung = BeschreibungOderNull(daten.Beschreibung);
-        aufgabe.Faellig = daten.Faellig;
-        if (aufgabe.ZustaendigId != daten.ZustaendigId || aufgabe.ZustaendigBereichId != daten.ZustaendigBereichId)
+        var titel = daten.Titel.Trim();
+        var art = ArtOderStandard(daten.Art);
+        var beschreibung = BeschreibungOderNull(daten.Beschreibung);
+        var schluessel = string.IsNullOrWhiteSpace(daten.Vorgang) ? null : daten.Vorgang;
+        var auftragGeaendert = titel != aufgabe.Titel || art != ArtOderStandard(aufgabe.Art)
+                               || beschreibung != aufgabe.Beschreibung || schluessel != aufgabe.StrangSchluessel;
+        var terminGeaendert = daten.Faellig != aufgabe.Faellig;
+        var zustaendigGeaendert = aufgabe.ZustaendigId != daten.ZustaendigId || aufgabe.ZustaendigBereichId != daten.ZustaendigBereichId;
+
+        // Der Auftrag gehört dem, der ihn angelegt hat; Termin und Zuständigkeit auch dem Zuständigen (AufgabenRegeln)
+        var betrachter = await aufgaben.BetrachterAsync(ct);
+        var lage = await aufgaben.LageAsync(aufgabe, ct);
+        if (auftragGeaendert && !AufgabenRegeln.DarfAuftragAendern(lage, betrachter))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                "Titel, Beschreibung, Art und Vorgang ändert nur, wer die Aufgabe angelegt hat (oder ein Admin). Für eine Rückfrage bitte eine Notiz an die Aufgabe schreiben.");
+        if ((terminGeaendert || zustaendigGeaendert) && !AufgabenRegeln.DarfSteuern(lage, betrachter))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                "Termin und Zuständigkeit ändert, bei wem die Aufgabe liegt oder wer sie angelegt hat. Als Vertretung bitte erst übernehmen.");
+
+        // Die Anmerkung steht am ersten Eintrag, den dieses Speichern im Verlauf der Aufgabe erzeugt
+        var anmerkung = string.IsNullOrWhiteSpace(daten.Anmerkung) ? null : daten.Anmerkung.Trim();
+        string MitAnmerkung(string text)
         {
+            if (anmerkung is null)
+                return text;
+            var ergebnis = $"{text}\n{anmerkung}";
+            anmerkung = null;
+            return ergebnis;
+        }
+
+        if (auftragGeaendert)
+        {
+            var teile = new List<string>();
+            if (titel != aufgabe.Titel)
+                teile.Add($"Titel: „{aufgabe.Titel}“ → „{titel}“");
+            if (art != ArtOderStandard(aufgabe.Art))
+                teile.Add($"Art: {ArtOderStandard(aufgabe.Art)} → {art}");
+            if (schluessel != aufgabe.StrangSchluessel)
+            {
+                // Unveränderter Vorgang bleibt stehen, auch wenn er nicht mehr in der Auswahl der Akte vorkommt
+                var vorgang = aufgabe.KundeId is { } kundeId ? await VorgangPruefenAsync(kundeId, schluessel, ct) : null;
+                teile.Add($"Vorgang: {aufgabe.Bezug ?? "allgemein"} → {vorgang?.Name ?? "allgemein"}");
+                aufgabe.Bezug = vorgang?.Name;
+                aufgabe.StrangSchluessel = vorgang?.Schluessel;
+            }
+            if (beschreibung != aufgabe.Beschreibung)
+                teile.Add(aufgabe.Beschreibung is null ? "Beschreibung ergänzt"
+                    : $"Beschreibung geändert — vorher: „{Kuerzen(aufgabe.Beschreibung, 1500)}“");
+            aufgabe.Titel = titel;
+            aufgabe.Art = art;
+            aufgabe.Beschreibung = beschreibung;
+            aufgaben.Vermerken(aufgabe, betrachter, AufgabenEreignisArt.AuftragGeaendert, MitAnmerkung(string.Join("\n", teile)));
+        }
+        if (terminGeaendert)
+        {
+            var text = $"Fällig: {DatumText(aufgabe.Faellig)} → {DatumText(daten.Faellig)}";
+            aufgabe.Faellig = daten.Faellig;
+            aufgaben.Vermerken(aufgabe, betrachter, AufgabenEreignisArt.TerminVerschoben, MitAnmerkung(text));
+        }
+        if (zustaendigGeaendert)
+        {
+            var von = await aufgaben.ZustaendigTextAsync(aufgabe.ZustaendigId, aufgabe.ZustaendigBereichId, aufgabe.ZustaendigName, ct);
+            var an = await aufgaben.ZustaendigTextAsync(daten.ZustaendigId, daten.ZustaendigBereichId, null, ct);
             aufgabe.ZustaendigId = daten.ZustaendigId;
             aufgabe.ZustaendigBereichId = daten.ZustaendigBereichId;
             aufgabe.ZustaendigName = null;
             // Wer sie in Arbeit hatte, gibt sie mit dem Wechsel ab
             if (aufgabe.Status == AufgabenStatus.InArbeit)
                 aufgabe.Status = AufgabenStatus.Offen;
+            // Für den neuen Zuständigen ist sie neu — es sei denn, er hat sie sich selbst gegeben
+            aufgabe.NeuesFuerZustaendigSeit = null;
+            aufgaben.Vermerken(aufgabe, betrachter, AufgabenEreignisArt.Weitergegeben, MitAnmerkung($"Von {von} an {an}"));
         }
-        // Unveränderter Vorgang bleibt stehen, auch wenn er nicht mehr in der Auswahl der Akte vorkommt
-        var schluessel = string.IsNullOrWhiteSpace(daten.Vorgang) ? null : daten.Vorgang;
-        if (schluessel != aufgabe.StrangSchluessel)
-        {
-            var vorgang = aufgabe.KundeId is { } kundeId ? await VorgangPruefenAsync(kundeId, schluessel, ct) : null;
-            aufgabe.Bezug = vorgang?.Name;
-            aufgabe.StrangSchluessel = vorgang?.Schluessel;
-        }
+        if (anmerkung is not null)
+            aufgaben.Vermerken(aufgabe, betrachter, AufgabenEreignisArt.Notiz, anmerkung);
         await db.SaveChangesAsync(ct);
         return NoContent();
     }
+
+    private static string DatumText(DateOnly? datum) => datum?.ToString("dd.MM.yyyy") ?? "ohne Datum";
 
     /// <summary>
     /// Aufgabe löschen — nur in der Kundenzentrale angelegte ohne Vorgang; wer darf: <see cref="AufgabenRegeln"/>.
@@ -413,10 +509,9 @@ public class AkteController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet)
             return NotFound();
         if (NichtAenderbar(aufgabe) is { } grund)
             return BadRequest(grund);
-        if (!AufgabenRegeln.DarfLoeschen(aufgabe.VorgangId, aufgabe.OdooId, aufgabe.ErstelltVonId, aufgabe.ZustaendigId,
-                await AktuellerMitarbeiterId(ct), await angemeldet.HatRolleAsync(MitarbeiterRolle.Admin, ct)))
+        if (!AufgabenRegeln.DarfLoeschen(await aufgaben.LageAsync(aufgabe, ct), await aufgaben.BetrachterAsync(ct)))
             return StatusCode(StatusCodes.Status403Forbidden,
-                "Löschen darf, wer die Aufgabe angelegt hat, wer zuständig ist, oder ein Admin.");
+                "Löschen darf nur, wer die Aufgabe angelegt hat, oder ein Admin. Wer sie nicht erledigen kann, gibt sie mit Begründung zurück.");
 
         db.Aufgaben.Remove(aufgabe);
         await db.SaveChangesAsync(ct);

@@ -92,11 +92,14 @@
                             }
                             else
                             {
-                                <input type="checkbox" checked="@a.Erledigt" title="erledigt" @onchange="e => AufgabeErledigtAsync(a, e.Value is true)" />
+                                var darfErledigen = a.Rechte is null or { Erledigen: true };
+                                <input type="checkbox" checked="@a.Erledigt" disabled="@(!darfErledigen)"
+                                       title="@(darfErledigen ? "erledigt" : "Erledigen darf, bei wem die Aufgabe liegt oder wer sie angelegt hat")"
+                                       @onchange="e => AufgabeErledigtAsync(a, e.Value is true)" />
                             }
                             <span class="faellig @(ueber ? "ueber" : "")">@(a.WartetAufKunden && !ueber ? "Wiedervorlage " : ueber ? "überfällig " : "")@(a.Faellig?.ToString("dd.MM.") ?? "ohne Datum")</span>
                             <div>
-                                <div class="titel">@a.Titel</div>
+                                <div class="titel">@a.Titel@if (a.Neu) {<span class="pill neu" title="Hier hat sich etwas getan, das Sie noch nicht gesehen haben">Neu</span>}</div>
                                 <div class="woher">
                                     @a.Art · @if (a.IstPool)
                                     {<span class="pool" title="Bereichs-Pool: ein freier Mitarbeiter übernimmt">@a.Zustaendig</span>}
@@ -106,7 +109,8 @@
                                     @if (a.WartetAufKunden) {<text> · wartet auf Kunden</text>}
                                     @if (a.VorgangId is { } v) {<text> · </text><a href="vorgaenge/@v">@(a.Bezug ?? "Vorgang")</a>}
                                     else if (a.Bezug is not null) {<text> · @a.Bezug</text>}
-                                    · aus @a.Quelle
+                                    @if (a.ErstelltAm is { } am) {<text> · von @(a.ErstelltVon ?? "automatisch") am @am.ToLocalTime().ToString("dd.MM.yyyy")</text>}
+                                    else {<text> · aus @a.Quelle</text>}
                                 </div>
                                 @if (a.Beschreibung is not null)
                                 {
@@ -123,13 +127,25 @@
                                         <span class="text">@n.Text</span>
                                     </a>
                                 }
+                                @if (a.Rechte is { Notiz: true } || a.Verlauf is not null || a.Neu)
+                                {
+                                    <AufgabeBegleitung AufgabeId="a.Id" Rechte="a.Rechte" Verlauf="a.Verlauf" Neu="a.Neu" Erledigt="a.Erledigt" Geaendert="AllesLadenAsync" />
+                                }
                             </div>
-                            @if (a.DarfBearbeiten)
+                            @if (a.DarfBearbeiten || a.DarfLoeschen || a.Rechte is { Uebernehmen: true })
                             {
                                 <div class="auf-akt">
-                                    @if (!a.Erledigt)
+                                    @if (a.Rechte is { Uebernehmen: true })
+                                    {
+                                        <button type="button" class="link" title="Aufgabe an mich nehmen — steht danach im Verlauf der Aufgabe" @onclick="() => AufgabeUebernehmenAsync(a)">Übernehmen</button>
+                                    }
+                                    @if (a.Rechte is { Auftrag: true })
                                     {
                                         <button type="button" class="link" title="Aufgabe bearbeiten" @onclick="() => AufgabeBearbeiten(a.Id)">Bearbeiten</button>
+                                    }
+                                    else if (a.Rechte is { Steuern: true })
+                                    {
+                                        <button type="button" class="link" title="Termin verschieben oder an jemand anderen weitergeben" @onclick="() => AufgabeBearbeiten(a.Id)">Verschieben / weitergeben</button>
                                     }
                                     @if (a.DarfLoeschen)
                                     {
@@ -1360,12 +1376,23 @@
         }
     }
 
+    private async Task AufgabeUebernehmenAsync(AufgabeEintrag aufgabe)
+    {
+        _fehler = null;
+        var antwort = await Http.PostAsync($"api/aufgaben/{aufgabe.Id}/uebernehmen", null);
+        var fehler = antwort.IsSuccessStatusCode ? null : await VorgangAnzeige.FehlerAsync(antwort);
+        await AllesLadenAsync();
+        _fehler = fehler ?? _fehler;
+        AufgabenSignal.Melden();
+    }
+
     private async Task AufgabeErledigtAsync(AufgabeEintrag aufgabe, bool erledigt)
     {
         var antwort = await Http.PutAsJsonAsync($"api/kunden/aufgaben/{aufgabe.Id}/erledigt", new ErledigtSetzen(erledigt));
-        if (!antwort.IsSuccessStatusCode)
-            _fehler = await antwort.Content.ReadAsStringAsync();
+        // Erst neu laden (setzt das Kästchen zurück), dann die Meldung zeigen — das Laden leert sie sonst
+        var fehler = antwort.IsSuccessStatusCode ? null : await VorgangAnzeige.FehlerAsync(antwort);
         await AllesLadenAsync();
+        _fehler = fehler ?? _fehler;
         AufgabenSignal.Melden();
     }
 

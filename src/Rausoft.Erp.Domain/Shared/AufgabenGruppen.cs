@@ -8,6 +8,8 @@ public static class AufgabenGruppen
     public const string Woche = "woche";
     public const string Spaeter = "spaeter";
     public const string Wartet = "wartet";
+    /// <summary>Nur unter „Von mir vergeben“: erledigt, vom Ersteller noch nicht gesehen.</summary>
+    public const string Erledigt = "erledigt";
 
     /// <param name="datum">Frist bzw. bei „Wartet auf Kunden" die Wiedervorlage.</param>
     /// <param name="wartetNoch">Wartet auf den Kunden und die Wiedervorlage ist noch nicht erreicht.</param>
@@ -25,6 +27,7 @@ public static class AufgabenGruppen
         Heute => 1,
         Woche => 2,
         Spaeter => 3,
+        Erledigt => 5,
         _ => 4,
     };
 }

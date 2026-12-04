@@ -1410,6 +1410,12 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<int?>("KundeId")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("NeuesFuerErstellerSeit")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("NeuesFuerZustaendigSeit")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("OdooId")
                         .HasColumnType("int");
 
@@ -1484,6 +1490,40 @@ namespace Rausoft.Erp.Data.Migrations
                     b.HasIndex("ZustaendigId", "Status");
 
                     b.ToTable("Aufgaben");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.AufgabenEreignis", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Art")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AufgabeId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MitarbeiterId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("Zeitpunkt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MitarbeiterId");
+
+                    b.HasIndex("AufgabeId", "Zeitpunkt");
+
+                    b.ToTable("AufgabenEreignisse");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Ausgangsmail", b =>
@@ -3440,6 +3480,24 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Navigation("ZustaendigBereich");
                 });
 
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.AufgabenEreignis", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Aufgabe", "Aufgabe")
+                        .WithMany("Ereignisse")
+                        .HasForeignKey("AufgabeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "Mitarbeiter")
+                        .WithMany()
+                        .HasForeignKey("MitarbeiterId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Aufgabe");
+
+                    b.Navigation("Mitarbeiter");
+                });
+
             modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Ausgangsmail", b =>
                 {
                     b.HasOne("Rausoft.Erp.Domain.Shared.Aktivitaet", "Aktivitaet")
@@ -3915,6 +3973,11 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Navigation("Anhaenge");
 
                     b.Navigation("Teilnehmer");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Aufgabe", b =>
+                {
+                    b.Navigation("Ereignisse");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Textbaustein", b =>

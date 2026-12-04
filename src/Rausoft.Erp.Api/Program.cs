@@ -77,6 +77,7 @@ builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHand
 builder.Services.AddScoped<WikiBerechtigung>();
 // Mitarbeiter-Datensatz zum Konto einmal je Request (Policies, Controller, Wiki) — SICHERHEIT.md Q3
 builder.Services.AddScoped<AngemeldeterMitarbeiter>();
+builder.Services.AddScoped<AufgabenDienst>();
 
 // Blazor WASM (eigener Dev-Port) darf die API in der Entwicklung aufrufen
 builder.Services.AddCors();

@@ -6,19 +6,26 @@
 @if (_auswahl is { } aw && _geladen)
 {
     <div class="erfassen">
-        <label>Aufgabe<input type="text" @bind="_titel" placeholder="z. B. Testzugang einrichten" maxlength="300" /></label>
+        @if (!_darfAuftrag)
+        {
+            <div class="hinweis-zeile">
+                Den Auftrag selbst (Titel, Art, Vorgang, Beschreibung) ändert nur, wer die Aufgabe angelegt hat.
+                Sie können den Termin verschieben und die Aufgabe weitergeben — beides steht danach sichtbar an der Aufgabe.
+            </div>
+        }
+        <label>Aufgabe<input type="text" @bind="_titel" placeholder="z. B. Testzugang einrichten" maxlength="300" disabled="@(!_darfAuftrag)" /></label>
         <div class="reihe">
             <label>Art
-                <select @bind="_art">
+                <select @bind="_art" disabled="@(!_darfAuftrag)">
                     @foreach (var art in Arten)
                     {
                         <option>@art</option>
                     }
                 </select>
             </label>
-            <label>Fällig<input type="date" @bind="_faellig" /></label>
+            <label>Fällig<input type="date" @bind="_faellig" disabled="@(!_darfSteuern)" /></label>
             <label>Zuständig
-                <select @bind="_zustaendig">
+                <select @bind="_zustaendig" disabled="@(!_darfSteuern)">
                     <option value="">— bitte wählen —</option>
                     @if (_bisherPerson is { } bp && aw.Mitarbeiter.All(m => m.Id != bp.Id))
                     {
@@ -35,7 +42,7 @@
                 </select>
             </label>
             <label>Vorgang
-                <select @bind="_vorgang">
+                <select @bind="_vorgang" disabled="@(!_darfAuftrag)">
                     <option value="">allgemein</option>
                     @if (_bisherVorgang is { } bv && aw.Vorgaenge.All(v => v.Schluessel != bv.Schluessel))
                     {
@@ -48,7 +55,11 @@
                 </select>
             </label>
         </div>
-        <label>Beschreibung<textarea @bind="_beschreibung" rows="3" maxlength="4000" placeholder="optional — was genau zu tun ist"></textarea></label>
+        <label>Beschreibung<textarea @bind="_beschreibung" rows="3" maxlength="4000" placeholder="optional — was genau zu tun ist" disabled="@(!_darfAuftrag)"></textarea></label>
+        @if (AufgabeId is not null)
+        {
+            <label>Anmerkung zur Änderung<input type="text" @bind="_anmerkung" maxlength="1000" placeholder="optional — z. B. warum der Termin verschoben wird; steht im Verlauf der Aufgabe" /></label>
+        }
         @if (_fehler is not null)
         {
             <div class="fehler" style="margin:0">@_fehler</div>
@@ -76,7 +87,8 @@ else if (_fehler is not null)
     private ErfassungsAuswahl? _auswahl;
     private bool _geladen, _speichert;
     private string? _fehler;
-    private string _titel = "", _art = "To-do", _zustaendig = "", _vorgang = "", _beschreibung = "";
+    private string _titel = "", _art = "To-do", _zustaendig = "", _vorgang = "", _beschreibung = "", _anmerkung = "";
+    private bool _darfAuftrag = true, _darfSteuern = true;
     private DateOnly? _faellig;
     private AuswahlEintrag? _bisherPerson;
     private VorgangAuswahl? _bisherVorgang;
@@ -90,8 +102,10 @@ else if (_fehler is not null)
             {
                 var a = await Http.GetFromJsonAsync<AufgabeDetail>($"api/kunden/aufgaben/{id}");
                 if (a is null) { _fehler = "Die Aufgabe gibt es nicht mehr."; return; }
+                _darfAuftrag = a.DarfAuftrag;
+                _darfSteuern = a.DarfSteuern;
                 _titel = a.Titel;
-                _art = string.IsNullOrWhiteSpace(a.Art) ? "To-do" : a.Art;
+                _art =string.IsNullOrWhiteSpace(a.Art) ? "To-do" : a.Art;
                 _faellig = a.Faellig;
                 _beschreibung = a.Beschreibung ?? "";
                 _zustaendig = a.ZustaendigId is { } m ? $"m:{m}" : a.ZustaendigBereichId is { } b ? $"b:{b}" : "";
@@ -125,7 +139,8 @@ else if (_fehler is not null)
         }
         var daten = new AufgabeAnlegen(_titel.Trim(), _art, _faellig,
             _zustaendig.StartsWith("m:") ? zid : null, _zustaendig.StartsWith("b:") ? zid : null,
-            string.IsNullOrEmpty(_vorgang) ? null : _vorgang, _beschreibung);
+            string.IsNullOrEmpty(_vorgang) ? null : _vorgang, _beschreibung,
+            AufgabeId is not null && !string.IsNullOrWhiteSpace(_anmerkung) ? _anmerkung : null);
         _speichert = true;
         try
         {

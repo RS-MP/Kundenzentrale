@@ -55,6 +55,19 @@ public class Aufgabe
     public int? ErledigtVonId { get; set; }
     public Mitarbeiter? ErledigtVon { get; set; }
 
+    /// <summary>Verlauf an der Aufgabe: Änderungen, Weitergaben, Notizen.</summary>
+    public List<AufgabenEreignis> Ereignisse { get; set; } = [];
+
+    /// <summary>
+    /// Seit wann an der Aufgabe etwas passiert ist, das der Ersteller noch nicht gesehen hat
+    /// (erledigt, verschoben, weitergegeben, zurückgegeben, Notiz) — Kennzeichen „Neu“ unter
+    /// „Von mir vergeben“, bis er „Gesehen“ klickt oder selbst an der Aufgabe handelt.
+    /// </summary>
+    public DateTime? NeuesFuerErstellerSeit { get; set; }
+
+    /// <summary>Dasselbe für den Zuständigen: neu zugewiesen, Auftrag geändert, Notiz.</summary>
+    public DateTime? NeuesFuerZustaendigSeit { get; set; }
+
     // --- Vorgangsschritt (nur gesetzt, wenn die Aufgabe zu einem Vorgang gehört) -------
 
     public int? VorgangId { get; set; }

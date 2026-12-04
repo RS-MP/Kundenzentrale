@@ -1248,6 +1248,24 @@ table.vg-editor select { max-width: 190px; }
 table.vg-editor .nr { color: var(--muted); font-weight: 600; width: 28px; }
 
 /* Meine Aufgaben: Gruppen nach Fälligkeit, eine Zeile je Aufgabe */
+/* Verlauf und Handlungen an einer Aufgabe (AufgabeBegleitung) — in der Akte und unter „Meine Aufgaben“ */
+.auf-begl { margin-top: 4px; font-size: 12.5px; }
+.auf-ereignis { display: block; margin-top: 4px; padding: 4px 8px; border-left: 3px solid var(--border-strong); background: var(--surface2); border-radius: 0 6px 6px 0; }
+.auf-ereignis.neu { border-left-color: var(--accent); background: var(--accent-soft); }
+.auf-ereignis .kopf { display: block; color: var(--muted); font-size: 11.5px; }
+.auf-ereignis .text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.auf-begl-akt { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.auf-begl-akt:empty { display: none; }
+.auf-begl-eingabe { display: grid; gap: 6px; margin-top: 6px; max-width: 640px; }
+.auf-begl-eingabe textarea { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--ink); resize: vertical; }
+.auf-begl-eingabe .knoepfe { display: flex; gap: 6px; justify-content: flex-end; }
+.pill.neu { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.auf-zeile .titel .pill { font-size: 11px; margin-left: 6px; vertical-align: 1px; }
+.abzeichen.neues { color: var(--accent); border-color: var(--accent); white-space: nowrap; }
+.abzeichen + .abzeichen { margin-left: 4px; }
+.erfassen .hinweis-zeile { font-size: 12.5px; color: var(--ink2); }
+.ma-beschreibung { font-size: 12.5px; color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+
 .ma-gruppe { margin-bottom: 16px; }
 .ma-gruppe + .ma-gruppe { margin-top: 0; }
 .ma-zeile { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 4px 14px; padding: 11px 16px; border-bottom: 1px solid var(--border); align-items: start; }

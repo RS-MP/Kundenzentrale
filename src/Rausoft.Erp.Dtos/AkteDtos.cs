@@ -57,7 +57,15 @@ public record AufgabeEintrag(
     /// <summary>In der Kundenzentrale angelegt, ohne Vorgang (AufgabenRegeln).</summary>
     bool DarfBearbeiten = false,
     /// <summary>Wie <see cref="DarfBearbeiten"/>, dazu angelegt von mir, bei mir oder ich bin Admin.</summary>
-    bool DarfLoeschen = false);
+    bool DarfLoeschen = false,
+    /// <summary>Was der Betrachter an der Aufgabe darf; leer bei Vorgangsschritten.</summary>
+    AufgabeRechte? Rechte = null,
+    string? ErstelltVon = null,
+    DateTime? ErstelltAm = null,
+    /// <summary>An der Aufgabe ist etwas passiert, das der Betrachter noch nicht gesehen hat.</summary>
+    bool Neu = false,
+    /// <summary>Verlauf an der Aufgabe, das Neueste zuerst.</summary>
+    List<AufgabeEreignisEintrag>? Verlauf = null);
 
 public record VorgangNachricht(DateTime Zeitpunkt, string? Von, string Betreff, string Text);
 
@@ -66,7 +74,9 @@ public record VorgangNachricht(DateTime Zeitpunkt, string? Von, string Betreff, 
 /// oder <paramref name="ZustaendigBereichId"/> (Pool).
 /// </summary>
 public record AufgabeAnlegen(string Titel, string? Art, DateOnly? Faellig, int? ZustaendigId, int? ZustaendigBereichId, string? Vorgang,
-    string? Beschreibung = null);
+    string? Beschreibung = null,
+    /// <summary>Nur beim Ändern: warum (z. B. weshalb der Termin verschoben wird) — steht im Verlauf der Aufgabe.</summary>
+    string? Anmerkung = null);
 
 /// <summary>Eine Aufgabe zum Bearbeiten (nur in der Kundenzentrale angelegte, ohne Vorgang).</summary>
 public record AufgabeDetail(
@@ -82,7 +92,10 @@ public record AufgabeDetail(
     string? Zustaendig,
     /// <summary>Strang-Schlüssel und Name des Vorgangs aus dem Verlauf.</summary>
     string? Vorgang,
-    string? Bezug);
+    string? Bezug,
+    /// <summary>Titel, Beschreibung, Art und Vorgang änderbar (Ersteller oder Admin) — sonst nur Termin und Zuständigkeit.</summary>
+    bool DarfAuftrag = true,
+    bool DarfSteuern = true);
 
 public record ErledigtSetzen(bool Erledigt);
 

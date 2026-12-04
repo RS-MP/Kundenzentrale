@@ -20,21 +20,26 @@
         <span class="seg" style="margin-left:0">
             <button class="@(_sicht == "meine" ? "an" : "")" @onclick='() => SichtAsync("meine")'>Meine &amp; Pool</button>
             <button class="@(_sicht == "bereich" ? "an" : "")" @onclick='() => SichtAsync("bereich")'>Ganzer Bereich</button>
+            <button class="@(_sicht == "vergeben" ? "an" : "")" title="Aufgaben, die Sie angelegt haben und die bei anderen liegen — mit allem, was dort passiert ist"
+                    @onclick='() => SichtAsync("vergeben")'>Von mir vergeben</button>
         </span>
-        <label class="vg-schalter">Bereich
-            <select value="@(d.BereichId ?? 0)" @onchange="BereichAsync">
-                <option value="0">— keiner —</option>
-                @foreach (var b in d.Bereiche)
-                {
-                    <option value="@b.Id">@b.Name@(b.Id == d.MeinBereichId ? " (mein Bereich)" : "")</option>
-                }
-            </select>
-        </label>
+        @if (_sicht != "vergeben")
+        {
+            <label class="vg-schalter">Bereich
+                <select value="@(d.BereichId ?? 0)" @onchange="BereichAsync">
+                    <option value="0">— keiner —</option>
+                    @foreach (var b in d.Bereiche)
+                    {
+                        <option value="@b.Id">@b.Name@(b.Id == d.MeinBereichId ? " (mein Bereich)" : "")</option>
+                    }
+                </select>
+            </label>
+        }
         <span style="flex:1"></span>
         <span class="neben">@d.Aufgaben.Count @(d.Aufgaben.Count == 1 ? "Aufgabe" : "Aufgaben")</span>
     </div>
 
-    @if (d.MeinBereichId is null && _bereichId is null)
+    @if (d.MeinBereichId is null && _bereichId is null && _sicht != "vergeben")
     {
         <div class="zert-warnung">
             Ihnen ist noch kein Bereich zugeordnet — deshalb sehen Sie keinen Pool. Ein Admin trägt den Bereich unter
@@ -45,7 +50,9 @@
     @if (d.Aufgaben.Count == 0)
     {
         <div class="karte"><div class="leer-hinweis">
-            @(_sicht == "meine" ? "Nichts offen — weder bei Ihnen noch unbesetzt im Pool." : "Im Bereich ist nichts offen.")
+            @(_sicht == "meine" ? "Nichts offen — weder bei Ihnen noch unbesetzt im Pool."
+                : _sicht == "vergeben" ? "Von Ihnen ist nichts bei anderen offen, und es gibt nichts Neues zu Ihren Aufgaben."
+                : "Im Bereich ist nichts offen.")
         </div></div>
     }
     @foreach (var (gruppe, titel) in Gruppen)
@@ -75,6 +82,7 @@
                     <div class="ma-haupt">
                         <div class="ma-titel">
                             @a.Titel
+                            @if (a.Neu) { <span class="pill neu" title="Hier hat sich etwas getan, das Sie noch nicht gesehen haben">Neu</span> }
                             @if (a.Status is "inarbeit") { <span class="pill">in Arbeit</span> }
                             @if (a.Status is "wiedervorlage") { <span class="pill">Wiedervorlage erreicht</span> }
                             @if (a.Status is "rueckfrage") { <span class="pill">Rückfrage</span> }
@@ -102,7 +110,15 @@
                                 <span>@(a.ZustaendigId == d.IchId ? "bei mir" : a.Zustaendig ?? "niemand zugeordnet")</span>
                             }
                             @if (a.Quelle == "Odoo") { <span class="trenn">·</span><span>aus Odoo</span> }
+                            @if (a.ErstelltAm is { } am)
+                            {
+                                <span class="trenn">·</span><span>von @(a.ErstelltVon is null ? "automatisch" : a.ErstelltVon) am @am.ToLocalTime().ToString("dd.MM.yyyy")</span>
+                            }
                         </div>
+                        @if (a.Beschreibung is not null && a.VorgangId is null)
+                        {
+                            <div class="ma-beschreibung">@a.Beschreibung</div>
+                        }
                         @if (a.VorgangHinweis is not null)
                         {
                             <div class="vg-hinweis-zeile" style="max-width:none" title="@a.VorgangHinweis">⚠ <span>@a.VorgangHinweis</span></div>
@@ -113,27 +129,41 @@
                             var sperre = hinweis.StartsWith("🔒");
                             <div class="vg-hinweis-zeile @(sperre ? "sperre" : "")" style="max-width:none" title="@(sperre ? "Sperre am Kunden" : "Hinweis am Kunden"): @hinweis">@(sperre ? "" : "⚠ ")<span>@hinweis</span></div>
                         }
+                        @if (a.VorgangId is null && (a.Rechte is { Notiz: true } || a.Verlauf is not null || a.Neu))
+                        {
+                            <AufgabeBegleitung AufgabeId="a.Id" Rechte="a.Rechte" Verlauf="a.Verlauf" Neu="a.Neu" Erledigt="@(a.Status == "erledigt")" Geaendert="LadenAsync" />
+                        }
                         @if (_offenId == a.Id && _meldung is not null)
                         {
                             <div class="fehler" style="margin:6px 0 0; padding:6px 10px">@_meldung</div>
                         }
                     </div>
                     <div class="ma-akt">
-                        @if (a.ZustaendigId != d.IchId)
+                        @* Vorgangsschritte (ohne Rechte) regelt der Vorgang; sonst gilt, was der Server erlaubt *@
+                        @if (a.Rechte is { } r ? r.Uebernehmen : a.ZustaendigId != d.IchId)
                         {
-                            <button class="knopf sekundaer klein" disabled="@_sende" @onclick="() => UebernehmenAsync(a)">Übernehmen</button>
+                            <button class="knopf sekundaer klein" disabled="@_sende" title="Aufgabe an mich nehmen" @onclick="() => UebernehmenAsync(a)">Übernehmen</button>
                         }
                         @if (a.VorgangId is { } vid && (a.Pflichtfeld is not null || a.Status == "wartet"))
                         {
                             <a class="knopf sekundaer klein" href="vorgaenge/@vid">Im Vorgang …</a>
                         }
-                        else
+                        else if (a.Status == "erledigt")
+                        {
+                            @if (a.Rechte is { Erledigen: true })
+                            {
+                                <button class="knopf sekundaer klein" disabled="@_sende" title="Aufgabe wieder öffnen — sie geht zurück an den Zuständigen" @onclick="() => WiederOeffnenAsync(a)">Wieder öffnen</button>
+                            }
+                        }
+                        else if (a.Rechte is null or { Erledigen: true })
                         {
                             <button class="knopf klein" style="color:var(--knopf-text)" disabled="@_sende" @onclick="() => ErledigtAsync(a)">Erledigt</button>
                         }
                         @if (a.DarfBearbeiten && a.KundeId is not null)
                         {
-                            <button class="knopf sekundaer klein" title="Aufgabe bearbeiten" @onclick="() => _bearbeite = _bearbeite == a.Id ? null : a.Id">Bearbeiten</button>
+                            var nurSteuern = a.Rechte is { Auftrag: false };
+                            <button class="knopf sekundaer klein" title="@(nurSteuern ? "Termin verschieben oder an jemand anderen weitergeben" : "Aufgabe bearbeiten")"
+                                    @onclick="() => _bearbeite = _bearbeite == a.Id ? null : a.Id">@(nurSteuern ? "Verschieben / weitergeben" : "Bearbeiten")</button>
                         }
                         @if (a.DarfLoeschen)
                         {
@@ -159,6 +189,7 @@ else if (_fehler is null)
     [
         ("ueberfaellig", "Überfällig"), ("heute", "Heute fällig"), ("woche", "Nächste 7 Tage"),
         ("spaeter", "Später oder ohne Datum"), ("wartet", "Wartet auf Kunden"),
+        ("erledigt", "Erledigt — von Ihnen noch nicht gesehen"),
     ];
 
     private AufgabenUebersicht? _daten;
@@ -205,6 +236,9 @@ else if (_fehler is null)
     private Task ErledigtAsync(AufgabeZeile a) => SendenAsync(a, a.VorgangId is not null
         ? Http.PostAsJsonAsync($"api/vorgaenge/schritte/{a.Id}/erledigt", new SchrittErledigen(null, null))
         : Http.PutAsJsonAsync($"api/kunden/aufgaben/{a.Id}/erledigt", new ErledigtSetzen(true)));
+
+    private Task WiederOeffnenAsync(AufgabeZeile a) =>
+        SendenAsync(a, Http.PutAsJsonAsync($"api/kunden/aufgaben/{a.Id}/erledigt", new ErledigtSetzen(false)));
 
     private async Task LoeschenAsync(AufgabeZeile a)
     {

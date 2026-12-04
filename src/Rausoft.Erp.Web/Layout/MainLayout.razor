@@ -22,6 +22,11 @@
                     <span class="abzeichen @(az.Ueberfaellig > 0 ? "kritisch" : "")"
                           title="@(az.FaelligBisHeute) bis heute fällig@(az.Ueberfaellig > 0 ? $", davon {az.Ueberfaellig} überfällig" : "") — bei Ihnen oder im Pool Ihres Bereichs">@az.FaelligBisHeute</span>
                 }
+                @if (_aufgaben is { Neues: > 0 } an)
+                {
+                    <span class="abzeichen neues"
+                          title="@(an.Neues == 1 ? "An einer Aufgabe" : $"An {an.Neues} Aufgaben") hat sich etwas getan: neu für Sie, geändert, oder von Ihnen vergeben und erledigt, verschoben, zurückgegeben">@an.Neues neu</span>
+                }
             </NavLink>
             <NavLink href="kunden">
                 <svg class="ikone" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="5" r="2.6"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg>

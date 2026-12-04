@@ -16,13 +16,14 @@ namespace Rausoft.Erp.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/aufgaben")]
-public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter angemeldet) : ControllerBase
+public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter angemeldet, Dienste.AufgabenDienst aufgaben) : ControllerBase
 {
     private const int MaxZeilen = 500;
 
     private static DateOnly Heute => DateOnly.FromDateTime(DateTime.Now);
 
-    /// <param name="sicht">"meine" = bei mir + unbesetzt im Pool; "bereich" = alles Offene im Bereich.</param>
+    /// <param name="sicht">"meine" = bei mir + unbesetzt im Pool; "bereich" = alles Offene im Bereich;
+    /// "vergeben" = was ich angelegt habe und bei anderen liegt, dazu Erledigtes, das ich noch nicht gesehen habe.</param>
     /// <param name="bereichId">Anderer Bereich als der eigene (z. B. Vertretung); leer = eigener.</param>
     [HttpGet]
     public async Task<ActionResult<AufgabenUebersicht>> Liste(
@@ -33,8 +34,15 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
             : await db.Mitarbeiter.Where(m => m.Id == ich).Select(m => m.BereichId).FirstOrDefaultAsync(ct);
         var bereich = bereichId ?? meinBereich;
 
-        var abfrage = db.Aufgaben.AsNoTracking().Where(Aufgabe.IstOffen);
-        abfrage = sicht == "bereich"
+        var abfrage = db.Aufgaben.AsNoTracking();
+        abfrage = sicht == "vergeben"
+            ? abfrage.Where(a => ich != null && a.ErstelltVonId == ich && a.VorgangId == null && a.OdooId == null
+                                 && a.Status != AufgabenStatus.Entfallen
+                                 && ((a.Status != AufgabenStatus.Erledigt && (a.ZustaendigId == null || a.ZustaendigId != ich))
+                                     || a.NeuesFuerErstellerSeit != null))
+            : abfrage.Where(Aufgabe.IstOffen);
+        abfrage = sicht == "vergeben" ? abfrage
+            : sicht == "bereich"
             ? abfrage.Where(a => bereich != null
                                  && (a.ZustaendigBereichId == bereich
                                      || (a.ZustaendigBereichId == null && a.Zustaendig != null && a.Zustaendig.BereichId == bereich)))
@@ -48,6 +56,8 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
             {
                 a.Id, a.Titel, a.Art, a.Beschreibung, a.KundeId, a.Faellig, a.Wiedervorlage, a.Status,
                 a.ZustaendigId, a.ZustaendigBereichId, a.VorgangId, a.Pflichtfeld, a.Bezug, a.Quelle, a.ZustaendigName, a.ErstelltVonId, a.OdooId,
+                a.ErstelltAm, a.NeuesFuerErstellerSeit, a.NeuesFuerZustaendigSeit,
+                ErstelltVon = a.ErstelltVon != null ? a.ErstelltVon.Anzeigename : null,
                 Kunde = a.Kunde != null ? a.Kunde.Firmenname : null,
                 Kundennummer = a.Kunde != null ? a.Kunde.Kundennummer : null,
                 Zustaendig = a.Zustaendig != null ? a.Zustaendig.Anzeigename : null,
@@ -78,17 +88,22 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
         }
 
         var heute = Heute;
-        var istAdmin = await angemeldet.HatRolleAsync(MitarbeiterRolle.Admin, ct);
+        var betrachter = await aufgaben.BetrachterAsync(ct);
+        var verlauf = await aufgaben.VerlaufAsync(roh.Where(a => a.VorgangId == null).Select(a => a.Id).ToList(), ct);
         var zeilen = roh.Select(a =>
         {
+            var lage = new AufgabenLage(a.VorgangId, a.OdooId, a.ErstelltVonId, a.ZustaendigId, a.ZustaendigBereichId, a.PersonBereichId);
+            var erledigt = a.Status == AufgabenStatus.Erledigt;
+            var rechte = a.VorgangId is null ? Dienste.AufgabenDienst.Rechte(lage, betrachter, erledigt) : null;
             var wartet = a.Status == AufgabenStatus.WartetAufKunden;
             var datum = wartet ? a.Wiedervorlage ?? a.Faellig : a.Faellig;
             var wartetNoch = wartet && (a.Wiedervorlage is null || a.Wiedervorlage > heute);
             return new AufgabeZeile(
                 a.Id, a.Titel, a.Art, a.Beschreibung, a.KundeId, a.Kunde, a.Kundennummer,
-                datum, AufgabenGruppen.Gruppe(datum, wartetNoch, heute),
+                datum, erledigt ? AufgabenGruppen.Erledigt : AufgabenGruppen.Gruppe(datum, wartetNoch, heute),
                 a.Status switch
                 {
+                    AufgabenStatus.Erledigt => "erledigt",
                     AufgabenStatus.InArbeit => "inarbeit",
                     AufgabenStatus.WartetAufKunden => wartetNoch ? "wartet" : "wiedervorlage",
                     AufgabenStatus.Rueckfrage => "rueckfrage",
@@ -100,9 +115,14 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
                 a.ZustaendigId is null && a.ZustaendigBereichId is not null,
                 a.VorgangId, a.Vorgang, a.Hinweis, a.Pflichtfeld, a.Bezug,
                 a.Quelle == AktivitaetsQuelle.OdooImport ? "Odoo" : "Kundenzentrale",
-                AufgabenRegeln.DarfAendern(a.VorgangId, a.OdooId),
-                AufgabenRegeln.DarfLoeschen(a.VorgangId, a.OdooId, a.ErstelltVonId, a.ZustaendigId, ich, istAdmin),
-                HinweiseZu(a.KundeId));
+                rechte is { Auftrag: true } or { Steuern: true },
+                rechte is { Loeschen: true },
+                HinweiseZu(a.KundeId),
+                rechte,
+                a.ErstelltVon,
+                a.VorgangId is null && a.OdooId is null ? a.ErstelltAm : null,
+                a.VorgangId is null && Dienste.AufgabenDienst.NeuFuer(lage, betrachter, erledigt, a.NeuesFuerErstellerSeit, a.NeuesFuerZustaendigSeit),
+                verlauf[a.Id].ToList() is { Count: > 0 } v ? v : null);
         })
             .OrderBy(z => AufgabenGruppen.Reihenfolge(z.Gruppe))
             .ThenBy(z => z.Faellig ?? DateOnly.MaxValue)
@@ -129,7 +149,13 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
             .Select(a => a.Status == AufgabenStatus.WartetAufKunden ? a.Wiedervorlage : a.Faellig)
             .Where(d => d != null && d <= heute)
             .ToListAsync(ct);
-        return Ok(new AufgabenZaehler(daten.Count, daten.Count(d => d < heute)));
+        // Neues für mich: von mir vergeben und dort hat sich etwas getan — oder bei mir (bzw. im Pool) neu oder geändert
+        var neues = await db.Aufgaben.AsNoTracking()
+            .Where(a => a.VorgangId == null && a.OdooId == null && a.Status != AufgabenStatus.Entfallen)
+            .CountAsync(a => (a.ErstelltVonId == ich && a.NeuesFuerErstellerSeit != null)
+                             || (a.NeuesFuerZustaendigSeit != null && a.Status != AufgabenStatus.Erledigt
+                                 && (a.ZustaendigId == ich || (a.ZustaendigId == null && bereich != null && a.ZustaendigBereichId == bereich))), ct);
+        return Ok(new AufgabenZaehler(daten.Count, daten.Count(d => d < heute), neues));
     }
 
     /// <summary>Aufgabe (ohne Vorgang) selbst übernehmen — Vorgangsschritte laufen über api/vorgaenge.</summary>
@@ -143,13 +169,101 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
             return BadRequest("Vorgangsschritte bitte über den Vorgang übernehmen.");
         if (aufgabe.Status is AufgabenStatus.Erledigt or AufgabenStatus.Entfallen)
             return BadRequest("Die Aufgabe ist schon erledigt.");
-        var ich = await angemeldet.IdAsync(ct);
-        if (ich is null)
+        var betrachter = await aufgaben.BetrachterAsync(ct);
+        if (betrachter.Id is null)
             return BadRequest("Kein Mitarbeiter-Datensatz zum angemeldeten Konto.");
-        aufgabe.ZustaendigId = ich;
+        var lage = await aufgaben.LageAsync(aufgabe, ct);
+        if (aufgabe.ZustaendigId == betrachter.Id)
+            return BadRequest("Die Aufgabe liegt schon bei Ihnen.");
+        if (!AufgabenRegeln.DarfUebernehmen(lage, betrachter))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                "Übernehmen können Sie Aufgaben aus dem Pool Ihres Bereichs, von Kollegen Ihres Bereichs und selbst vergebene.");
+        var von = await aufgaben.ZustaendigTextAsync(aufgabe.ZustaendigId, aufgabe.ZustaendigBereichId, aufgabe.ZustaendigName, ct);
+        aufgabe.ZustaendigId = betrachter.Id;
+        aufgabe.ZustaendigBereichId = null;
         aufgabe.ZustaendigName = null;
         aufgabe.Status = AufgabenStatus.InArbeit;
+        if (AufgabenRegeln.IstEigene(lage))
+            aufgaben.Vermerken(aufgabe, betrachter, AufgabenEreignisArt.Uebernommen, $"Übernommen von {von}");
         await db.SaveChangesAsync(ct);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Statt zu löschen: Der Zuständige gibt die Aufgabe mit Begründung an den zurück, der sie angelegt hat.
+    /// </summary>
+    [HttpPost("{id:int}/zurueckgeben")]
+    public async Task<IActionResult> Zurueckgeben(int id, AufgabeNotiz notiz, CancellationToken ct)
+    {
+        var (aufgabe, fehler) = await OffeneEigeneAsync(id, ct);
+        if (aufgabe is null)
+            return fehler!;
+        if (TextPruefen(notiz.Text, "Bitte kurz begründen, warum die Aufgabe zurückgeht.") is { } textFehler)
+            return BadRequest(textFehler);
+        var betrachter = await aufgaben.BetrachterAsync(ct);
+        if (!AufgabenRegeln.DarfZurueckgeben(await aufgaben.LageAsync(aufgabe, ct), betrachter))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                "Zurückgeben kann, bei wem die Aufgabe liegt — an den, der sie angelegt hat.");
+        if (!await db.Mitarbeiter.AnyAsync(m => m.Id == aufgabe.ErstelltVonId && m.Aktiv, ct))
+            return BadRequest("Wer die Aufgabe angelegt hat, ist nicht mehr aktiv — bitte an jemand anderen weitergeben.");
+        aufgabe.ZustaendigId = aufgabe.ErstelltVonId;
+        aufgabe.ZustaendigBereichId = null;
+        aufgabe.ZustaendigName = null;
+        aufgabe.Status = AufgabenStatus.Offen;
+        aufgabe.NeuesFuerZustaendigSeit = null;
+        aufgaben.Vermerken(aufgabe, betrachter, AufgabenEreignisArt.Zurueckgegeben, notiz.Text.Trim());
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    /// <summary>Notiz oder Rückfrage an der Aufgabe — jeder aktive Mitarbeiter, sichtbar für alle.</summary>
+    [HttpPost("{id:int}/notiz")]
+    public async Task<IActionResult> Notiz(int id, AufgabeNotiz notiz, CancellationToken ct)
+    {
+        var (aufgabe, fehler) = await OffeneEigeneAsync(id, ct);
+        if (aufgabe is null)
+            return fehler!;
+        if (TextPruefen(notiz.Text, "Bitte einen Text eingeben.") is { } textFehler)
+            return BadRequest(textFehler);
+        var betrachter = await aufgaben.BetrachterAsync(ct);
+        if (betrachter.Id is null)
+            return BadRequest("Kein Mitarbeiter-Datensatz zum angemeldeten Konto.");
+        aufgaben.Vermerken(aufgabe, betrachter, AufgabenEreignisArt.Notiz, notiz.Text.Trim());
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    /// <summary>„Gesehen“: nimmt das Kennzeichen „Neu“ für den Betrachter weg (auch an erledigten Aufgaben).</summary>
+    [HttpPost("{id:int}/gesehen")]
+    public async Task<IActionResult> Gesehen(int id, CancellationToken ct)
+    {
+        var aufgabe = await db.Aufgaben.FirstOrDefaultAsync(a => a.Id == id && a.VorgangId == null, ct);
+        if (aufgabe is null)
+            return NotFound();
+        aufgaben.Gesehen(aufgabe, await aufgaben.LageAsync(aufgabe, ct), await aufgaben.BetrachterAsync(ct));
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    private const int MaxNotiz = 4000;
+
+    private static string? TextPruefen(string? text, string leer) =>
+        string.IsNullOrWhiteSpace(text) ? leer
+        : text.Length > MaxNotiz ? $"Der Text ist zu lang (höchstens {MaxNotiz} Zeichen)."
+        : null;
+
+    /// <summary>Offene, in der Kundenzentrale angelegte Aufgabe ohne Vorgang — nur an denen gibt es Notizen und Rückgaben.</summary>
+    private async Task<(Aufgabe? Aufgabe, IActionResult? Fehler)> OffeneEigeneAsync(int id, CancellationToken ct)
+    {
+        var aufgabe = await db.Aufgaben.FirstOrDefaultAsync(a => a.Id == id && a.Status != AufgabenStatus.Entfallen, ct);
+        if (aufgabe is null)
+            return (null, NotFound());
+        if (aufgabe.VorgangId is not null)
+            return (null, BadRequest("Vorgangsschritte werden im Vorgang bearbeitet."));
+        if (aufgabe.OdooId is not null)
+            return (null, BadRequest("Aus Odoo übernommene Aufgaben werden in Odoo gepflegt."));
+        if (aufgabe.Status == AufgabenStatus.Erledigt)
+            return (null, BadRequest("Die Aufgabe ist erledigt — bitte erst wieder öffnen."));
+        return (aufgabe, null);
     }
 }
