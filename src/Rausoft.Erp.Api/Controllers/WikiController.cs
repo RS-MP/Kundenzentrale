@@ -18,29 +18,6 @@ public class WikiController(ErpDbContext db, Dienste.WikiBerechtigung berechtigu
     Dienste.AngemeldeterMitarbeiter angemeldet)
     : ControllerBase
 {
-    /// <summary>Regionen in Anzeigereihenfolge — DE und EU zuerst, dann nach Bedeutung für unsere Kunden.</summary>
-    internal static readonly (string Code, string Name)[] Regionen =
-    [
-        ("DE", "Deutschland"),
-        ("EU", "Europäische Union"),
-        ("UN", "Vereinte Nationen"),
-        ("US", "USA"),
-        ("GB", "Vereinigtes Königreich"),
-        ("CH", "Schweiz"),
-        ("AT", "Österreich"),
-        ("FR", "Frankreich"),
-        ("BE", "Belgien"),
-        ("NL", "Niederlande"),
-        ("PL", "Polen"),
-        ("CZ", "Tschechien"),
-        ("CA", "Kanada"),
-        ("AU", "Australien"),
-        ("JP", "Japan"),
-        ("CN", "China"),
-        ("SG", "Singapur"),
-        ("INT", "Internationale Organisationen"),
-    ];
-
     /// <summary>Wiki-Themen nach Bereich für die Startseite — mit dem Hinweis, ob der Benutzer sie pflegen darf.</summary>
     [HttpGet("themen")]
     public async Task<ActionResult<List<WikiThemaUebersicht>>> Themen(CancellationToken ct)
@@ -74,10 +51,9 @@ public class WikiController(ErpDbContext db, Dienste.WikiBerechtigung berechtigu
             .Include(s => s.Verantwortlich).Include(s => s.Vertreter).Include(s => s.GeaendertVon)
             .ToListAsync(ct);
 
-        var reihenfolge = Regionen.Select((r, i) => (r.Code, i)).ToDictionary(x => x.Code, x => x.i);
         var pakete = await PaketeJeListeAsync(ct);
         var eintraege = listen
-            .OrderBy(s => reihenfolge.GetValueOrDefault(s.Region, int.MaxValue))
+            .OrderBy(s => SanktionslistenRegionen.Rang(s.Region))
             .ThenByDescending(s => s.Standardumfang)
             .ThenBy(s => s.Kuerzel ?? s.Name, StringComparer.OrdinalIgnoreCase)
             .Select(s => NachEintrag(s) with { Pakete = pakete.GetValueOrDefault(s.Kuerzel ?? "") })
@@ -93,7 +69,7 @@ public class WikiController(ErpDbContext db, Dienste.WikiBerechtigung berechtigu
             .ToList();
 
         return Ok(new SanktionslistenKatalog(eintraege, await DarfBearbeitenAsync(ct),
-            Regionen.Select(r => new RegionEintrag(r.Code, r.Name)).ToList(), standardprozesse));
+            SanktionslistenRegionen.Alle.Select(r => new RegionEintrag(r.Code, r.Name, r.Bevorzugt)).ToList(), standardprozesse));
     }
 
     /// <summary>Standardprozess einer Importart setzen (leer = entfernen).</summary>
@@ -433,7 +409,7 @@ public class WikiController(ErpDbContext db, Dienste.WikiBerechtigung berechtigu
     {
         if (string.IsNullOrWhiteSpace(d.Name))
             return "Der Name darf nicht leer sein.";
-        if (!Regionen.Any(r => r.Code == d.Region))
+        if (!SanktionslistenRegionen.IstBekannt(d.Region))
             return $"Unbekannte Region '{d.Region}'.";
         if (!Enum.TryParse<SanktionslistenImport>(d.Import, out var import))
             return $"Unbekannte Importart '{d.Import}'.";
@@ -484,7 +460,7 @@ public class WikiController(ErpDbContext db, Dienste.WikiBerechtigung berechtigu
         "Sanktionslisten pflegen dürfen Admin, Compliance und Wiki-Redakteure mit Freigabe für dieses Thema (Administration → Benutzer & Rollen).");
 
     private static SanktionslisteEintrag NachEintrag(Sanktionsliste s) => new(
-        s.Id, s.Region, Regionen.FirstOrDefault(r => r.Code == s.Region).Name ?? s.Region,
+        s.Id, s.Region, SanktionslistenRegionen.Name(s.Region),
         s.Kuerzel, s.Name, s.BezeichnungIntern, s.Aliase, s.Beschreibung, s.Relevanz, s.Art, s.Herausgeber,
         s.Geltungsbereich, s.Standardumfang, s.DownloadUrl, s.Import.ToString(), s.ImportHinweis,
         s.VerantwortlichId, s.Verantwortlich?.Anzeigename, s.VertreterId, s.Vertreter?.Anzeigename,

@@ -43,7 +43,8 @@ public record StandardprozessEintrag(string Import, string? Text, DateTime? Geae
 
 public record StandardprozessSpeichern(string? Text);
 
-public record RegionEintrag(string Code, string Name);
+// Bevorzugt = häufig gebrauchte Region (steht in der Auswahl oben), sonst eines der übrigen Länder
+public record RegionEintrag(string Code, string Name, bool Bevorzugt = false);
 
 /// <summary>Anlegen/Ändern einer Sanktionsliste.</summary>
 public record SanktionslisteSpeichern(

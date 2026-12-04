@@ -487,6 +487,13 @@ Verantwortlichen, sobald SMTP eingerichtet ist (heute nur In-App-Hinweis).
 Bearbeitungsfenster einer Sanktionsliste „Löschen …" mit Rückfrage (Redaktion/
 Compliance/Admin); echte, nicht mehr geltende Listen weiterhin nur „eingestellt".
 
+**Alle Länder wählbar** (04.12.2026, MP: Ukraine fehlte und ließ sich nicht
+ergänzen): Die Auswahl „Land / Region" bietet jetzt alle Länder nach ISO 3166
+mit deutschem Namen — oben „Häufig" in fester Reihenfolge (neu dabei: Ukraine),
+darunter „Weitere Länder (A–Z)". Name steht vorn, Tippen springt zum Land. Kein
+Anlegen nötig, keine Datenbankänderung (`Domain/Wiki/SanktionslistenRegionen`);
+ein Land erscheint im Katalog, sobald die erste Liste dafür erfasst ist.
+
 Status: umgesetzt · Pflege der Inhalte offen · Dokument-Freigabe über das Wiki offen · E-Mail-Benachrichtigung offen (SMTP)
 
 ## Nr. 23 · SSL-Zertifikate aller Server mit Ablauf-Erinnerung (2026-10-21, MP)

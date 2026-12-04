@@ -291,11 +291,20 @@ else
                 <div class="formular">
                     <label>
                         Land / Region
+                        @* Name vorn, damit Tippen im Feld zum Land springt (z. B. „U“ → Ukraine) *@
                         <select @bind="_bearbeitung.Region">
-                            @foreach (var region in _katalog!.Regionen)
-                            {
-                                <option value="@region.Code">@region.Code · @region.Name</option>
-                            }
+                            <optgroup label="Häufig">
+                                @foreach (var region in _katalog!.Regionen.Where(r => r.Bevorzugt))
+                                {
+                                    <option value="@region.Code">@region.Name · @region.Code</option>
+                                }
+                            </optgroup>
+                            <optgroup label="Weitere Länder (A–Z)">
+                                @foreach (var region in _katalog!.Regionen.Where(r => !r.Bevorzugt))
+                                {
+                                    <option value="@region.Code">@region.Name · @region.Code</option>
+                                }
+                            </optgroup>
                         </select>
                     </label>
                     <label>Kürzel<input type="text" @bind="_bearbeitung.Kuerzel" placeholder="z. B. SDN" /></label>
