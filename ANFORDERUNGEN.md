@@ -1411,6 +1411,28 @@ DEPLOYMENT.md). Er speichert nichts in der Akte.
   gefüllten Platzhaltern und Anhängen, gesendete Fassung in den Verlauf;
   „Übernehmen“ im Add-in mit Speichern samt Anhängen, Liste „Zuzuordnen“,
   Gesprächsfaden über Message-ID.
+- **„Übernehmen“, erster Schritt (MP 04.12.2026, gebaut):** Beim gefundenen
+  Kunden übernimmt das Add-in Text und gewählte Anhänge der geöffneten Mail in
+  den Verlauf (`MailUebernahme`, `MailUebernahmeDienst`,
+  `api/outlook/uebernehmen`). Je Kunde landet dieselbe Mail nur einmal in der
+  Akte (Message-ID, eindeutiger Index). Eigene Absenderadresse = gesendete
+  Mail, sonst eingegangene. Anhänge liegen in der Dokumentablage unter
+  `<Kundennummer>\Outlook\` (je Datei höchstens 15 MB, zusammen 18 MB; Bilder
+  im Text bleiben weg; was nicht mitkommt, nennt der Eintrag beim Namen).
+  Zugangsdaten im Text werden wie beim Odoo-Import maskiert. Kommen mehrere
+  Kunden in Frage, entscheidet der Mitarbeiter mit dem Knopf am Kunden.
+  Nach dem ersten Servertest (MP 04.12.2026, „optisch eine Katastrophe“): Der
+  Text entsteht aus dem **HTML** der Mail (Absätze und Zeilen wie in Outlook) —
+  Outlooks „reiner Text“ hängt alles in eine Zeile; schon übernommene Mails
+  lassen sich im Add-in „neu einlesen“. Zitierter Verlauf wird weiter nur
+  eingeklappt, wenn er schon in der Akte steht (Leitlinie vom 30.11.2026);
+  Köpfe aus schwedischem Outlook (Från/Skickat/Till/Ämne) werden erkannt.
+  **Aufgabe aus der Mail:** Haken „Gleich eine Aufgabe dazu anlegen“ (Titel =
+  Betreff, Fällig, Zuständig, Beschreibung) — auch nachträglich bei einer schon
+  übernommenen Mail; angelegt über den normalen Weg der Akte, die Herkunft
+  steht in der Beschreibung.
+  **Noch offen:** Mails ohne gefundenen Kunden (Liste „Zuzuordnen“), Zuordnung
+  über den Gesprächsfaden, Adresse als Ansprechpartner anlegen.
 
 ### Textbausteine aus den Odoo-Mailvorlagen (Entscheidung 26.11.2026, MP)
 

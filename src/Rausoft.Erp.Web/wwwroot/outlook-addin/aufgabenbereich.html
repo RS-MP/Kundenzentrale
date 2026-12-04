@@ -25,7 +25,9 @@
         .vertrag label { display: block; color: #6b7280; font-size: 12.5px; margin-top: 6px; }
         /* Dokumentart und Titel gibt es nur beim neuen Dokument — „display: block“ würde „hidden“ sonst überstimmen */
         .vertrag label[hidden] { display: none; }
-        .vertrag select, .vertrag input { display: block; width: 100%; box-sizing: border-box; font: inherit; color: #1f2933; margin-top: 2px; padding: 4px 6px; }
+        .vertrag select, .vertrag input, .vertrag textarea { display: block; width: 100%; box-sizing: border-box; font: inherit; color: #1f2933; margin-top: 2px; padding: 4px 6px; }
+        .vertrag label.haken { color: #1f2933; font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
+        .vertrag label.haken input { display: inline; width: auto; margin: 0 6px 0 0; padding: 0; vertical-align: -2px; }
         .vertrag button { margin: 8px 0 4px; }
         .vertrag button:disabled { opacity: .6; cursor: default; }
     </style>
@@ -52,9 +54,10 @@
     </div>
 
     <div class="neben" style="margin-top:12px">
-        Die Mail selbst wird noch nicht in die Akte übernommen. Hängt ein unterschriebener Vertrag als
-        PDF an dieser Mail, lässt er sich hier gleich ablegen — auch ein Vertrag von vor der Kundenzentrale.
+        Wird ein Kunde gefunden, lässt sich die Mail mit Text und Anhängen in seine Akte übernehmen.
+        Hängt ein unterschriebener Vertrag als PDF an dieser Mail, lässt er sich hier gleich ablegen —
+        auch ein Vertrag von vor der Kundenzentrale. Mails ohne gefundenen Kunden bleiben vorerst in Outlook.
     </div>
-    <script src="aufgabenbereich.js"></script>
+    <script src="aufgabenbereich.js?v=20261204b"></script>
 </body>
 </html>

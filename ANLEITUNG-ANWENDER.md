@@ -278,6 +278,16 @@ im Vorgang ein Schritt darauf (z. B. vor „World-Check-Daten freischalten“),
 erledigt er sich damit von selbst und gibt den nächsten Schritt frei — von
 Hand abhaken lässt er sich nicht. Am Schritt muss dafür der Vertrag gewählt sein.
 
+**E-Mail aus Outlook in die Akte:** Mail in Outlook öffnen, Add-in
+„Kundenzentrale“ aufrufen. Wird der Kunde gefunden, steht dort **„E-Mail in die
+Kundenakte übernehmen“**: Anhänge abwählen, die nicht in die Akte sollen, dann
+**„In die Akte übernehmen“**. Die Mail steht danach mit Text und Anhängen im
+Verlauf des Kunden — auch eine selbst gesendete. Jede Mail lässt sich je Kunde
+nur einmal übernehmen. Wird kein Kunde gefunden, fehlt die Adresse als
+Ansprechpartner am Kunden. Mit dem Haken **„Gleich eine Aufgabe dazu anlegen“**
+entsteht im selben Schritt eine Aufgabe beim Kunden (Titel, Fällig, Zuständig);
+bei einer schon übernommenen Mail geht das auch nachträglich.
+
 **Kommt der Vertrag per E-Mail zurück:** Mail in Outlook öffnen, Add-in
 „Kundenzentrale“ aufrufen. Fehlt beim Kunden ein unterschriebener Vertrag und
 hängt ein PDF an der Mail, steht dort **„Unterschriebenen Vertrag ablegen“**:

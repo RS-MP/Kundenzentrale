@@ -61,9 +61,10 @@ public static class MailZitat
 
     /// <summary>Feldzeile im Kopf einer zitierten Mail, wie Outlook ihn schreibt.</summary>
     private static readonly Regex KopfFeld = new(
-        @"^\s*(Von|From|Gesendet|Sent|Datum|Date|An|To|Cc|Bcc|Betreff|Subject|Antwort an|Reply-To|Wichtigkeit|Importance|Priorität)\s*:", Egal);
-    private static readonly Regex KopfAnfang = new(@"^\s*(Von|From)\s*:\s*\S", Egal);
-    private static readonly Regex KopfDatum = new(@"^\s*(Gesendet|Sent|Datum|Date)\s*:", Egal);
+        @"^\s*(Von|From|Från|Gesendet|Sent|Skickat|Datum|Date|An|To|Till|Cc|Kopia|Bcc|Betreff|Subject|Ämne|Antwort an|Reply-To|Wichtigkeit|Importance|Priorität)\s*:", Egal);
+    // Auch Outlook auf Schwedisch (Från/Skickat/Till/Kopia/Ämne) — Kunden in Skandinavien antworten so
+    private static readonly Regex KopfAnfang = new(@"^\s*(Von|From|Från)\s*:\s*\S", Egal);
+    private static readonly Regex KopfDatum = new(@"^\s*(Gesendet|Sent|Skickat|Datum|Date)\s*:", Egal);
 
     /// <summary>„Am Mo., 20. Okt. 2025 um 16:34 Uhr schrieb Erika Beispiel &lt;…&gt;:“ (Gmail, Thunderbird, Apple Mail).</summary>
     private static readonly Regex SchriebZeile = new(@"^\s*(Am|On)\s.{5,250}\b(schrieb|wrote)\b.{0,200}:\s*$", Ohne);

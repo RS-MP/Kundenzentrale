@@ -1177,6 +1177,10 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<int>("KundeId")
                         .HasColumnType("int");
 
+                    b.Property<string>("MailKennung")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.Property<int?>("MitarbeiterId")
                         .HasColumnType("int");
 
@@ -1228,6 +1232,10 @@ namespace Rausoft.Erp.Data.Migrations
                     b.HasIndex("OdooId")
                         .IsUnique()
                         .HasFilter("[OdooId] IS NOT NULL");
+
+                    b.HasIndex("KundeId", "MailKennung")
+                        .IsUnique()
+                        .HasFilter("[MailKennung] IS NOT NULL");
 
                     b.HasIndex("KundeId", "Quelle");
 

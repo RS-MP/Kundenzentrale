@@ -23,6 +23,24 @@ Option dokumentiert.
 
 ## Nachzuziehende Schritte (Testbetrieb → Server)
 
+- [ ] **Mail aus Outlook in die Kundenakte übernehmen (04.12.2026):** Publish wie üblich, die
+  Migration `MailKennung` läuft beim Start (eine Spalte und ein Index an `Aktivitaeten` — nichts
+  wird umgebaut). Kein neues Manifest, keine Einstellung in Entra. Voraussetzung für Anhänge:
+  Administration → Verzeichnisse → **Dokumentablage** ist gesetzt und für das Dienstkonto
+  beschreibbar (Anhänge landen unter `<Kundennummer>\Outlook\`). **Nicht gegen echtes Outlook
+  geprüft** — lokal nur mit nachgestelltem Outlook. Auf dem Server (Testsystem, Add-in
+  „Kundenzentrale (Test)“) bitte prüfen:
+  1. Outlook einmal schließen und öffnen (alter Stand des Add-ins im Zwischenspeicher). Steht
+     unten noch „Die Mail selbst wird noch nicht in die Akte übernommen“, ist es der alte Stand.
+  2. Kundenmail mit Anhang öffnen → Add-in → **„In die Akte übernehmen“**. Erwartet: „✔ In die
+     Akte übernommen“, in der Kundenakte steht die Mail im Verlauf (Schalter „E-Mails“) mit Text
+     und Anhängen zum Herunterladen, Zeitpunkt = Zeitpunkt der Mail.
+  3. Dieselbe Mail noch einmal öffnen: Es steht „Diese Mail steht schon in der Akte“.
+  4. Eine selbst **gesendete** Mail an einen Kunden übernehmen: Sie steht als gesendete Mail im Verlauf.
+  5. **Bitte melden:** Gibt Outlook den Text und die Anhänge heraus (klassisches Outlook, neues
+     Outlook, Outlook im Web)? Fehlermeldungen im Wortlaut. Mails, zu denen kein Kunde gefunden
+     wird, lassen sich noch nicht übernehmen (Liste „Zuzuordnen“ kommt danach).
+
 - [ ] **Textbausteine: nur eigene Vorlagen, Anrede als Variable (02.12.2026):** Publish wie
   üblich, keine Migration. Danach auf Vorlagen → E-Mail-Textbausteine, in dieser Reihenfolge:
   1. **„Probelauf Odoo“** — speichert nichts. Die Listen „Bleibt“ und „Fällt weg“ prüfen

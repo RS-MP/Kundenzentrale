@@ -1,7 +1,8 @@
-// Aufgabenbereich des Outlook-Add-ins „In Kundenakte“ (Durchstich).
+// Aufgabenbereich des Outlook-Add-ins „In Kundenakte“.
 // Liest die geöffnete Mail über Office.js — kein Zugriff auf das übrige Postfach — und fragt die
-// Kundenzentrale, zu welchem Kunden sie gehört. An die Kundenzentrale gehen nur Absender,
-// Empfänger, Betreff und die Kennung der Mail; der Text bleibt im Durchstich in Outlook.
+// Kundenzentrale, zu welchem Kunden sie gehört. Dafür gehen nur Absender, Empfänger, Betreff und
+// die Kennung der Mail an die Kundenzentrale; Text und Anhänge erst, wenn der Mitarbeiter die
+// Mail übernimmt oder einen Vertrag ablegt.
 (function () {
     const el = (id) => document.getElementById(id);
     const zeige = (id, text, klasse) => { const e = el(id); e.textContent = text; if (klasse !== undefined) e.className = klasse; };
@@ -85,14 +86,338 @@
                     band.textContent = sperre ? h : `⚠ ${h}`;
                     punkt.appendChild(band);
                 });
+                uebernahmeBlock(k, punkt, (z.kunden || []).length === 1);
                 vertragsBlock(k, punkt, z.dokumentarten, (z.kunden || []).length === 1);
                 liste.appendChild(punkt);
             });
             zeige("wer", `Angemeldet an der Kundenzentrale als ${z.angemeldet}.`);
-            zeige("stand", "Durchstich erfolgreich: Outlook liest die Mail, die Kundenzentrale antwortet.", "gut");
+            zeige("stand", "Outlook hat die Mail gelesen, die Kundenzentrale hat geantwortet.", "gut");
         } catch (e) {
             zeige("stand", `Die Kundenzentrale ist aus diesem Outlook nicht erreichbar (${e && e.message}). Im Firmennetz oder VPN?`, "schlecht");
         }
+    }
+
+    // --- Mail in den Verlauf der Kundenakte übernehmen ------------------------------------
+    // Text und gewählte Anhänge der geöffneten Mail gehen an die Kundenzentrale, sonst nirgendwohin.
+    // Dieselbe Mail landet je Kunde nur einmal in der Akte. Alles wird als Text gesetzt, nie als HTML.
+
+    const MAX_ANHANG = 15 * 1024 * 1024;   // je Datei — wie die Kundenzentrale
+    const MAX_GESAMT = 18 * 1024 * 1024;   // alle Anhänge einer Mail zusammen
+    const mb = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+    function uebernahmeBlock(k, punkt, einziger) {
+        const mail = Office.context.mailbox.item;
+        if (!mail) return;
+        const block = neu("div", null, "vertrag");
+        block.appendChild(neu("div", "E-Mail in die Kundenakte übernehmen", "titel"));
+        punkt.appendChild(block);
+        const zurAkte = () => {
+            const a = neu("a", "Kundenakte öffnen");
+            a.href = `../kunden/${encodeURIComponent(k.id)}`;
+            a.target = "_blank";
+            a.rel = "noopener";
+            return a;
+        };
+        const kopf = () => ({
+            kundeId: k.id,
+            absender: adresse(mail.from), absenderName: (mail.from && mail.from.displayName) || "",
+            an: (mail.to || []).map(adresse).filter((a) => a).slice(0, 40),
+            cc: (mail.cc || []).map(adresse).filter((a) => a).slice(0, 10),
+            betreff: mail.subject || "", messageId: mail.internetMessageId || "",
+            empfangen: (mail.dateTimeCreated instanceof Date ? mail.dateTimeCreated : new Date()).toISOString(),
+        });
+        const senden = (daten) => fetch("../api/outlook/uebernehmen", {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json", "X-Requested-With": "Kundenzentrale" },
+            body: JSON.stringify(daten),
+        });
+        const grundVon = async (antwort) => antwort.status === 400 ? (await antwort.text()).replace(/^"|"$/g, "")
+            : antwort.status === 413 ? "Die Mail ist mit ihren Anhängen zu groß." : `Fehler ${antwort.status}`;
+
+        if (k.schonUebernommen) {
+            block.appendChild(neu("div", "✔ Diese Mail steht schon in der Akte.", "gut"));
+            block.appendChild(zurAkte());
+            // Aufgabe zur Mail — auch nachträglich
+            const aufgabe = aufgabenTeil(k, mail, block, true);
+            const anlegen = neu("button", "Aufgabe anlegen");
+            anlegen.type = "button";
+            const info = neu("div", null, "neben");
+            block.appendChild(anlegen);
+            block.appendChild(info);
+            anlegen.addEventListener("click", async () => {
+                const fehlt = aufgabe.fehler();
+                if (fehlt) { info.textContent = fehlt; info.className = "warn"; return; }
+                anlegen.disabled = true;
+                try {
+                    await aufgabe.anlegen();
+                    aufgabe.element.remove();
+                    anlegen.remove();
+                    info.textContent = `✔ Aufgabe angelegt: ${aufgabe.kurz()}`;
+                    info.className = "gut";
+                } catch (fehler) {
+                    info.textContent = `Aufgabe nicht angelegt: ${(fehler && fehler.message) || fehler}`;
+                    info.className = "schlecht";
+                    anlegen.disabled = false;
+                }
+            });
+            // Früh übernommene Mails stehen ohne Zeilenumbrüche in der Akte — der Text lässt sich neu einlesen
+            const neuLesen = neu("button", "Text der Mail neu einlesen");
+            neuLesen.type = "button";
+            const stand = neu("div", null, "neben");
+            block.appendChild(neuLesen);
+            block.appendChild(stand);
+            neuLesen.addEventListener("click", async () => {
+                neuLesen.disabled = true;
+                try {
+                    const inhalt = await inhaltLesen(mail);
+                    const antwort = await senden({ ...kopf(), ...inhalt, neuEinlesen: true });
+                    if (!antwort.ok) throw new Error(await grundVon(antwort));
+                    stand.textContent = "✔ Der Text steht jetzt mit Absätzen in der Akte.";
+                    stand.className = "gut";
+                } catch (fehler) {
+                    stand.textContent = `Nicht neu eingelesen: ${(fehler && fehler.message) || fehler}`;
+                    stand.className = "schlecht";
+                    neuLesen.disabled = false;
+                }
+            });
+            return;
+        }
+
+        // Bilder im Text (Signatur-Logos) gehören nicht in die Akte
+        const dateien = (mail.attachments || []).filter((a) => !a.isInline);
+        const kannAnhaenge = !!(Office.context.requirements && Office.context.requirements.isSetSupported("Mailbox", "1.8"));
+        const wahl = [];
+        if (dateien.length) {
+            block.appendChild(neu("div", kannAnhaenge ? "Anhänge, die mit in die Akte sollen:" : "Dieses Outlook gibt dem Add-in keine Anhänge — übernommen wird nur der Text.", kannAnhaenge ? "neben" : "warn"));
+            if (kannAnhaenge) dateien.forEach((a) => {
+                const zeile = neu("label", null, "haken");
+                const haken = neu("input");
+                haken.type = "checkbox";
+                const zuGross = (a.size || 0) > MAX_ANHANG;
+                haken.checked = !zuGross;
+                haken.disabled = zuGross;
+                zeile.appendChild(haken);
+                zeile.appendChild(document.createTextNode(`${a.name} (${mb(a.size || 0)})${zuGross ? " — zu groß, bleibt in Outlook" : ""}`));
+                block.appendChild(zeile);
+                wahl.push({ anhang: a, haken });
+            });
+        }
+
+        // Gleich eine Aufgabe dazu: ein Haken, die Felder stehen dann darunter
+        const mitAufgabe = neu("input");
+        mitAufgabe.type = "checkbox";
+        const aufgabeZeile = neu("label", null, "haken");
+        aufgabeZeile.appendChild(mitAufgabe);
+        aufgabeZeile.appendChild(document.createTextNode("Gleich eine Aufgabe dazu anlegen"));
+        aufgabeZeile.style.marginTop = "8px";
+        block.appendChild(aufgabeZeile);
+        const aufgabe = aufgabenTeil(k, mail, block, false);
+        mitAufgabe.addEventListener("change", () => aufgabe.zeigen(mitAufgabe.checked));
+
+        const knopf = neu("button", einziger ? "In die Akte übernehmen" : "Bei diesem Kunden übernehmen");
+        knopf.type = "button";
+        const meldung = neu("div", null, "neben");
+        block.appendChild(knopf);
+        block.appendChild(meldung);
+        const warnen = (text, klasse) => { meldung.textContent = text; meldung.className = klasse || "warn"; };
+
+        knopf.addEventListener("click", async () => {
+            const gewaehlt = wahl.filter((w) => w.haken.checked).map((w) => w.anhang);
+            const summe = gewaehlt.reduce((s, a) => s + (a.size || 0), 0);
+            if (summe > MAX_GESAMT) {
+                warnen(`Die gewählten Anhänge sind zusammen ${mb(summe)} groß — höchstens ${mb(MAX_GESAMT)}. Bitte einen abwählen und in der Akte von Hand ablegen.`);
+                return;
+            }
+            const aufgabeFehlt = mitAufgabe.checked ? aufgabe.fehler() : null;
+            if (aufgabeFehlt) { warnen(aufgabeFehlt); return; }
+            knopf.disabled = true;
+            wahl.forEach((w) => { w.haken.disabled = true; });
+            const wiederFrei = () => { knopf.disabled = false; wahl.forEach((w) => { w.haken.disabled = (w.anhang.size || 0) > MAX_ANHANG; }); };
+            try {
+                warnen("Text wird gelesen …", "neben");
+                const inhalt = await inhaltLesen(mail);
+                // Nicht gewählte und nicht lesbare Anhänge nennt der Eintrag beim Namen — sie liegen dann nur in Outlook
+                const ausgelassen = kannAnhaenge ? wahl.filter((w) => !w.haken.checked).map((w) => w.anhang.name) : dateien.map((a) => a.name);
+                const anhaenge = [];
+                for (let i = 0; i < gewaehlt.length; i++) {
+                    warnen(`Anhang ${i + 1} von ${gewaehlt.length} wird gelesen …`, "neben");
+                    try {
+                        anhaenge.push(await dateiLesen(mail, gewaehlt[i]));
+                    } catch (fehler) {
+                        if (fehler && fehler.andereMail) throw fehler;
+                        ausgelassen.push(gewaehlt[i].name);
+                    }
+                }
+                warnen("Wird übernommen …", "neben");
+                const antwort = await senden({ ...kopf(), ...inhalt, anhaenge, ausgelassen });
+                if (!antwort.ok) {
+                    // Die Kundenzentrale nennt den Grund im Klartext (schon in der Akte, Ablage nicht erreichbar …)
+                    warnen(`Nicht übernommen: ${await grundVon(antwort)}`, "schlecht");
+                    wiederFrei();
+                    return;
+                }
+                const e = await antwort.json();
+                // Die Mail ist drin — die Aufgabe ist ein zweiter Schritt, ihr Fehler nimmt die Mail nicht zurück
+                let aufgabeText = null, aufgabeKlasse = "gut";
+                if (mitAufgabe.checked) {
+                    try {
+                        await aufgabe.anlegen();
+                        aufgabeText = `✔ Aufgabe angelegt: ${aufgabe.kurz()}`;
+                    } catch (fehler) {
+                        aufgabeText = `Die Aufgabe wurde nicht angelegt (${(fehler && fehler.message) || fehler}) — bitte in der Kundenakte anlegen.`;
+                        aufgabeKlasse = "schlecht";
+                    }
+                }
+                block.textContent = "";
+                block.appendChild(neu("div", `✔ In die Akte übernommen: ${e.richtung === "Ausgehend" ? "gesendete" : "eingegangene"} Mail`
+                    + (e.anhaenge > 0 ? ` mit ${e.anhaenge} ${e.anhaenge === 1 ? "Anhang" : "Anhängen"}.` : ", ohne Anhänge."), "gut"));
+                if (ausgelassen.length)
+                    block.appendChild(neu("div", `Nicht übernommen, liegt nur in Outlook: ${ausgelassen.join(", ")}`, "neben"));
+                if (aufgabeText)
+                    block.appendChild(neu("div", aufgabeText, aufgabeKlasse));
+                block.appendChild(zurAkte());
+            } catch (fehler) {
+                warnen(`Nicht übernommen: ${(fehler && fehler.message) || fehler}`, "schlecht");
+                wiederFrei();
+            }
+        });
+    }
+
+    // Felder einer Aufgabe zur geöffneten Mail: Titel (Vorgabe: Betreff), Fällig, Zuständig, Beschreibung.
+    // Angelegt wird sie über denselben Weg wie in der Kundenakte — Ersteller ist, wer angemeldet ist.
+    function aufgabenTeil(k, mail, block, offen) {
+        const teil = neu("div");
+        teil.hidden = !offen;
+        block.appendChild(teil);
+        const feld = (name, eingabe) => { const l = neu("label", name); l.appendChild(eingabe); teil.appendChild(l); return l; };
+        const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+        const titel = neu("input");
+        titel.type = "text";
+        titel.maxLength = 300;
+        titel.value = (mail.subject || "").replace(/^\s*((AW|RE|WG|FW|FWD|SV|TR)\s*:\s*)+/i, "").trim().slice(0, 300);
+        const faellig = neu("input");
+        faellig.type = "date";
+        const inEinerWoche = new Date();
+        inEinerWoche.setDate(inEinerWoche.getDate() + 7);
+        faellig.value = iso(inEinerWoche);
+        const zustaendig = neu("select");
+        const beschreibung = neu("textarea");
+        beschreibung.rows = 2;
+        beschreibung.maxLength = 3000;
+        beschreibung.placeholder = "optional — was genau zu tun ist";
+        feld("Aufgabe", titel);
+        feld("Fällig", faellig);
+        feld("Zuständig", zustaendig);
+        feld("Beschreibung", beschreibung);
+        const ladeStand = neu("div", null, "neben");
+        teil.appendChild(ladeStand);
+
+        let geladen = false;
+        async function laden() {
+            if (geladen) return;
+            geladen = true;
+            ladeStand.textContent = "Kollegen werden geladen …";
+            try {
+                const antwort = await fetch(`../api/kunden/${encodeURIComponent(k.id)}/erfassung`, {
+                    credentials: "include", headers: { "X-Requested-With": "Kundenzentrale" },
+                });
+                if (!antwort.ok) throw new Error(`Fehler ${antwort.status}`);
+                const a = await antwort.json();
+                const wahl = (wert, text) => { const o = neu("option", text); o.value = wert; zustaendig.appendChild(o); };
+                (a.mitarbeiter || []).forEach((m) => wahl(`m:${m.id}`, m.zusatz ? `${m.name} (${m.zusatz})` : m.name));
+                (a.bereiche || []).forEach((b) => wahl(`b:${b.id}`, `Pool ${b.name}`));
+                if (a.ichId) zustaendig.value = `m:${a.ichId}`;
+                ladeStand.textContent = "";
+            } catch (fehler) {
+                geladen = false;
+                ladeStand.textContent = `Die Kollegen ließen sich nicht laden (${(fehler && fehler.message) || fehler}).`;
+                ladeStand.className = "schlecht";
+            }
+        }
+        if (offen) laden();
+
+        const name = () => (zustaendig.selectedOptions[0] && zustaendig.selectedOptions[0].textContent) || "";
+        return {
+            element: teil,
+            zeigen: (an) => { teil.hidden = !an; if (an) laden(); },
+            fehler: () => !titel.value.trim() ? "Bitte einen Titel für die Aufgabe angeben."
+                : !/^[mb]:\d+$/.test(zustaendig.value) ? "Bitte wählen, wer für die Aufgabe zuständig ist."
+                : null,
+            kurz: () => `„${titel.value.trim()}“ für ${name()}${faellig.value ? `, fällig ${faellig.value.split("-").reverse().join(".")}` : ""}`,
+            anlegen: async () => {
+                const id = Number(zustaendig.value.slice(2));
+                const wann = mail.dateTimeCreated instanceof Date ? mail.dateTimeCreated : new Date();
+                // Woher die Aufgabe kommt, steht immer dabei — die Mail selbst steht im Verlauf der Akte
+                const herkunft = `Aus der E-Mail „${mail.subject || "(ohne Betreff)"}“ von ${(mail.from && (mail.from.displayName || adresse(mail.from))) || "unbekannt"} vom ${wann.toLocaleDateString("de-DE")}.`;
+                const antwort = await fetch(`../api/kunden/${encodeURIComponent(k.id)}/aufgaben`, {
+                    method: "POST",
+                    credentials: "include",
+                    headers: { "Content-Type": "application/json", "X-Requested-With": "Kundenzentrale" },
+                    body: JSON.stringify({
+                        titel: titel.value.trim(), art: "To-do", faellig: faellig.value || null,
+                        zustaendigId: zustaendig.value.startsWith("m:") ? id : null,
+                        zustaendigBereichId: zustaendig.value.startsWith("b:") ? id : null,
+                        vorgang: null,
+                        beschreibung: (beschreibung.value.trim() ? `${beschreibung.value.trim()}\n\n` : "") + herkunft,
+                    }),
+                });
+                if (!antwort.ok)
+                    throw new Error(antwort.status === 400 ? (await antwort.text()).replace(/^"|"$/g, "") : `Fehler ${antwort.status}`);
+            },
+        };
+    }
+
+    // Text der Mail: als HTML (daraus macht die Kundenzentrale Absätze und Zeilen) und als reiner
+    // Text für den Fall, dass Outlook kein HTML herausgibt. Outlooks reiner Text allein hängt je
+    // nach Fassung alles in eine Zeile.
+    async function inhaltLesen(mail) {
+        const text = await textLesen(mail);
+        let html = null;
+        try { html = await textLesen(mail, Office.CoercionType.Html); } catch (fehler) { if (fehler && fehler.andereMail) throw fehler; }
+        return { text, html: html && html.length <= 1500000 ? html : null };
+    }
+
+    function andereMail(mail) {
+        // Angehefteter Aufgabenbereich: Wurde inzwischen eine andere Mail gewählt, gehört nichts mehr dazu
+        const jetzt = Office.context.mailbox.item;
+        if (jetzt && jetzt.itemId === mail.itemId) return null;
+        const fehler = new Error("Es ist inzwischen eine andere Mail geöffnet.");
+        fehler.andereMail = true;
+        return fehler;
+    }
+
+    function textLesen(mail, art) {
+        return new Promise((fertig, fehler) => {
+            const anders = andereMail(mail);
+            if (anders) { fehler(anders); return; }
+            mail.body.getAsync(art || Office.CoercionType.Text, (r) => {
+                if (r.status !== Office.AsyncResultStatus.Succeeded) { fehler(new Error(`Outlook gibt den Text nicht heraus (${r.error && r.error.message}).`)); return; }
+                fertig(r.value || "");
+            });
+        });
+    }
+
+    // Datei als Base64; eine angehängte Mail kommt von Outlook als Text und wird zur .eml-Datei
+    function dateiLesen(mail, anhang) {
+        return new Promise((fertig, fehler) => {
+            const anders = andereMail(mail);
+            if (anders) { fehler(anders); return; }
+            mail.getAttachmentContentAsync(anhang.id, (r) => {
+                if (r.status !== Office.AsyncResultStatus.Succeeded) { fehler(new Error(`Outlook gibt den Anhang nicht heraus (${r.error && r.error.message}).`)); return; }
+                const formate = Office.MailboxEnums.AttachmentContentFormat;
+                if (r.value.format === formate.Base64) { fertig({ dateiname: anhang.name, inhaltBase64: r.value.content }); return; }
+                if (r.value.format === formate.Eml) {
+                    const bytes = new TextEncoder().encode(r.value.content);
+                    let roh = "";
+                    for (let i = 0; i < bytes.length; i += 0x8000) roh += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+                    fertig({ dateiname: /\.eml$/i.test(anhang.name || "") ? anhang.name : `${anhang.name || "Mail"}.eml`, inhaltBase64: btoa(roh) });
+                    return;
+                }
+                fehler(new Error("Der Anhang ist keine Datei."));
+            });
+        });
     }
 
     // --- Unterschriebenen Vertrag aus dem Anhang ablegen ---------------------------------

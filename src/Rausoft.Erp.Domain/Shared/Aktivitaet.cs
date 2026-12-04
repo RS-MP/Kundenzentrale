@@ -90,6 +90,12 @@ public class Aktivitaet
     /// </summary>
     public string? Bezug { get; set; }
 
+    /// <summary>
+    /// Internet-Message-Id einer aus Outlook übernommenen Mail — je Kunde eindeutig, damit
+    /// dieselbe Mail nicht zweimal in der Akte landet (auch wenn zwei Kollegen sie übernehmen).
+    /// </summary>
+    public string? MailKennung { get; set; }
+
     public List<AktivitaetAnhang> Anhaenge { get; set; } = [];
 
     /// <summary>Alle Beteiligten auf beiden Seiten (Termin mit mehreren Personen, Mail an mehrere Empfänger).</summary>

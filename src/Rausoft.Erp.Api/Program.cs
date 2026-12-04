@@ -119,6 +119,7 @@ builder.Services.AddScoped<VorgangsAbgleichDienst>();
 builder.Services.AddScoped<VertragsUnterschriftDienst>();
 builder.Services.AddScoped<FreigabesperrenDienst>();
 builder.Services.AddScoped<VertragsEingangDienst>();
+builder.Services.AddScoped<MailUebernahmeDienst>();
 builder.Services.AddScoped<OdooSchreibZugang>();
 builder.Services.AddSingleton<AltCrmZugang>();
 builder.Services.AddScoped<KundennummerDienst>();

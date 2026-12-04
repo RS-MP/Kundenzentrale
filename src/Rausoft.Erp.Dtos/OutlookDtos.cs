@@ -24,7 +24,7 @@ public record OutlookZuordnung(string Angemeldet, string Art, List<OutlookKunde>
 /// <param name="Vertraege">Verträge, deren unterschriebene Fassung noch fehlt — an ihnen lässt sich ein PDF-Anhang der Mail ablegen.</param>
 /// <param name="Akten">Alle Vertragsakten des Kunden — für Verträge von vor der Kundenzentrale, die als neues Dokument hineingehören.</param>
 public record OutlookKunde(int Id, string Firmenname, string Kundennummer, string? Ansprechpartner, List<string>? Hinweise = null,
-    List<OutlookVertrag>? Vertraege = null, List<OutlookAkte>? Akten = null);
+    List<OutlookVertrag>? Vertraege = null, List<OutlookAkte>? Akten = null, bool SchonUebernommen = false);
 
 /// <param name="Wartet">Ein Vorgangsschritt wartet auf die Unterschrift dieses Vertrags (Sperre am Kunden).</param>
 public record OutlookVertrag(int BestandteilId, int VertragId, string Vertragsnummer, string Titel, bool Wartet);
@@ -54,3 +54,24 @@ public record OutlookVertragAblegen(
 public record OutlookVertragAbgelegt(
     int VertragId, string Vertragsnummer, int Version, string Dateiname, int SchritteErledigt, List<string> NochGesperrt,
     string Titel = "", bool AkteNeu = false);
+
+/// <param name="InhaltBase64">Der Anhang, wie Outlook ihn dem Add-in gibt.</param>
+public record OutlookAnhang(string? Dateiname, string? InhaltBase64);
+
+/// <summary>
+/// Die geöffnete Mail in den Verlauf des Kunden übernehmen: Text und Anhänge. Alles kommt vom
+/// Add-in aus der geöffneten Mail — die Kundenzentrale greift nicht aufs Postfach zu.
+/// </summary>
+/// <param name="Text">Mailtext als reiner Text (kein HTML).</param>
+/// <param name="Ausgelassen">Namen der Anhänge, die das Add-in nicht mitschickt (zu groß, nicht lesbar) — stehen als Hinweis im Eintrag.</param>
+public record OutlookMailUebernehmen(
+    int KundeId, string? Absender, string? AbsenderName, List<string>? An, List<string>? Cc,
+    string? Betreff, string? MessageId, DateTimeOffset? Empfangen, string? Text,
+    List<OutlookAnhang>? Anhaenge = null, List<string>? Ausgelassen = null,
+    /// <summary>Mailtext als HTML — daraus entsteht der Text mit Absätzen; Outlooks reiner Text verliert die Zeilenumbrüche.</summary>
+    string? Html = null,
+    /// <summary>Die Mail steht schon in der Akte: nur ihren Text neu einlesen (Anhänge bleiben, wie sie sind).</summary>
+    bool NeuEinlesen = false);
+
+/// <param name="Richtung">"Eingehend" oder "Ausgehend" — wie die Mail im Verlauf steht.</param>
+public record OutlookMailUebernommen(int AktivitaetId, int Anhaenge, string Richtung);

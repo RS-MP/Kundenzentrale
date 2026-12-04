@@ -56,7 +56,7 @@ public class OutlookController(ErpDbContext db, AngemeldeterMitarbeiter angemeld
     /// <summary>Zu welchem Kunden gehört diese Mail? Nur Auskunft — der Durchstich speichert nichts.</summary>
     [HttpPost("zuordnung")]
     public async Task<ActionResult<OutlookZuordnung>> Zuordnung(OutlookMail mail, [FromServices] FreigabesperrenDienst sperren,
-        [FromServices] VertragsEingangDienst vertragsEingang, CancellationToken ct)
+        [FromServices] VertragsEingangDienst vertragsEingang, [FromServices] MailUebernahmeDienst uebernahme, CancellationToken ct)
     {
         var ich = await IchAsync(ct);
         var name = ich?.Anzeigename ?? "(unbekannt)";
@@ -95,13 +95,16 @@ public class OutlookController(ErpDbContext db, AngemeldeterMitarbeiter angemeld
         var offeneVertraege = await vertragsEingang.OffeneAsync(ids, ct);
         // … und alle Vertragsakten: Ein Vertrag von vor der Kundenzentrale hat keinen Entwurf, er kommt als neues Dokument dazu
         var akten = await vertragsEingang.AktenAsync(ids, ct);
+        // Steht die Mail schon in der Akte? Dann bietet das Add-in das Übernehmen nicht noch einmal an
+        var schonDa = await uebernahme.SchonUebernommenAsync(ids.ToList(), mail.MessageId, ct);
         var kunden = ids.Count == 0 ? [] : (await db.Kunden.AsNoTracking().Where(k => ids.Contains(k.Id))
                 .Select(k => new { k.Id, k.Firmenname, k.Kundennummer }).ToListAsync(ct))
             .Select(k => new OutlookKunde(k.Id, k.Firmenname, k.Kundennummer, perAdresse.FirstOrDefault(a => a.KundeId == k.Id)?.Name,
                 HinweiseZu(k.Id),
                 offeneVertraege[k.Id].Select(v => new OutlookVertrag(v.BestandteilId, v.VertragId, v.Vertragsnummer, v.Titel, v.Wartet)).ToList(),
                 akten[k.Id].Select(a => new OutlookAkte(a.VertragId, a.Vertragsnummer, a.Bezeichnung,
-                    VertraegeController.StatusText(a.Status), a.Wartet)).ToList()))
+                    VertraegeController.StatusText(a.Status), a.Wartet)).ToList(),
+                schonDa.Contains(k.Id)))
             .OrderBy(k => k.Firmenname).ToList();
         return Ok(new OutlookZuordnung(name, art, kunden, art switch
         {
@@ -109,7 +112,7 @@ public class OutlookController(ErpDbContext db, AngemeldeterMitarbeiter angemeld
             MailZuordnung.Domaene => "Kein Ansprechpartner mit dieser Adresse — die Domäne passt zu diesem Kunden.",
             MailZuordnung.Mehrdeutig => "Mehrere Kunden kommen in Frage — hier würde ein Mensch entscheiden.",
             MailZuordnung.NurEigene => "An dieser Mail sind nur eigene Adressen beteiligt.",
-            _ => "Kein Kunde mit dieser Adresse oder Domäne — die Mail käme in die Liste „Zuzuordnen“.",
+            _ => "Kein Kunde mit dieser Adresse oder Domäne — die Mail lässt sich so noch nicht übernehmen. Steht die Adresse als Ansprechpartner am Kunden, wird er gefunden.",
         }, VertragsDokumentarten));
     }
 
@@ -150,6 +153,45 @@ public class OutlookController(ErpDbContext db, AngemeldeterMitarbeiter angemeld
         return Ok(new OutlookVertragAbgelegt(ergebnis.VertragId, ergebnis.Vertragsnummer, ergebnis.Version, ergebnis.Dateiname,
             ergebnis.SchritteErledigt, noch, ergebnis.Titel, ergebnis.AkteNeu));
     }
+
+    /// <summary>
+    /// Die geöffnete Mail in den Verlauf des Kunden übernehmen (MP 04.12.2026): Text und Anhänge,
+    /// je Kunde nur einmal. Alles kommt vom Add-in — die Kundenzentrale greift nicht aufs Postfach zu.
+    /// </summary>
+    [HttpPost("uebernehmen")]
+    [RequestSizeLimit(MaxUebernahmeBytes)]
+    public async Task<ActionResult<OutlookMailUebernommen>> Uebernehmen(OutlookMailUebernehmen daten,
+        [FromServices] MailUebernahmeDienst uebernahme, CancellationToken ct)
+    {
+        if (await angemeldet.IdAsync(ct) is not { } ich)
+            return BadRequest("Für den angemeldeten Benutzer existiert kein Mitarbeiter-Datensatz.");
+        if ((daten.Anhaenge?.Count ?? 0) > MailUebernahme.MaxAnhaenge)
+            return BadRequest($"Zu viele Anhänge (höchstens {MailUebernahme.MaxAnhaenge}).");
+        var anhaenge = new List<MailUebernahmeDienst.Anhang>();
+        foreach (var a in daten.Anhaenge ?? [])
+        {
+            try
+            {
+                anhaenge.Add(new MailUebernahmeDienst.Anhang(a.Dateiname, Convert.FromBase64String(a.InhaltBase64 ?? "")));
+            }
+            catch (FormatException)
+            {
+                return BadRequest("Ein Anhang kam nicht lesbar an — bitte noch einmal versuchen.");
+            }
+        }
+
+        var eingang = new MailUebernahmeDienst.Eingang(daten.KundeId, daten.Absender, daten.AbsenderName, daten.An ?? [], daten.Cc ?? [],
+            daten.Betreff, daten.MessageId, daten.Empfangen, daten.Text, anhaenge, daten.Ausgelassen ?? [], daten.Html);
+        var (fehler, ergebnis) = daten.NeuEinlesen
+            ? await uebernahme.NeuEinlesenAsync(eingang, ct)
+            : await uebernahme.UebernehmenAsync(eingang, ich, await EigeneDomaenenAsync(ct), ct);
+        return ergebnis is null
+            ? BadRequest(fehler)
+            : Ok(new OutlookMailUebernommen(ergebnis.AktivitaetId, ergebnis.Anhaenge, ergebnis.Richtung.ToString()));
+    }
+
+    // Base64 macht aus 18 MB rund 24 MB; dazu Luft für den Mailtext — unter den 30 MB, die IIS ohne eigene Einstellung annimmt
+    private const long MaxUebernahmeBytes = MailUebernahme.MaxGesamtBytes / 3 * 4 + 4_000_000;
 
     // Base64 macht aus 15 MB rund 20 MB; dazu etwas Luft für die übrigen Felder
     private const long MaxAnfrageBytes = Domain.Contracts.UnterschriebeneFassung.MaxBytes / 3 * 4 + 200_000;

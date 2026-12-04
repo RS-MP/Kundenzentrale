@@ -155,6 +155,9 @@ public class ErpDbContext(
             // Vorgangs-Detail, Akte-Aufgaben, Strang umhängen und Vertrag löschen filtern auf den
             // Verweis — ohne Index scannt jeder Aufruf die gesamte (Chatter-)Tabelle (SICHERHEIT.md Q1)
             e.HasIndex(a => new { a.VerweisTyp, a.VerweisId }).HasFilter("[VerweisId] IS NOT NULL");
+            // Aus Outlook übernommene Mail je Kunde nur einmal
+            e.Property(a => a.MailKennung).HasMaxLength(400);
+            e.HasIndex(a => new { a.KundeId, a.MailKennung }).IsUnique().HasFilter("[MailKennung] IS NOT NULL");
         });
 
         modelBuilder.Entity<AktivitaetTeilnehmer>(e =>
