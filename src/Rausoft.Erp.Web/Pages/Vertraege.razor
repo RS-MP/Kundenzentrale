@@ -55,9 +55,9 @@
     <span class="fueller" style="flex:1"></span>
     @* Je Kunde (Standard) oder wie bisher eine Zeile je Vertrag (MP 04.12.2026) *@
     <div class="seg" role="group" aria-label="Ansicht" style="margin-left:0">
-        <button class="@(Einzeln ? "" : "aktiv")" aria-pressed="@(Einzeln ? "false" : "true")" @onclick="() => Navigiere(ansicht: false)"
+        <button class="@(Einzeln ? "" : "an")" aria-pressed="@(Einzeln ? "false" : "true")" @onclick="() => Navigiere(ansicht: false)"
                 title="Ein Block je Kunde mit allen seinen Verträgen">je Kunde</button>
-        <button class="@(Einzeln ? "aktiv" : "")" aria-pressed="@(Einzeln ? "true" : "false")" @onclick="() => Navigiere(ansicht: true)"
+        <button class="@(Einzeln ? "an" : "")" aria-pressed="@(Einzeln ? "true" : "false")" @onclick="() => Navigiere(ansicht: true)"
                 title="Eine Zeile je Vertrag — z. B. um nach dem Ende über alle Kunden zu sortieren">einzeln</button>
     </div>
     <button class="knopf" @onclick="() => _anlegenOffen = !_anlegenOffen">+ Neuer Vertrag</button>

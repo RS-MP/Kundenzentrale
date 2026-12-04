@@ -601,6 +601,10 @@ Reihenfolge. **Erledigt im ersten Block:**
   im Kasten „Hauptvertrag & Anhänge“.
 - „Neu erzeugen“ und „Verwerfen“ nur in der Vertragsverwaltung, nicht in der Kundenakte (die
   ist die Übersicht).
+- Der Kopf des Vertrags steht über Liste und Details. **Dokumente ohne Knopfreihe:** der Name ist
+  der Verweis zum Ansehen, „⧉ Pfad“ kopiert den Pfad; „Alles ansehen“ (alle geltenden Fassungen
+  in der Reihenfolge der Akte, in der Vorschau umschaltbar) und „Ordner öffnen“ einmal je Vertrag
+  unten in der Karte. Ein eigenes „Ordner“ nur an einer Datei, die woanders liegt.
 
 ### Verträge umbenennen und zusammenfassen (Entscheidungen 24.11.2026, MP)
 

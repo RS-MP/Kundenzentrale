@@ -14,49 +14,12 @@
         <span>@(_vertrag?.Vertragsnummer ?? _verworfen?.Vertragsnummer)</span>
     </nav>
 }
-<div class="vseite @(hatListe ? "" : "ohne-liste")">
-@if (hatListe)
-{
-    <aside class="vseite-liste">
-        <KundenVertragsliste KundeId="_listeKundeId" PartnerId="_listePartnerId" AktuellId="Id" Stand="_listeStand" />
-    </aside>
-}
-<div class="vseite-inhalt">
 @if (_fehler is not null)
 {
     <div class="fehler">@_fehler</div>
 }
-@if (_verworfen is not null)
-{
-    @* Die Akte gibt es nicht mehr — was der Benutzer wissen muss (schon gesendet, Datei nicht verschoben), steht hier *@
-    <div class="karte" style="max-width:720px">
-        <div class="karte-kopf"><h2>Entwurf @_verworfen.Vertragsnummer verworfen</h2></div>
-        <div class="karte-koerper">
-            <p style="margin-top:0">
-                Die Vertragsakte ist entfernt, die Dateien liegen im Ordner „Verworfen“ der Ablage. Im Verlauf des Kunden steht eine Zeile mit dem Grund.
-            </p>
-            @foreach (var hinweis in _verworfen.Hinweise)
-            {
-                <div class="status warnung" style="white-space:normal; margin-bottom:6px">@hinweis</div>
-            }
-            <div class="formular-aktionen">
-                @if (_verworfenKundeId is { } kundeId)
-                {
-                    <a class="knopf" href="kunden/@kundeId">Zur Kundenakte @_verworfenKunde</a>
-                }
-                <a class="knopf sekundaer" href="vertraege">Zur Vertragsliste</a>
-            </div>
-        </div>
-    </div>
-}
-else if (_vertrag is null)
-{
-    @if (_fehler is null)
-    {
-        <div class="leer-hinweis">Lade Vertrag …</div>
-    }
-}
-else
+@* Der Kopf des Vertrags steht über Liste und Details (MP 04.12.2026) — darunter beginnen beide auf gleicher Höhe *@
+@if (_verworfen is null && _vertrag is not null)
 {
     <div class="akte-kopf">
         <div class="seitenkopf">
@@ -74,7 +37,7 @@ else
                     Vertrag @_vertrag.Vertragsnummer
                     @if (_vertrag.Bezeichnung is not null)
                     {
-                        <span class="vname">@_vertrag.Bezeichnung</span>
+                        <span class="vname">@Umbrechbar(_vertrag.Bezeichnung)</span>
                     }
                 </h1>
                 @if (!_vertrag.GruppeGesperrt)
@@ -131,6 +94,47 @@ else
             }
         </p>
     </div>
+}
+<div class="vseite @(hatListe ? "" : "ohne-liste")">
+@if (hatListe)
+{
+    <aside class="vseite-liste">
+        <KundenVertragsliste KundeId="_listeKundeId" PartnerId="_listePartnerId" AktuellId="Id" Stand="_listeStand" />
+    </aside>
+}
+<div class="vseite-inhalt">
+@if (_verworfen is not null)
+{
+    @* Die Akte gibt es nicht mehr — was der Benutzer wissen muss (schon gesendet, Datei nicht verschoben), steht hier *@
+    <div class="karte" style="max-width:720px">
+        <div class="karte-kopf"><h2>Entwurf @_verworfen.Vertragsnummer verworfen</h2></div>
+        <div class="karte-koerper">
+            <p style="margin-top:0">
+                Die Vertragsakte ist entfernt, die Dateien liegen im Ordner „Verworfen“ der Ablage. Im Verlauf des Kunden steht eine Zeile mit dem Grund.
+            </p>
+            @foreach (var hinweis in _verworfen.Hinweise)
+            {
+                <div class="status warnung" style="white-space:normal; margin-bottom:6px">@hinweis</div>
+            }
+            <div class="formular-aktionen">
+                @if (_verworfenKundeId is { } kundeId)
+                {
+                    <a class="knopf" href="kunden/@kundeId">Zur Kundenakte @_verworfenKunde</a>
+                }
+                <a class="knopf sekundaer" href="vertraege">Zur Vertragsliste</a>
+            </div>
+        </div>
+    </div>
+}
+else if (_vertrag is null)
+{
+    @if (_fehler is null)
+    {
+        <div class="leer-hinweis">Lade Vertrag …</div>
+    }
+}
+else
+{
 
     <div class="akte">
         <div>
@@ -419,11 +423,24 @@ else
                             }
                         </div>
                     }
-                    <div style="color:var(--muted); font-size:12px; margin-top:8px">
-                        Dokumente bleiben im Ablageverzeichnis (Administration → Vertragsablage.Verzeichnis).
-                        Die Kundenzentrale speichert Pfad und SHA-256-Prüfsumme (beides zeigt der Mauszeiger auf dem Dateinamen);
-                        Fassungen sind unveränderlich.
-                    </div>
+                    @* Einmal je Vertrag statt an jeder Zeile (MP 04.12.2026) *@
+                    @{ var aktuelle = AktuelleDokumente(); var gemeinsam = GemeinsamerOrdner; }
+                    @if (aktuelle.Count > 0)
+                    {
+                        <div class="dok-fuss">
+                            <button class="knopf sekundaer klein" @onclick="AllesAnsehenAsync"
+                                    title="@(aktuelle.Count > 1 ? "Alle geltenden Dokumente nacheinander ansehen — Hauptdokument und Anlagen, so wie der Kunde sie bekommt" : "Das Dokument ansehen")">
+                                @(aktuelle.Count > 1 ? $"Alles ansehen ({aktuelle.Count})" : "Ansehen")
+                            </button>
+                            @if (gemeinsam is not null)
+                            {
+                                <a class="knopf sekundaer klein" href="@OrdnerLink(gemeinsam)"
+                                   title="@gemeinsam — öffnet den Ablage-Ordner im Explorer (falls nichts passiert: Intranet-Dateilinks im Browser freischalten oder „Pfad“ am Dokument nutzen)">Ordner öffnen</a>
+                            }
+                            <span class="dok-fuss-hinweis"
+                                  title="Die Dateien bleiben im Ablageverzeichnis (Administration → Vertragsablage.Verzeichnis); die Kundenzentrale speichert Pfad und SHA-256-Prüfsumme — beides zeigt der Mauszeiger auf dem Dateinamen.">Fassungen sind unveränderlich</span>
+                        </div>
+                    }
                 </div>
             </div>
         </div>
@@ -612,6 +629,18 @@ else
         <div class="vorschau-fenster" @onclick:stopPropagation="true">
             <div class="vorschau-kopf">
                 <span class="titel">@_vorschauTitel</span>
+                @if (_vorschauListe is { Count: > 1 } liste)
+                {
+                    @* Alles ansehen: Hauptdokument und Anlagen nacheinander, in der Reihenfolge der Akte *@
+                    <span class="seg vorschau-wahl" role="group" aria-label="Dokument wählen" style="margin-left:0">
+                        @for (var i = 0; i < liste.Count; i++)
+                        {
+                            var nr = i;
+                            <button type="button" class="@(nr == _vorschauIndex ? "an" : "")" aria-pressed="@(nr == _vorschauIndex ? "true" : "false")"
+                                    @onclick="() => VorschauWechselnAsync(nr)">@(nr + 1). @liste[nr].Name</button>
+                        }
+                    </span>
+                }
                 <a class="knopf sekundaer" href="@_vorschauUrl" target="_blank">In neuem Tab öffnen</a>
                 <button class="knopf" @onclick="VorschauSchliessenAsync">Schließen</button>
             </div>
@@ -664,16 +693,64 @@ else
 
     private static string Technik(DokumentEintrag dokument) => $"{dokument.Dateipfad}\nSHA-256: {dokument.Sha256}";
 
-    /// <summary>Eine Zeile je Fassung: Name, Herkunft, drei kleine Knöpfe. Pfad und Prüfsumme stehen im Hinweis am Namen.</summary>
+    // --- Dokumentzeilen ohne Knopfreihe (MP 04.12.2026): Ansehen über den Namen, Pfad als Symbol,
+    //     „Alles ansehen“ und „Ordner öffnen“ einmal je Vertrag unten in der Karte -------------------
+
+    /// <summary>Der Name als Verweis zum Ansehen — mit Auge davor, damit er nicht wie bloßer Text wirkt.</summary>
+    private RenderFragment DateiLink(DokumentEintrag dokument, string text) => __builder =>
+    {
+        <button type="button" class="dok-link" title="Ansehen&#10;@Technik(dokument)" @onclick="() => VorschauAsync(dokument)">
+            <svg class="dok-auge" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5z" fill="none" stroke="currentColor" stroke-width="1.4" /><circle cx="8" cy="8" r="2.1" fill="currentColor" /></svg>@Umbrechbar(text)
+        </button>
+    };
+
+    /// <summary>Kleines Kopier-Symbol: kopiert den vollständigen Dateipfad.</summary>
+    private RenderFragment PfadSymbol(DokumentEintrag dokument) => __builder =>
+    {
+        @if (dokument.OrdnerPfad is not null)
+        {
+            <button type="button" class="dok-pfad" @onclick="() => PfadKopierenAsync(dokument)"
+                    title="Dateipfad kopieren — in der Explorer-Adresszeile einfügen öffnet die Datei direkt">@(_pfadKopiertId == dokument.Id ? "✓ kopiert" : "⧉ Pfad")</button>
+        }
+    };
+
+    /// <summary>Nur wenn die Datei nicht im gemeinsamen Ordner des Vertrags liegt (z. B. von Hand aus dem Archiv registriert).</summary>
+    private RenderFragment EigenerOrdner(DokumentEintrag dokument) => __builder =>
+    {
+        @if (dokument.OrdnerPfad is { } ordner && !string.Equals(ordner, GemeinsamerOrdner, StringComparison.OrdinalIgnoreCase))
+        {
+            <a class="mehr dok-ordner" href="@OrdnerLink(ordner)" title="@ordner — liegt in einem anderen Ordner als die übrigen Dokumente">Ordner</a>
+        }
+    };
+
+    /// <summary>Lange Dateinamen wie „ID.prove_Auftragsverarbeitungsvertrag_V1.2_DE“ an Unterstrichen und Punkten umbrechen, nicht mitten im Wort.</summary>
+    private static MarkupString Umbrechbar(string text) =>
+        new(System.Net.WebUtility.HtmlEncode(text).Replace("_", "_<wbr>").Replace(".", ".<wbr>").Replace("-", "-<wbr>"));
+
+    /// <summary>Die geltende Fassung je Bestandteil, in der Reihenfolge der Akte (Hauptdokument, dann seine Anlagen).</summary>
+    private List<(DokumentEintrag Dokument, string Name)> AktuelleDokumente() =>
+        (_vertrag?.Bestandteile ?? [])
+            .Where(b => !b.Gesperrt && b.Dokumente.Count > 0)
+            .Select(b => (b.Dokumente.MaxBy(d => d.Version)!,
+                b.GehoertZuId is null ? b.Typ : string.Equals(b.Titel, b.Typ, StringComparison.OrdinalIgnoreCase) ? $"Anlage {b.Typ}" : $"Anlage {b.Kuerzel}"))
+            .ToList();
+
+    /// <summary>Der Ordner, in dem die meisten geltenden Dokumente liegen — „Ordner öffnen“ unten in der Karte.</summary>
+    private string? GemeinsamerOrdner =>
+        AktuelleDokumente().Select(d => d.Dokument.OrdnerPfad).Where(o => o is not null)
+            .GroupBy(o => o!, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key;
+
+    /// <summary>Eine Zeile je Fassung: Name (zum Ansehen), Pfad-Symbol, darunter leise die Herkunft.</summary>
     /// <param name="bestandteilId">Nur mit <paramref name="fruehere"/>: welcher Bestandteil seine früheren Fassungen aufklappt.</param>
     private RenderFragment DokumentZeile(DokumentEintrag dokument, string titel, string? marke, bool frueher,
         int bestandteilId = 0, int fruehere = 0) => __builder =>
     {
         <div class="dokument @(frueher ? "frueher" : "")">
             <span class="pill" title="Fassung @dokument.Version">v@(dokument.Version)</span>
-            <div class="dok-text" title="@Technik(dokument)">
+            <div class="dok-text">
                 <div class="dok-name">
-                    @dokument.DateinameOriginal
+                    @DateiLink(dokument, dokument.DateinameOriginal)
+                    @PfadSymbol(dokument)
                     @if (marke is not null)
                     {
                         <span class="dok-marke">@marke</span>
@@ -690,22 +767,8 @@ else
                 </div>
                 <div class="dok-neben">@Herkunft(dokument, titel)</div>
             </div>
-            <div class="dok-knoepfe">@DokumentKnoepfe(dokument)</div>
+            @EigenerOrdner(dokument)
         </div>
-    };
-
-    private RenderFragment DokumentKnoepfe(DokumentEintrag dokument) => __builder =>
-    {
-        <button class="knopf sekundaer klein" @onclick="() => VorschauAsync(dokument)">Ansehen</button>
-        @if (dokument.OrdnerPfad is not null)
-        {
-            <a class="knopf sekundaer klein" href="@OrdnerLink(dokument.OrdnerPfad)"
-               title="@dokument.OrdnerPfad — öffnet den Ablage-Ordner im Explorer (falls nichts passiert: Intranet-Dateilinks im Browser freischalten oder „Pfad“ nutzen)">Ordner</a>
-            <button class="knopf sekundaer klein" @onclick="() => PfadKopierenAsync(dokument)"
-                    title="Vollständigen Dateipfad kopieren — in der Explorer-Adresszeile einfügen öffnet die Datei direkt">
-                @(_pfadKopiertId == dokument.Id ? "✓ kopiert" : "Pfad")
-            </button>
-        }
     };
 
     /// <summary>Anlagen, deren Einzelheiten (frühere Fassungen, Umbenennen, Version hinzufügen) gerade offen sind.</summary>
@@ -738,9 +801,17 @@ else
         var eigenerTitel = !anlage.Gesperrt && !string.Equals(anlage.Titel, anlage.Typ, StringComparison.OrdinalIgnoreCase);
         <div class="dokument">
             <span class="typ" title="Anlage · @art">@anlage.Kuerzel</span>
-            <div class="dok-text" title="@(aktuell is null ? art : Technik(aktuell))">
+            <div class="dok-text">
                 <div class="dok-name">
-                    @(eigenerTitel ? anlage.Titel : art)
+                    @if (aktuell is not null && !anlage.Gesperrt)
+                    {
+                        @DateiLink(aktuell, eigenerTitel ? anlage.Titel : art)
+                        @PfadSymbol(aktuell)
+                    }
+                    else
+                    {
+                        <span>@Umbrechbar(eigenerTitel ? anlage.Titel : art)</span>
+                    }
                     @if (anlage.Vertraulich)
                     {
                         <span class="dok-marke" title="Vertraulich — vollständig nur für die Rolle „Vertrauliche Verträge“">🔒 vertraulich</span>
@@ -761,17 +832,16 @@ else
                     }
                 </div>
             </div>
-            <div class="dok-knoepfe">
-                @if (aktuell is not null && !anlage.Gesperrt)
-                {
-                    @DokumentKnoepfe(aktuell)
-                }
-                @if (!anlage.Gesperrt)
-                {
-                    <button type="button" class="mehr" aria-expanded="@(auf ? "true" : "false")" @onclick="() => AnlageUmschalten(anlage)"
-                            title="Anlage umbenennen oder anders zuordnen, frühere Fassungen ansehen, eine Version hinzufügen">@(auf ? "schließen" : "ändern")</button>
-                }
-            </div>
+            @if (aktuell is not null && !anlage.Gesperrt)
+            {
+                @EigenerOrdner(aktuell)
+            }
+            @if (!anlage.Gesperrt)
+            {
+                @* Wie „Umbenennen · Zuordnen“ am Hauptdokument: ein Verweis oben rechts in der Zeile *@
+                <button type="button" class="mehr dok-aendern" aria-expanded="@(auf ? "true" : "false")" @onclick="() => AnlageUmschalten(anlage)"
+                        title="Anlage umbenennen oder anders zuordnen, frühere Fassungen ansehen, eine Version hinzufügen">@(auf ? "schließen" : "ändern")</button>
+            }
         </div>
     };
 
@@ -1242,8 +1312,35 @@ else
 
     private string? _vorschauUrl;
     private string? _vorschauTitel;
+    /// <summary>„Alles ansehen“: die Dokumente zum Durchblättern; null bei einem einzelnen Dokument.</summary>
+    private List<(DokumentEintrag Dokument, string Name)>? _vorschauListe;
+    private int _vorschauIndex;
 
-    private async Task VorschauAsync(DokumentEintrag dokument)
+    private Task VorschauAsync(DokumentEintrag dokument)
+    {
+        _vorschauListe = null;
+        return LadeVorschauAsync(dokument);
+    }
+
+    private Task AllesAnsehenAsync()
+    {
+        var liste = AktuelleDokumente();
+        if (liste.Count == 0)
+            return Task.CompletedTask;
+        _vorschauListe = liste.Count > 1 ? liste : null;
+        _vorschauIndex = 0;
+        return LadeVorschauAsync(liste[0].Dokument);
+    }
+
+    private Task VorschauWechselnAsync(int index)
+    {
+        if (_vorschauListe is null || index < 0 || index >= _vorschauListe.Count)
+            return Task.CompletedTask;
+        _vorschauIndex = index;
+        return LadeVorschauAsync(_vorschauListe[index].Dokument);
+    }
+
+    private async Task LadeVorschauAsync(DokumentEintrag dokument)
     {
         _fehler = null;
         try
@@ -1270,6 +1367,7 @@ else
     {
         await VorschauUrlFreigebenAsync();
         _vorschauTitel = null;
+        _vorschauListe = null;
     }
 
     private async Task VorschauUrlFreigebenAsync()

@@ -416,7 +416,7 @@ label.knopf:focus-within { outline: 2px solid var(--accent); outline-offset: 2px
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: var(--shadow); padding: 16px 18px; margin-bottom: 16px;
 }
-.akte-kopf h1 { font-size: 19px; overflow-wrap: anywhere; min-width: 0; }
+.akte-kopf h1 { font-size: 19px; overflow-wrap: break-word; min-width: 0; }
 .akte-kopf .pills { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 
 /* ---------------------------------------------------------------------------
@@ -561,18 +561,27 @@ select:focus, input[type=date]:focus, input[type=number]:focus, textarea:focus {
 .verlauf-eintrag .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
 
 /* Dokumente */
-/* Dokumentzeile der Vertragsakte: eine Zeile je Fassung — Name, darunter leise die Herkunft, rechts drei kleine Knöpfe */
-.dokument { display: flex; gap: 10px; align-items: center; padding: 7px 0; font-size: 13px; }
+/* Dokumentzeile der Vertragsakte (MP 04.12.2026): keine Knopfreihe mehr — der Name ist der Verweis zum Ansehen,
+   daneben ein kleines Pfad-Symbol; „Alles ansehen“ und „Ordner öffnen“ stehen einmal unten in der Karte */
+.dokument { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; font-size: 13px; }
+.dokument > .pill, .dokument > .typ { flex-shrink: 0; margin-top: 1px; }
 .dokument .dok-text { flex: 1; min-width: 0; }
-.dokument .dok-name { font-weight: 600; overflow-wrap: anywhere; }
+.dokument .dok-name { font-weight: 600; overflow-wrap: break-word; }
 .dokument .dok-marke { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 6px; white-space: nowrap; }
 .dokument .dok-neben { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; margin-top: 1px; }
-.dokument .dok-knoepfe { display: flex; gap: 6px; flex-shrink: 0; }
+.dok-link { font: inherit; font-weight: inherit; color: var(--accent-strong); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; overflow-wrap: break-word; }
+.dok-link:hover, .dok-link:focus-visible { text-decoration: underline; }
+.dok-auge { width: 14px; height: 14px; vertical-align: -2px; margin-right: 5px; opacity: .8; }
+.dok-pfad { font: inherit; font-size: 11.5px; font-weight: 400; color: var(--muted); background: none; border: 0; padding: 0 2px; margin-left: 8px; cursor: pointer; white-space: nowrap; }
+.dok-pfad:hover, .dok-pfad:focus-visible { color: var(--accent-strong); text-decoration: underline; }
+.dok-aendern, .dok-ordner { flex-shrink: 0; padding: 0; font-size: 13px; }
+.dok-fuss { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.dok-fuss-hinweis { margin-left: auto; color: var(--muted); font-size: 12px; cursor: help; }
+.vorschau-wahl { flex-wrap: wrap; }
 .dokument.frueher { padding: 4px 0 4px 14px; border-left: 2px solid var(--border); margin-left: 8px; }
 .dokument.frueher .dok-name { font-weight: 400; color: var(--ink2); }
 /* „aktuelle Fassung · ▸ n frühere“ in der Zeile des Dokuments — keine eigene Zeile zwischen Dokument und Anlage */
 .dok-fruehere { display: inline; margin-left: 8px; padding: 0; font-size: 12px; font-weight: 400; }
-@media (max-width: 640px) { .dokument { flex-wrap: wrap; } .dokument .dok-knoepfe { margin-left: 34px; } }
 
 /* Dokument-Vorschau (Overlay) */
 .vorschau-overlay {

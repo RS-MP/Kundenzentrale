@@ -858,7 +858,27 @@ die Liste ohne Neuladen, schmales Fenster ohne seitliches Scrollen, Kundenakte o
 im Testsystem nur angesehen: 1210 Kunden auf 49 Seiten, Antwort in rund 0,4 s; der Kunde aus
 MPs Bild mit beiden Verträgen in einem Block, Wechsel zwischen ihnen über die Liste.
 
-Status: umgesetzt · im Testsystem (04.12.2026) · offen: Rückmeldung MP
+**Nachtrag MP 04.12.2026, vormittags (gesammelt, dann „ja wir setzen alles um“):**
+
+1. Der Kopf des Vertrags steht über Liste und Details; „Verträge“ links und „Bestandteile &
+   Dokumente“ beginnen darunter auf gleicher Höhe.
+2. „Bestandteile & Dokumente sieht unten nicht sauber aus“ (Knöpfe der Anlage größer und
+   versetzt, „ändern“ als loser Text, Titel mitten im Wort umbrochen, langer Hinweistext).
+3. MPs Frage „brauchen wir dort alle Buttons?“ — auf Claudes Vorschlag: **keine Knopfreihe je
+   Dokument mehr.** Der Name ist der Verweis zum Ansehen (mit Auge-Symbol), daneben „⧉ Pfad“ zum
+   Kopieren; einmal je Vertrag unten „Alles ansehen (n)“ (Hauptdokument und Anlagen nacheinander
+   in der Vorschau, umschaltbar) und „Ordner öffnen“ (der Ordner der meisten Dokumente; liegt
+   eine Datei woanders, steht an ihr ein eigenes „Ordner“). „ändern“ an der Anlage steht als
+   Verweis oben rechts wie „Umbenennen · Zuordnen“ am Hauptdokument. Lange Namen brechen an
+   Unterstrich, Punkt und Bindestrich um. Der Hinweistext ist auf „Fassungen sind unveränderlich“
+   gekürzt, der Rest steht im Hinweis daran.
+
+Geprüft: lokal (Lage von Kopf, Liste und Karte; „Alles ansehen“ mit Umschalten; Ansehen über den
+Namen); im Testsystem V01227 angesehen — beide Zeilen gleich hoch, der AVV-Titel in einer Zeile.
+„Alles ansehen“ zeigt die PDFs nacheinander zum Umschalten, nicht zu einer Datei zusammengefügt.
+Nebenbei behoben: Die Umschalter „je Kunde / einzeln“ zeigten nicht, welche Ansicht aktiv ist.
+
+Status: umgesetzt · im Testsystem (04.12.2026, Stand 10:12 Uhr) · offen: Rückmeldung MP
 
 ## Backlog (Aufgaben beim Nutzer / für später)
 
