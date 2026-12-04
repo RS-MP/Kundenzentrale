@@ -88,8 +88,9 @@ else
         @if (_konfig.Testsystem)
         {
             <div class="zert-hinweis">
-                Testsystem: Der Entwurf geht nur an die Umleitungsadresse
-                @(string.IsNullOrEmpty(_konfig.EmpfaengerErzwungen) ? "— es ist keine eingetragen, der Entwurf entsteht ohne Empfänger." : _konfig.EmpfaengerErzwungen + ".")
+                @(string.IsNullOrEmpty(_konfig.EmpfaengerErzwungen)
+                    ? "Testsystem: An deinem Benutzer ist keine E-Mail-Adresse hinterlegt, und es ist keine Umleitungsadresse eingetragen — der Entwurf entsteht ohne Empfänger."
+                    : $"Testsystem: Der Entwurf geht nur an {_konfig.EmpfaengerErzwungen}, nie an einen Kunden.")
             </div>
         }
         <div class="formular">

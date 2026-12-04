@@ -60,7 +60,10 @@ public record KundeDetail(
     bool KundennummerOdooOffen = false,
     string? KundennummerOdooHinweis = null,
     // Die Nummer kommt aus dem alten CRM: vor dem Vergeben dort suchen (Fenster statt Rückfrage)
-    bool KundennummerAusAltCrm = false);
+    bool KundennummerAusAltCrm = false,
+    // Verweis auf den Kontakt in Odoo; im Testsystem zeigt er in die Odoo-Testdatenbank
+    string? OdooLink = null,
+    bool OdooLinkTestdatenbank = false);
 
 /// <summary>Ergebnis von „Kundennummer vergeben“ bzw. „Nach Odoo übertragen“.</summary>
 /// <param name="OdooOffen">Die Nummer steht noch nicht im echten Odoo; <paramref name="Meldung"/> sagt, warum.</param>

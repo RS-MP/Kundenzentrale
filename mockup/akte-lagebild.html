@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Kundenakte Lagebild</title>
+<style>
+  /* Aufbau: Kopf, darunter die feste Leiste (bleibt beim Scrollen stehen), dann fest für alle Warnungen und Lage;
+     links „Offen“ und Verlauf, rechts der Steckbrief.
+     Farben und Schrift sind die der laufenden Kundenzentrale (app.css), dazu drei Bereichsfarben. */
+  :root{
+    --bg:#F3F4F6; --surface:#FFFFFF; --surface2:#ECEEF1; --border:#DDE1E6; --border-strong:#C3CBD4;
+    --ink:#18222C; --ink2:#42566A; --muted:#5F7080;
+    --accent:#0B6875; --accent-strong:#084F5A; --accent-soft:#DCEEF1; --accent-line:#AFD8DE; --knopf-text:#FFFFFF;
+    --good:#1B7A44; --good-bg:#E0F1E7; --warn:#8A6100; --warn-bg:#F8EFD6; --crit:#B23730; --crit-bg:#FAE6E4;
+    --vertrieb:#1D5FB8; --vertrieb-bg:#E3ECF8; --technik:#6D45B5; --technik-bg:#EFE8FB; --office:#5C6A12; --office-bg:#EEF1D8;
+    --shadow:0 1px 2px rgba(20,30,40,.05),0 8px 24px rgba(20,30,40,.06);
+    --schrift:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",sans-serif;
+  }
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+    --bg:#0F141A; --surface:#161D25; --surface2:#1C242E; --border:#2B3543; --border-strong:#404E5F;
+    --ink:#E9EEF3; --ink2:#B4C1CD; --muted:#8D9BA8;
+    --accent:#56BDCB; --accent-strong:#8AD4DF; --accent-soft:#0F3138; --accent-line:#1D4A53; --knopf-text:#08252B;
+    --good:#59C78F; --good-bg:#132A1E; --warn:#E3B75E; --warn-bg:#2C2312; --crit:#EB8078; --crit-bg:#341B18;
+    --vertrieb:#8BB8F2; --vertrieb-bg:#14253A; --technik:#C4B5FD; --technik-bg:#241B3A; --office:#C5D27C; --office-bg:#23280F;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3); color-scheme:dark; } }
+  :root[data-theme="dark"]{
+    --bg:#0F141A; --surface:#161D25; --surface2:#1C242E; --border:#2B3543; --border-strong:#404E5F;
+    --ink:#E9EEF3; --ink2:#B4C1CD; --muted:#8D9BA8;
+    --accent:#56BDCB; --accent-strong:#8AD4DF; --accent-soft:#0F3138; --accent-line:#1D4A53; --knopf-text:#08252B;
+    --good:#59C78F; --good-bg:#132A1E; --warn:#E3B75E; --warn-bg:#2C2312; --crit:#EB8078; --crit-bg:#341B18;
+    --vertrieb:#8BB8F2; --vertrieb-bg:#14253A; --technik:#C4B5FD; --technik-bg:#241B3A; --office:#C5D27C; --office-bg:#23280F;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3); color-scheme:dark; }
+
+  *{box-sizing:border-box}
+  body{margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 var(--schrift)}
+  button,input,select{font:inherit; color:inherit}
+  button{cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  h1{font-size:21px; font-weight:650; letter-spacing:-.01em; margin:0; text-wrap:balance}
+  h2{font-size:14px; font-weight:650; margin:0}
+  .seite{max-width:1180px; margin:0 auto; padding-block:14px 60px;
+    padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px));
+    display:flex; flex-direction:column; gap:12px}
+
+  /* Leiste des Mockups: gehört nicht zur App */
+  .mock{border:1px dashed var(--border-strong); border-radius:10px; padding:8px 12px; display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; font-size:13px; color:var(--ink2)}
+  .mock b{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+  .mock label{display:flex; gap:6px; align-items:center; flex-wrap:wrap}
+  .seg{display:inline-flex; gap:3px; background:var(--surface2); padding:3px; border-radius:9px}
+  .seg button{border:0; background:transparent; padding:3px 10px; border-radius:7px; color:var(--ink2); font-size:13px}
+  .seg button.an{background:var(--surface); color:var(--ink); box-shadow:var(--shadow); font-weight:600}
+
+  .karte{background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); min-width:0}
+  .karte-kopf{display:flex; align-items:center; gap:8px 10px; flex-wrap:wrap; padding:11px 16px; border-bottom:1px solid var(--border)}
+  .karte.zu .karte-kopf{border-bottom:0}
+  .karte.zu .karte-inhalt{display:none}
+  .zahl{color:var(--muted); font-size:12.5px; font-variant-numeric:tabular-nums}
+  .rechts-im-kopf{margin-left:auto; display:flex; gap:6px; align-items:center; flex-wrap:wrap}
+  .knopf{background:var(--accent); color:var(--knopf-text); border:0; border-radius:7px; padding:7px 14px; font-weight:600}
+  .knopf.sekundaer{background:var(--surface2); color:var(--ink2); border:1px solid var(--border-strong)}
+  .knopf.klein{padding:3px 10px; font-size:12.5px; font-weight:500}
+  .link{background:none; border:0; padding:0; color:var(--accent); font-size:12.5px}
+  .link:hover{text-decoration:underline}
+  .leer{padding:12px 16px; color:var(--muted)}
+
+  /* Kopf der Akte */
+  .kopf{padding:14px 18px; display:flex; flex-direction:column; gap:8px}
+  .kopf-zeile{display:flex; flex-wrap:wrap; gap:6px 12px; align-items:baseline}
+  .status{font-size:12.5px; font-weight:600; border-radius:5px; padding:1px 8px}
+  .status.gut{color:var(--good); background:var(--good-bg)}
+  .fakten{color:var(--ink2); font-size:13px; display:flex; flex-wrap:wrap; gap:2px 10px}
+  .fakten b{color:var(--ink)}
+  .aktionen{display:flex; flex-wrap:wrap; gap:8px}
+
+  /* Warnungen: fest oben, für alle gleich */
+  .warnungen{display:flex; flex-direction:column; gap:8px}
+  .warnung{border:1px solid; border-radius:10px; padding:9px 14px; display:flex; gap:8px 12px; flex-wrap:wrap; align-items:center}
+  .warnung .wtext{flex:1 1 320px; min-width:0}
+  .warnung .wtext small{display:block; color:var(--ink2); font-size:12.5px}
+  .warnung .art{font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; white-space:nowrap}
+  .warnung.hinweis{background:var(--warn-bg); border-color:color-mix(in srgb, var(--warn) 40%, transparent)}
+  .warnung.hinweis .art{color:var(--warn)}
+  .warnung.zahlung,.warnung.sperre{background:var(--crit-bg); border-color:color-mix(in srgb, var(--crit) 45%, transparent)}
+  .warnung.zahlung .art,.warnung.sperre .art{color:var(--crit)}
+  .warnung.ruht{background:var(--surface); border-color:var(--border); color:var(--ink2)}
+  .warnung.ruht .art{color:var(--muted)}
+  .aussetzen{flex:1 1 100%; display:flex; flex-wrap:wrap; gap:8px; align-items:end; padding-top:4px}
+  .aussetzen label{display:flex; flex-direction:column; gap:2px; font-size:12.5px; color:var(--ink2)}
+  .aussetzen input{border:1px solid var(--border-strong); border-radius:6px; padding:5px 8px; background:var(--surface); min-width:0}
+  .fest{font-size:11.5px; color:var(--muted); white-space:nowrap}
+
+  /* Feste Leiste: Sprungmarken und Knöpfe zum Anlegen. Bleibt beim Scrollen oben stehen;
+     sobald sie steht, zeigt sie rechts den Kunden und kurze Marken für die Warnungen. */
+  [hidden]{display:none !important}
+  .leiste{position:sticky; top:env(safe-area-inset-top, 0px); z-index:5; background:var(--surface); border:1px solid var(--border); border-radius:12px;
+    box-shadow:var(--shadow); padding:8px 12px; display:flex; flex-direction:column; gap:8px; min-width:0}
+  .leiste.klebt{border-radius:0 0 12px 12px; border-top-color:transparent; border-bottom-color:var(--border-strong); box-shadow:var(--shadow), 0 12px 22px -14px rgba(0,0,0,.45)}
+  .leiste-zeile{display:flex; gap:6px 14px; align-items:center; min-width:0}
+  .sprung{display:flex; gap:6px; flex:none}
+  .sprung button{border:1px solid var(--border-strong); background:var(--surface); border-radius:999px; padding:3px 12px; font-size:13px; color:var(--ink2); white-space:nowrap}
+  .sprung button b{color:var(--ink); font-variant-numeric:tabular-nums; margin-left:4px}
+  .sprung button.krit b{color:var(--crit)}
+  .leiste-kunde{margin-left:auto; display:flex; gap:6px 8px; align-items:center; min-width:0; visibility:hidden; opacity:0}
+  .leiste.klebt .leiste-kunde{visibility:visible; opacity:1}
+  .leiste-kunde .name{font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
+  .marke{flex:none; border:0; border-radius:5px; padding:1px 8px; font-size:12px; font-weight:700; white-space:nowrap}
+  .marke.rot{color:var(--crit); background:var(--crit-bg)}
+  .marke.gelb{color:var(--warn); background:var(--warn-bg)}
+  .leiste .knopf{padding:5px 11px; font-size:13px; white-space:nowrap}
+  .karte,.warnungen{scroll-margin-top:calc(var(--leiste-h, 96px) + 10px)}
+  @media (prefers-reduced-motion: no-preference){ .leiste-kunde{transition:opacity .15s} }
+  @media (max-width: 880px){
+    /* schmal: je Zeile eine Reihe zum Wischen, damit die Leiste niedrig bleibt und nichts hinter einem Menü verschwindet */
+    .leiste-zeile,.leiste .aktionen{flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; padding:2px}
+    .leiste .knopf{flex:none}
+    .leiste-kunde{order:-1; margin-left:0; display:none}
+    .leiste.klebt .leiste-kunde{display:flex; flex:none}
+    .leiste-kunde .name{flex:none; max-width:55vw}
+    .leiste-kunde .marke{order:-1}
+  }
+
+  /* Lage je Bereich */
+  .lage-zeile{display:grid; grid-template-columns:104px minmax(0,1fr) auto; gap:4px 12px; align-items:baseline; width:100%; text-align:left;
+    background:none; border:0; border-top:1px solid var(--border); padding:10px 16px}
+  .lage-zeile:first-child{border-top:0}
+  .lage-zeile:hover{background:var(--surface2)}
+  .lage-zeile .was{font-weight:600}
+  .lage-zeile .zuletzt{grid-column:2; color:var(--ink2); font-size:13px}
+  .lage-zeile .pfeil{grid-row:1 / span 2; grid-column:3; color:var(--muted); font-size:12.5px; white-space:nowrap}
+  .tag{display:inline-block; font-size:11.5px; font-weight:650; border-radius:5px; padding:0 7px; white-space:nowrap}
+  .tag.Vertrieb{color:var(--vertrieb); background:var(--vertrieb-bg)}
+  .tag.Technik{color:var(--technik); background:var(--technik-bg)}
+  .tag.BackOffice{color:var(--office); background:var(--office-bg)}
+  .krit{color:var(--crit); font-weight:600}
+
+  .akte{display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:12px; align-items:start}
+  .spalte{display:flex; flex-direction:column; gap:12px; min-width:0}
+  @media (max-width: 880px){ .akte{grid-template-columns:minmax(0,1fr)} .lage-zeile{grid-template-columns:minmax(0,1fr)} .lage-zeile .zuletzt,.lage-zeile .pfeil{grid-column:1; grid-row:auto} }
+
+  .chips{display:flex; flex-wrap:wrap; gap:5px}
+  .chip{border:1px solid var(--border-strong); background:var(--surface); border-radius:999px; padding:1px 10px; font-size:12.5px; color:var(--ink2)}
+  .chip.an{background:var(--accent-soft); border-color:var(--accent-line); color:var(--accent-strong); font-weight:600}
+
+  /* Offen-Liste */
+  .offen-zeile{display:grid; grid-template-columns:22px 92px minmax(0,1fr); gap:2px 10px; padding:8px 16px; border-top:1px solid var(--border); align-items:baseline}
+  .offen-zeile:first-child{border-top:0}
+  .offen-zeile input{margin:0; align-self:center}
+  .offen-zeile .frist{font-size:12.5px; color:var(--ink2); font-variant-numeric:tabular-nums}
+  .offen-zeile .titel{font-weight:600}
+  .offen-zeile .woher{grid-column:3; font-size:12.5px; color:var(--ink2); display:flex; flex-wrap:wrap; gap:2px 8px; align-items:center}
+  .zeichen{color:var(--muted); text-align:center}
+  .mehr{display:block; width:100%; text-align:left; background:none; border:0; border-top:1px solid var(--border); padding:8px 16px; color:var(--accent); font-size:13px}
+
+  /* Verlauf */
+  .v-zeile{display:grid; grid-template-columns:54px 86px minmax(0,1fr); gap:2px 10px; width:100%; text-align:left; background:none; border:0; border-top:1px solid var(--border); padding:7px 16px; align-items:baseline}
+  .v-zeile:first-child{border-top:0}
+  .v-zeile:hover{background:var(--surface2)}
+  .v-zeile .dat{color:var(--ink2); font-size:12.5px; font-variant-numeric:tabular-nums}
+  .v-zeile .betreff{font-weight:600; overflow-wrap:anywhere}
+  .v-zeile .wer{grid-column:3; color:var(--ink2); font-size:12.5px}
+  .v-zeile .detail{grid-column:3; color:var(--ink); font-size:13px; padding:4px 0 2px; max-width:65ch}
+
+  /* Steckbrief rechts */
+  .karte-inhalt.eng{padding:10px 16px; display:flex; flex-direction:column; gap:8px}
+  .paar{display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap}
+  .paar .l{color:var(--ink2)}
+  .neben{color:var(--ink2); font-size:12.5px}
+  .lizenz{display:flex; justify-content:space-between; gap:10px; font-size:13px; border-top:1px dashed var(--border); padding-top:4px}
+  .steuer{display:none; gap:2px}
+  .anpassen .steuer{display:inline-flex}
+  .steuer button{border:1px solid var(--border-strong); background:var(--surface2); border-radius:5px; padding:0 6px; font-size:12px; line-height:1.6}
+  .steuer button:disabled{opacity:.35; cursor:default}
+
+  /* Entscheidungsliste */
+  .entscheid .karte-inhalt{padding:4px 16px 14px}
+  .entscheid h3{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:700; margin:12px 0 2px}
+  .e-zeile{display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; justify-content:space-between; border-top:1px solid var(--border); padding:8px 0}
+  .e-zeile:first-child{border-top:0}
+  .e-zeile span{flex:1 1 340px; min-width:0}
+  .e-fuss{display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding-top:10px}
+  textarea{width:100%; min-height:130px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); color:var(--ink); font:13px/1.45 var(--schrift); padding:8px}
+  .toast{position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); background:var(--ink); color:var(--bg); border-radius:8px; padding:7px 14px; font-size:13px; max-width:calc(100% - 32px); z-index:20}
+  @media (prefers-reduced-motion: no-preference){ html{scroll-behavior:smooth} }
+</style>
+</head>
+<body>
+<div class="seite">
+
+  <div class="mock" aria-label="Einstellungen des Mockups">
+    <b>Mockup</b>
+    <label>Aufbau
+      <span class="seg" id="seg-ansicht"><button data-w="heute">Heute</button><button data-w="neu">Vorschlag</button></span>
+    </label>
+    <label>Beispielkunde
+      <span class="seg" id="seg-kunde"><button data-w="viel">viel los</button><button data-w="ruhig">ruhig</button></span>
+    </label>
+    <label>Ich arbeite im
+      <span class="seg" id="seg-rolle"><button data-w="Vertrieb">Vertrieb</button><button data-w="Technik">Technik</button><button data-w="BackOffice">BackOffice</button></span>
+    </label>
+    <span>Alle Daten sind erfunden.</span>
+  </div>
+
+  <header class="karte kopf">
+    <div class="kopf-zeile">
+      <h1>Musterbau Hohenlohe GmbH</h1>
+      <span class="status gut">Kunde</span>
+    </div>
+    <div class="fakten">
+      <span>Kunden-Nr. <b>24117</b></span><span>·</span><span>SaaS</span><span>·</span>
+      <span>Server <b>hosting-04</b></span><span>·</span><span>USt-IdNr. DE 999 123 456</span>
+    </div>
+    <div class="aktionen" id="aktionen-kopf"></div>
+  </header>
+
+  <div class="leiste" id="leiste">
+    <div class="leiste-zeile">
+      <nav class="sprung" id="sprung" aria-label="Zu den Abschnitten springen"></nav>
+      <div class="leiste-kunde" id="leiste-kunde"></div>
+    </div>
+    <div class="aktionen" id="aktionen-leiste" role="group" aria-label="Neu anlegen"></div>
+  </div>
+
+  <div class="warnungen" id="warnungen"></div>
+  <div id="lage"></div>
+
+  <div class="akte" id="akte">
+    <div class="spalte" id="links"></div>
+    <aside class="spalte" id="rechts" aria-label="Steckbrief des Kunden"></aside>
+  </div>
+
+  <section class="karte entscheid" id="entscheid">
+    <div class="karte-kopf"><h2>Entscheidungen</h2><span class="zahl">alle Punkte dieses Entwurfs sind entschieden</span></div>
+    <div class="karte-inhalt">
+      <h3 id="e-offen-titel">Noch zu entscheiden</h3>
+      <div id="e-liste"></div>
+      <h3>Entschieden am 03.12.2026</h3>
+      <div id="e-fertig"></div>
+      <div class="e-fuss" id="e-fuss">
+        <button class="knopf" id="e-kopieren">Auswahl kopieren</button>
+        <span class="neben">Kopiert die Entscheidungen als Text, zum Einfügen in die Unterhaltung mit Claude.</span>
+      </div>
+      <textarea id="e-text" hidden aria-label="Entscheidungen als Text"></textarea>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+// ---------- erfundene Beispieldaten ----------
+const DATEN = {
+  viel: {
+    warnungen: [
+      { art: 'hinweis', titel: 'Hinweis für alle', text: 'Kunde immer mit „Herr Dr. Vossberg“ ansprechen.', klein: 'von Jana Keller, 12.11.2026' },
+      { art: 'zahlung', titel: 'Zahlung offen', text: 'Wartungsvertrag: Rechnung RE-2026-1187 ist seit 34 Tagen über der Fälligkeit, gemahnt am 24.11.2026.',
+        klein: 'Vor weiterer Leistung das BackOffice fragen. Stand der Daten: heute 06:00 Uhr.' },
+      { art: 'sperre', titel: 'Sperre', text: 'World-Check: Freischaltung gesperrt, der unterschriebene Vertrag liegt noch nicht vor.', klein: 'hebt sich auf, sobald der Vertrag abgelegt ist' },
+    ],
+    lage: [
+      { bereich: 'Vertrieb', was: 'Erneuerungsangebot offen seit 21.11.', zuletzt: 'letztes Gespräch gestern · Jana Keller mit Dr. Vossberg' },
+      { bereich: 'Technik', was: 'Einrichtung World-Check, Schritt 3 von 5', zuletzt: 'Support-Sitzung am 01.12. · Tobias Brandt mit Selin Aydin' },
+      { bereich: 'BackOffice', was: '1 Rechnung überfällig, gemahnt', krit: true, zuletzt: 'letzte Zahlung am 02.10. · Miriam Lang' },
+    ],
+    offen: [
+      { id: 1, art: 'Aufgabe', frist: 'überfällig 28.11.', ueber: true, titel: 'Rückruf wegen Erneuerungsangebot', bereich: 'Vertrieb', wer: 'Jana Keller' },
+      { id: 2, art: 'Aufgabe', frist: '04.12.', titel: 'Testmandant für World-Check anlegen', bereich: 'Technik', wer: 'Pool Technik' },
+      { id: 3, art: 'Vorgang', frist: 'läuft', titel: 'Bestellung World-Check-Anbindung · Schritt 3 von 5: Zugang einrichten', bereich: 'Technik', wer: 'Tobias Brandt' },
+      { id: 4, art: 'Vereinbart', frist: 'seit 01.12.', titel: 'Start der Einrichtung in KW 50', bereich: 'Technik', wer: 'Tobias Brandt mit Selin Aydin' },
+      { id: 5, art: 'Aufgabe', frist: 'Wiedervorlage 09.12.', titel: 'Zahlung der Wartungsrechnung nachfassen', bereich: 'BackOffice', wer: 'Miriam Lang' },
+      { id: 6, art: 'Vereinbart', frist: 'seit 21.11.', titel: 'Abrechnung der Schulung erst nach dem Termin', bereich: 'Vertrieb', wer: 'Jana Keller mit Dr. Vossberg' },
+    ],
+    verlaufGesamt: 48,
+    verlauf: [
+      { dat: '02.12.', art: 'Telefonat', bereich: 'Vertrieb', betreff: 'Erneuerungsangebot besprochen', wer: 'Jana Keller mit Dr. Vossberg', detail: 'Herr Dr. Vossberg will das Angebot intern abstimmen und meldet sich bis Ende der Woche. Frage nach der Laufzeit über 24 Monate.' },
+      { dat: '01.12.', art: 'Termin', bereich: 'Technik', betreff: 'Support-Sitzung: Schnittstelle zur Warenwirtschaft', wer: 'Tobias Brandt mit Selin Aydin', detail: 'Export läuft, Import der Geschäftspartner bricht bei Sonderzeichen ab. Vereinbart: Start der Einrichtung in KW 50.' },
+      { dat: '28.11.', art: 'Notiz', bereich: 'Technik', betreff: 'Testzugang World-Check vorbereitet', wer: 'Tobias Brandt', detail: 'Zugang ist angelegt, bleibt bis zur Unterschrift gesperrt.' },
+      { dat: '24.11.', art: 'Mahnung', bereich: 'BackOffice', betreff: '1. Mahnung zur Wartungsrechnung verschickt', wer: 'Miriam Lang', detail: 'Rechnung RE-2026-1187, fällig seit 30.10.2026.' },
+      { dat: '21.11.', art: 'E-Mail', bereich: 'Vertrieb', betreff: 'Erneuerungsangebot gesendet', wer: 'Jana Keller an Dr. Vossberg', detail: 'Angebot zur Verlängerung ab 01.03.2027 mit World-Check-Anbindung.' },
+      { dat: '12.11.', art: 'Hinweis', bereich: 'Vertrieb', betreff: 'Hinweis für alle gesetzt', wer: 'Jana Keller', detail: 'Kunde immer mit „Herr Dr. Vossberg“ ansprechen.' },
+      { dat: '30.10.', art: 'Rechnung', bereich: 'BackOffice', betreff: 'Wartungsrechnung gestellt', wer: 'Miriam Lang', detail: 'Rechnung RE-2026-1187.' },
+      { dat: '02.10.', art: 'Zahlung', bereich: 'BackOffice', betreff: 'Zahlung eingegangen: Lizenzrechnung', wer: 'Miriam Lang', detail: 'Rechnung RE-2026-0974 ist ausgeglichen.' },
+    ],
+    angebot: 'Erneuerungsangebot S-3120 offen',
+  },
+  ruhig: {
+    warnungen: [],
+    lage: [
+      { bereich: 'Vertrieb', was: 'nichts offen', zuletzt: 'letztes Gespräch am 14.09. · Jana Keller mit Dr. Vossberg' },
+      { bereich: 'Technik', was: 'nichts offen', zuletzt: 'letzter Kontakt am 03.08. · Tobias Brandt mit Selin Aydin' },
+      { bereich: 'BackOffice', was: 'alles bezahlt', zuletzt: 'letzte Zahlung am 05.11. · Miriam Lang' },
+    ],
+    offen: [],
+    verlaufGesamt: 31,
+    verlauf: [
+      { dat: '05.11.', art: 'Zahlung', bereich: 'BackOffice', betreff: 'Zahlung eingegangen: Wartungsrechnung', wer: 'Miriam Lang', detail: 'Rechnung RE-2026-1187 ist ausgeglichen.' },
+      { dat: '14.09.', art: 'Telefonat', bereich: 'Vertrieb', betreff: 'Jahresgespräch', wer: 'Jana Keller mit Dr. Vossberg', detail: 'Zufrieden, kein Bedarf an weiteren Lizenzen bis zum Frühjahr.' },
+      { dat: '03.08.', art: 'E-Mail', bereich: 'Technik', betreff: 'Hinweis auf Wartungsfenster', wer: 'Tobias Brandt an Selin Aydin', detail: 'Wartung am 09.08. zwischen 20 und 22 Uhr.' },
+    ],
+    angebot: null,
+  },
+};
+// Von MP am 03.12.2026 mit Ja entschieden
+const ENTSCHIEDEN = [
+  'Block „Lage“ mit einer Zeile je Bereich statt „Was lief zuletzt?“',
+  'Aufgaben, Vereinbarungen und offene Vorgänge in einer Liste „Offen bei diesem Kunden“',
+  'Verlauf mit Bereichs-Kennzeichen und Filter je Bereich',
+  'Leere Blöcke auf eine Zeile, höchstens fünf Zeilen je Block',
+  'Sprungleiste mit Zahlen unter dem Kopf',
+  'Knöpfe zum Anlegen nur noch oben in der Leiste, nicht zusätzlich in den Blöcken',
+  'Zuklappen und Reihenfolge je Benutzer, aber nur unterhalb von Warnungen und Lage',
+  'BackOffice kann die Zahlungswarnung für einen Kunden aussetzen (Grund und Datum)',
+  'Die Leiste mit Sprungmarken und den Knöpfen zum Anlegen bleibt beim Scrollen oben stehen',
+  'Sobald die Leiste steht, zeigt sie den Kundennamen und kurze Marken für die Warnungen („Zahlung offen“, „Sperre“, „Hinweis“)',
+];
+// Neue Punkte hier eintragen: [Schlüssel, Text]. Leer heißt: alles entschieden.
+const VORSCHLAEGE = [];
+const AKTIONEN = [
+  ['E-Mail an den Kunden', '✉ E-Mail'], ['Notiz oder Telefonat festhalten', '+ Notiz / Telefonat'], ['Neue Aufgabe', '+ Aufgabe'],
+  ['Neue Vereinbarung', '+ Vereinbarung'], ['Neuer Vorgang', '+ Vorgang'], ['Vertrag aus Vorlage', '+ Vertrag aus Vorlage'], ['Hinweis für alle', '⚠ Hinweis für alle'],
+];
+// Heute steht „+ Vereinbarung“ im Block, im Vorschlag oben in der Leiste
+const aktionenHtml = mitVereinbarung => AKTIONEN.filter(([t]) => mitVereinbarung || t !== 'Neue Vereinbarung')
+  .map(([t, text], i) => `<button class="knopf ${i ? 'sekundaer' : ''}" data-toast="${t}">${text}</button>`).join('');
+
+// ---------- Zustand ----------
+const z = { ansicht: 'neu', kunde: 'viel', rolle: 'Technik', fOffen: 'Alle', fVerlauf: 'Alle', offenGanz: false, erledigt: new Set(),
+  auf: new Set(), aussetzenOffen: false, ausgesetzt: null, anpassen: false,
+  links: ['offen', 'verlauf'], rechts: ['abo', 'vertraege', 'ap', 'stamm'], zu: new Set(['stamm']), wahl: {} };
+try {
+  const g = JSON.parse(localStorage.getItem('akte-lagebild') || 'null');
+  if (g) { if (Array.isArray(g.links)) z.links = g.links; if (Array.isArray(g.rechts)) z.rechts = g.rechts; z.zu = new Set(g.zu || []); z.wahl = g.wahl || {}; }
+} catch (e) { /* ohne Speicher gelten die Vorgaben */ }
+function merken() { try { localStorage.setItem('akte-lagebild', JSON.stringify({ links: z.links, rechts: z.rechts, zu: [...z.zu], wahl: z.wahl })); } catch (e) { /* nichts */ } }
+
+const $ = id => document.getElementById(id);
+const tag = b => `<span class="tag ${b}">${b}</span>`;
+function toast(text) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2200); }
+
+// ---------- Bausteine ----------
+function karte(id, titel, zahl, inhalt, { fest = false, extra = '' } = {}) {
+  const liste = z.links.includes(id) ? z.links : z.rechts.includes(id) ? z.rechts : null;
+  const i = liste ? liste.indexOf(id) : -1;
+  const steuer = fest || !liste ? (fest ? '<span class="fest">fest für alle</span>' : '') :
+    `<span class="steuer"><button data-hoch="${id}" ${i === 0 ? 'disabled' : ''} aria-label="${titel} nach oben">▲</button>` +
+    `<button data-runter="${id}" ${i === liste.length - 1 ? 'disabled' : ''} aria-label="${titel} nach unten">▼</button></span>`;
+  const klappe = fest ? '' : `<button class="link" data-klappe="${id}" aria-expanded="${!z.zu.has(id)}">${z.zu.has(id) ? 'aufklappen' : 'zuklappen'}</button>`;
+  return `<section class="karte ${z.zu.has(id) && !fest ? 'zu' : ''}" id="k-${id}"><div class="karte-kopf"><h2>${titel}</h2>` +
+    `<span class="zahl">${zahl}</span><span class="rechts-im-kopf">${extra}${steuer}${klappe}</span></div><div class="karte-inhalt">${inhalt}</div></section>`;
+}
+function offenZeile(o) {
+  const haken = o.art === 'Aufgabe' ? `<input type="checkbox" id="auf-${o.id}" data-erledigt="${o.id}" aria-label="${o.titel} erledigt">`
+    : `<span class="zeichen" aria-hidden="true">${o.art === 'Vereinbart' ? '⚑' : '↗'}</span>`;
+  return `<div class="offen-zeile">${haken}<span class="frist ${o.ueber ? 'krit' : ''}">${o.frist}</span><span class="titel">${o.titel}</span>` +
+    `<span class="woher">${tag(o.bereich)}<span>${o.art}</span><span>${o.wer}</span></span></div>`;
+}
+function verlaufZeile(v, i, mitTag) {
+  const auf = z.auf.has(i);
+  return `<button class="v-zeile" data-verlauf="${i}" aria-expanded="${auf}"><span class="dat">${v.dat}</span><span>${mitTag ? tag(v.bereich) : `<span class="neben">${v.art}</span>`}</span>` +
+    `<span class="betreff">${v.betreff}</span><span class="wer">${mitTag ? v.art + ' · ' : ''}${v.wer}</span>${auf ? `<span class="detail">${v.detail}</span>` : ''}</button>`;
+}
+
+// ---------- Vorschlag ----------
+function zeichneNeu(d) {
+  const offen = d.offen.filter(o => !z.erledigt.has(o.id));
+  const ueber = offen.filter(o => o.ueber).length;
+
+  $('warnungen').innerHTML = d.warnungen.map(w => {
+    if (w.art === 'zahlung' && z.ausgesetzt)
+      return `<div class="warnung ruht"><span class="art">Zahlungswarnung ausgesetzt</span><span class="wtext">bis ${z.ausgesetzt.bis} · ${z.ausgesetzt.grund}` +
+        `<small>ausgesetzt von Miriam Lang (BackOffice). Die Rechnung bleibt offen, es wird nur nicht gewarnt.</small></span>` +
+        (z.rolle === 'BackOffice' ? '<button class="knopf sekundaer klein" data-wieder>Wieder warnen</button>' : '') + '</div>';
+    const knopf = w.art === 'zahlung' && z.rolle === 'BackOffice' && !z.aussetzenOffen ? '<button class="knopf sekundaer klein" data-aussetzen>Warnung aussetzen</button>' : '';
+    const formular = w.art === 'zahlung' && z.aussetzenOffen ? `<form class="aussetzen" id="f-aussetzen"><label>Grund<input id="aus-grund" value="Ratenzahlung vereinbart" maxlength="80"></label>` +
+      `<label>bis<input id="aus-bis" type="date" value="2026-12-31"></label><button class="knopf klein">Aussetzen</button><button type="button" class="knopf sekundaer klein" data-abbrechen>Abbrechen</button></form>` : '';
+    return `<div class="warnung ${w.art}"><span class="art">${w.titel}</span><span class="wtext">${w.text}<small>${w.klein}</small></span>${knopf}<span class="fest">fest für alle</span>${formular}</div>`;
+  }).join('');
+
+  $('leiste').hidden = false;
+  $('aktionen-kopf').hidden = true;
+  $('aktionen-leiste').innerHTML = aktionenHtml(true);
+  $('sprung').innerHTML = `<button data-sprung="k-offen" class="${ueber ? 'krit' : ''}">Offen<b>${offen.length}</b></button><button data-sprung="k-verlauf">Verlauf<b>${d.verlaufGesamt}</b></button>` +
+    `<button data-sprung="k-vertraege">Verträge<b>3</b></button><button data-sprung="k-ap">Ansprechpartner<b>4</b></button><button data-sprung="entscheid">Entscheidungen<b>${ENTSCHIEDEN.length + VORSCHLAEGE.length}</b></button>`;
+  const marken = d.warnungen.filter(w => !(w.art === 'zahlung' && z.ausgesetzt)).map(w =>
+    `<button class="marke ${w.art === 'hinweis' ? 'gelb' : 'rot'}" data-sprung="warnungen" title="Zur Warnung springen">${w.art === 'hinweis' ? 'Hinweis' : w.titel}</button>`).join('');
+  $('leiste-kunde').innerHTML = `<span class="name">Musterbau Hohenlohe GmbH</span><span class="zahl">24117</span>${marken}`;
+
+  $('lage').innerHTML = karte('lage', 'Lage', 'wer gerade was mit dem Kunden macht',
+    d.lage.map(l => `<button class="lage-zeile" data-lage="${l.bereich}"><span>${tag(l.bereich)}</span><span class="was ${l.krit ? 'krit' : ''}">${l.was}</span>` +
+      `<span class="zuletzt">${l.zuletzt}</span><span class="pfeil">im Verlauf zeigen ›</span></button>`).join(''), { fest: true });
+
+  const bloecke = {
+    offen: () => {
+      if (offen.length === 0)
+        return `<section class="karte" id="k-offen"><div class="karte-kopf" style="border-bottom:0"><h2>Offen bei diesem Kunden</h2><span class="zahl">nichts offen</span></div></section>`;
+      const arten = ['Alle', 'Aufgabe', 'Vereinbart', 'Vorgang'];
+      const chips = arten.map(a => { const n = a === 'Alle' ? offen.length : offen.filter(o => o.art === a).length;
+        return `<button class="chip ${z.fOffen === a ? 'an' : ''}" data-foffen="${a}">${a === 'Aufgabe' ? 'Aufgaben' : a === 'Vorgang' ? 'Vorgänge' : a} ${n}</button>`; }).join('');
+      const liste = offen.filter(o => z.fOffen === 'Alle' || o.art === z.fOffen);
+      const sicht = z.offenGanz ? liste : liste.slice(0, 5);
+      const mehr = liste.length > sicht.length ? `<button class="mehr" data-offenganz>▸ ${liste.length - sicht.length === 1 ? '1 weiteren Eintrag zeigen' : (liste.length - sicht.length) + ' weitere Einträge zeigen'}</button>` : '';
+      return karte('offen', 'Offen bei diesem Kunden', offen.length + ' offen' + (ueber ? ', davon ' + ueber + ' überfällig' : ''),
+        `<div style="padding:8px 16px 0"><div class="chips">${chips}</div></div>` + (sicht.map(offenZeile).join('') || '<div class="leer">Nichts in dieser Auswahl.</div>') + mehr);
+    },
+    verlauf: () => {
+      const chips = ['Alle', 'Vertrieb', 'Technik', 'BackOffice'].map(b => `<button class="chip ${z.fVerlauf === b ? 'an' : ''}" data-fverlauf="${b}">${b}</button>`).join('');
+      const liste = d.verlauf.map((v, i) => [v, i]).filter(([v]) => z.fVerlauf === 'Alle' || v.bereich === z.fVerlauf);
+      return karte('verlauf', 'Verlauf', d.verlaufGesamt + ' Einträge, die neuesten zuerst',
+        `<div style="padding:8px 16px 0"><div class="chips">${chips}</div></div>` + (liste.map(([v, i]) => verlaufZeile(v, i, true)).join('') || '<div class="leer">Kein Eintrag aus diesem Bereich.</div>'));
+    },
+  };
+  $('links').innerHTML = z.links.map(id => bloecke[id]()).join('');
+  $('rechts').innerHTML = `<div class="rechts-im-kopf" style="margin:0"><button class="knopf sekundaer klein" data-anpassen>${z.anpassen ? 'Fertig' : 'Ansicht anpassen'}</button>` +
+    (z.anpassen ? '<button class="link" data-standard>Standard wiederherstellen</button>' : '') + '</div>' + z.rechts.map(id => steckbrief(id, d)).join('');
+  $('akte').classList.toggle('anpassen', z.anpassen);
+}
+
+function steckbrief(id, d) {
+  if (id === 'abo') return karte('abo', 'Betrieb & Lizenzen', '1 Abo',
+    `<div class="karte-inhalt eng"><div class="paar"><b>S-2291</b><span class="status gut">läuft</span></div><div class="neben">seit 01.03.2023 · Verlängerung 01.03.2027 · jährlich</div>` +
+    `<div class="lizenz"><span>ID.prove SaaS</span><span>25 ×</span></div><div class="lizenz"><span>World-Check-Anbindung</span><span>1 ×</span></div><div class="lizenz"><span>Wartungsvertrag</span><span>1 ×</span></div>` +
+    (d.angebot ? `<div class="neben" style="color:var(--warn); font-weight:600">${d.angebot}</div>` : '') + '</div>');
+  if (id === 'vertraege') return karte('vertraege', 'Verträge', '3',
+    `<div class="karte-inhalt eng"><div class="paar"><b>V-2023-014</b><span class="neben">Hauptvertrag SaaS · aktiv</span></div><div class="paar"><b>V-2024-031</b><span class="neben">Auftragsverarbeitung · aktiv</span></div>` +
+    `<div class="paar"><b>V-2026-058</b><span class="neben">World-Check · ${d.warnungen.length ? 'wartet auf Unterschrift' : 'aktiv'}</span></div></div>`);
+  if (id === 'ap') return karte('ap', 'Ansprechpartner', 'alle 4',
+    `<div class="karte-inhalt eng"><div><b>Dr. Henrik Vossberg</b><div class="neben">Geschäftsführer · Hauptansprechpartner</div></div><div><b>Selin Aydin</b><div class="neben">IT-Leitung · technischer Ansprechpartner</div></div>` +
+    `<div><b>Markus Tiedemann</b><div class="neben">Buchhaltung · Rechnungsempfänger</div></div><div><b>Carla Engel</b><div class="neben">Einkauf</div></div></div>`);
+  return karte('stamm', 'Stammdaten & Adressen', '',
+    `<div class="karte-inhalt eng"><div class="paar"><span class="l">Rechnung</span><span>Am Kelterberg 12, 74653 Künzelsau</span></div><div class="paar"><span class="l">Lieferung</span><span>wie Rechnung</span></div></div>`);
+}
+
+// ---------- Aufbau von heute, zum Vergleich ----------
+function zeichneHeute(d) {
+  $('warnungen').innerHTML = d.warnungen.filter(w => w.art !== 'zahlung').map(w =>
+    `<div class="warnung ${w.art}"><span class="art">${w.titel}</span><span class="wtext">${w.text}<small>${w.klein}</small></span></div>`).join('');
+  $('leiste').hidden = true;
+  $('aktionen-kopf').hidden = false;
+  $('aktionen-kopf').innerHTML = aktionenHtml(false);
+  $('lage').innerHTML = '';
+  const aufg = d.offen.filter(o => o.art === 'Aufgabe'), ver = d.offen.filter(o => o.art === 'Vereinbart');
+  const kopf = (titel, zahl, knopf) => `<div class="karte-kopf"><h2>${titel}</h2><span class="zahl">${zahl}</span>${knopf ? `<span class="rechts-im-kopf"><button class="knopf sekundaer klein" data-toast="${knopf}">${knopf}</button></span>` : ''}</div>`;
+  const gespraeche = d.verlauf.filter(v => ['Telefonat', 'Termin', 'E-Mail'].includes(v.art));
+  $('links').innerHTML =
+    `<section class="karte">${kopf('Was lief zuletzt?', '14 Tage · 30 Tage · 90 Tage · Alles')}<div class="karte-inhalt"><div class="leer" style="color:var(--ink)"><b>${gespraeche.length} Gespräche</b> <span class="neben">mit 2 Personen beim Kunden · letztes ${gespraeche[0] ? gespraeche[0].dat : ''}</span></div>` +
+      gespraeche.slice(0, 3).map((v, i) => verlaufZeile(v, 'h' + i, false)).join('') + `</div></section>` +
+    `<section class="karte">${kopf('Offene Aufgaben', aufg.length + ' offen', '+ Aufgabe')}<div class="karte-inhalt">${aufg.map(offenZeile).join('') || '<div class="leer">Keine offenen Aufgaben.</div>'}</div></section>` +
+    `<section class="karte">${kopf('Vereinbart & offen', ver.length + ' offen', '+ Vereinbarung')}<div class="karte-inhalt">${ver.map(offenZeile).join('') || '<div class="leer">Noch keine Vereinbarungen. Zusagen aus Gesprächen hier festhalten.</div>'}</div></section>` +
+    `<section class="karte">${kopf('Status', d.offen.some(o => o.art === 'Vorgang') ? '2 offen' : '0 offen')}<div class="karte-inhalt">` +
+      (d.offen.some(o => o.art === 'Vorgang')
+        ? `<div class="offen-zeile"><span class="zeichen">▸</span><span class="frist">Auftrag</span><span class="titel">World-Check-Anbindung · Zugang einrichten</span></div>` +
+          `<div class="offen-zeile"><span class="zeichen">▸</span><span class="frist">Angebot</span><span class="titel">Erneuerungsangebot S-3120 · offen</span></div>` +
+          `<div class="offen-zeile"><span class="zeichen">▸</span><span class="frist">Rechnung</span><span class="titel">RE-2026-1187 · gestellt 30.10.2026</span></div>`
+        : '<div class="leer">Noch keine Angebote, Aufträge, Rechnungen oder Verträge.</div>') + `</div></section>` +
+    `<section class="karte">${kopf('Verlauf', d.verlaufGesamt + ' Einträge', '+ Eintrag')}<div class="karte-inhalt">${d.verlauf.map((v, i) => verlaufZeile(v, i, false)).join('')}</div></section>`;
+  $('rechts').innerHTML = ['abo', 'vertraege', 'ap', 'stamm'].map(id => steckbrief(id, d)).join('');
+  $('akte').classList.remove('anpassen');
+}
+
+function zeichne() {
+  for (const [seg, wert] of [['seg-ansicht', z.ansicht], ['seg-kunde', z.kunde], ['seg-rolle', z.rolle]])
+    for (const b of $(seg).children) { b.classList.toggle('an', b.dataset.w === wert); b.setAttribute('aria-pressed', b.dataset.w === wert); }
+  const d = DATEN[z.kunde];
+  if (z.ansicht === 'neu') zeichneNeu(d); else zeichneHeute(d);
+  $('e-liste').innerHTML = VORSCHLAEGE.map(([k, text]) => `<div class="e-zeile"><span>${text}</span><span class="seg" role="group" aria-label="${text.replace(/[„“]/g, '')}">` +
+    ['Ja', 'Nein', 'Offen'].map(w => `<button data-wahl="${k}" data-w="${w}" class="${(z.wahl[k] || 'Offen') === w ? 'an' : ''}">${w}</button>`).join('') + '</span></div>').join('');
+  for (const id of ['e-offen-titel', 'e-liste', 'e-fuss']) $(id).hidden = VORSCHLAEGE.length === 0;
+  $('e-fertig').innerHTML = ENTSCHIEDEN.map(text => `<div class="e-zeile"><span>${text}</span><span class="status gut">Ja</span></div>`).join('');
+  klebt();
+}
+// Steht die Leiste oben fest? Dann ist der Kopf weggescrollt und der Abstand zu ihm größer als die Lücke im Aufbau.
+function klebt() {
+  const l = $('leiste'); if (l.hidden) return;
+  l.classList.toggle('klebt', l.getBoundingClientRect().top - document.querySelector('.kopf').getBoundingClientRect().bottom > 14);
+  const h = l.offsetHeight + 'px';
+  if (klebt.h !== h) { klebt.h = h; document.documentElement.style.setProperty('--leiste-h', h); }
+}
+window.addEventListener('scroll', klebt, { passive: true });
+window.addEventListener('resize', klebt);
+
+// ---------- Bedienung ----------
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset, seg = b.parentElement.id;
+  if (seg === 'seg-ansicht') z.ansicht = d.w;
+  else if (seg === 'seg-kunde') { z.kunde = d.w; z.erledigt.clear(); z.auf.clear(); z.fOffen = 'Alle'; z.fVerlauf = 'Alle'; z.offenGanz = false; z.aussetzenOffen = false; }
+  else if (seg === 'seg-rolle') { z.rolle = d.w; z.aussetzenOffen = false; }
+  else if (d.toast) return toast('Im Mockup ohne Funktion: ' + d.toast);
+  else if (d.sprung) return document.getElementById(d.sprung)?.scrollIntoView({ block: 'start' });
+  else if (d.lage) { z.fVerlauf = d.lage; zeichne(); return $('k-verlauf')?.scrollIntoView({ block: 'start' }); }
+  else if (d.foffen) { z.fOffen = d.foffen; z.offenGanz = false; }
+  else if (d.fverlauf) z.fVerlauf = d.fverlauf;
+  else if ('offenganz' in d) z.offenGanz = true;
+  else if (d.verlauf !== undefined) { const k = /^\d+$/.test(d.verlauf) ? +d.verlauf : d.verlauf; z.auf.has(k) ? z.auf.delete(k) : z.auf.add(k); }
+  else if ('aussetzen' in d) z.aussetzenOffen = true;
+  else if ('abbrechen' in d) z.aussetzenOffen = false;
+  else if ('wieder' in d) z.ausgesetzt = null;
+  else if ('anpassen' in d) z.anpassen = !z.anpassen;
+  else if ('standard' in d) { z.links = ['offen', 'verlauf']; z.rechts = ['abo', 'vertraege', 'ap', 'stamm']; z.zu = new Set(['stamm']); merken(); }
+  else if (d.klappe) { z.zu.has(d.klappe) ? z.zu.delete(d.klappe) : z.zu.add(d.klappe); merken(); }
+  else if (d.hoch || d.runter) {
+    const id = d.hoch || d.runter, liste = z.links.includes(id) ? z.links : z.rechts, i = liste.indexOf(id), j = d.hoch ? i - 1 : i + 1;
+    if (j >= 0 && j < liste.length) { [liste[i], liste[j]] = [liste[j], liste[i]]; merken(); }
+  }
+  else if (d.wahl) { z.wahl[d.wahl] = d.w; merken(); }
+  else if (b.id === 'e-kopieren') {
+    const text = 'Entscheidungen zum Mockup „Kundenakte Lagebild“, feste Leiste:\n' + VORSCHLAEGE.map(([k, t]) => `- ${z.wahl[k] || 'Offen'}: ${t}`).join('\n');
+    const zeigen = () => { const t = $('e-text'); t.hidden = false; t.value = text; t.select(); toast('Text markiert, bitte mit Strg+C kopieren'); };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast('Kopiert'), zeigen); else zeigen();
+    return;
+  }
+  else return;
+  zeichne();
+});
+document.addEventListener('change', e => {
+  const id = e.target.dataset?.erledigt; if (!id) return;
+  z.erledigt.add(+id); toast('Aufgabe erledigt'); zeichne();
+});
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'f-aussetzen') return;
+  e.preventDefault();
+  const bis = $('aus-bis').value ? $('aus-bis').value.split('-').reverse().join('.') : 'auf Weiteres';
+  z.ausgesetzt = { grund: $('aus-grund').value.trim() || 'ohne Angabe', bis }; z.aussetzenOffen = false; zeichne();
+});
+zeichne();
+</script>
+</body>
+</html>

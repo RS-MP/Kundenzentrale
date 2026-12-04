@@ -186,7 +186,7 @@ public partial class AnfragenController(
             var liste = AnfragenAusschluss.Hinzufuegen(merker.Wert, leadId);
             if (liste.Length > MaxAusschlussLaenge)
                 return Conflict("Die Liste der nicht zu übernehmenden Verkaufschancen ist voll. " +
-                                "Bitte unter Administration → Einstellungen „Anfragen.OdooUebersprungen“ kürzen.");
+                                "Bitte unter Administration → Website-Anfragen die Liste der nicht übernommenen Verkaufschancen kürzen.");
             merker.Wert = liste;
         }
         db.Aktivitaeten.RemoveRange(await VerlaufsEintraege(id).ToListAsync(ct));

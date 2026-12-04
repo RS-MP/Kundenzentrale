@@ -119,6 +119,36 @@ public record AkteStatusVorgang(
 /// <param name="Id">Verlaufseintrag — für „im Verlauf zeigen“.</param>
 public record AkteStatusSchritt(int Id, DateTime Zeitpunkt, string Text, string? Wer);
 
+/// <summary>
+/// Block „Lage“ der Akte (MP 03.12.2026): eine Zeile je Bereich — was dort gerade mit dem
+/// Kunden offen ist und wann der Bereich zuletzt Kontakt hatte. Jeder sieht die Zeilen aller.
+/// </summary>
+/// <param name="Was">Kurztext, z. B. „Erneuerungsangebot S01234 offen · 2 Aufgaben offen“ oder „nichts offen“.</param>
+/// <param name="Kritisch">Rechnung im Verzug oder Aufgabe überfällig.</param>
+/// <param name="ZuletztWer">„Jana Keller mit Herr Dr. Vossberg“.</param>
+public record LageZeile(string Bereich, string Was, bool Kritisch, DateTime? ZuletztAm, string? ZuletztArt, string? ZuletztWer);
+
+/// <summary>
+/// Zahlungswarnung der Akte — bewusst ohne Betrag (MP 03.12.2026). Gewarnt wird frühestens nach
+/// 30 Tagen Verzug oder wenn gemahnt wurde.
+/// </summary>
+/// <param name="Warnen">Die Regel greift und die Warnung ist nicht ausgesetzt.</param>
+/// <param name="Rechnungen">Rechnungen über der Fälligkeit.</param>
+/// <param name="Stand">Wann die Zahlungslage zuletzt mit Odoo abgeglichen wurde.</param>
+/// <param name="Ausgesetzt">Gesetzt, wenn die Regel greift, die Buchhaltung die Warnung aber ausgesetzt hat.</param>
+/// <param name="DarfAussetzen">Rolle Buchhaltung oder Admin.</param>
+public record ZahlungswarnungInfo(
+    bool Warnen, int Rechnungen, string? AeltesteRechnung, int TageUeberFaelligkeit, DateOnly? GemahntAm, DateTime? Stand,
+    ZahlungAussetzungInfo? Ausgesetzt, bool DarfAussetzen);
+
+public record ZahlungAussetzungInfo(string Grund, DateOnly? Bis, string? Von, DateTime Am);
+
+/// <param name="Bis">Letzter Tag der Aussetzung; leer = bis auf Weiteres.</param>
+public record ZahlungAussetzen(string Grund, DateOnly? Bis);
+
+/// <summary>Eigene Ansicht der Akte: Reihenfolge der Blöcke je Spalte und was zugeklappt ist.</summary>
+public record AkteAnsichtDto(List<string> Links, List<string> Rechts, List<string> Zu);
+
 /// <summary>Achtung-Hinweis am Kunden — für alle sichtbar, überall wo am Kunden gearbeitet wird.</summary>
 /// <param name="SperreVorgangId">
 /// Gesetzt bei einer automatischen Sperre (unterschriebener Vertrag fehlt): Sie kommt aus diesem

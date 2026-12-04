@@ -43,4 +43,30 @@ public class IchController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet) 
         return Ok(new IchInfo(ich.Anzeigename, echt ? adresse : null, ich.WindowsKonto, ich.Bereich,
             Rollennamen.Where(r => ich.Rollen.HasFlag(r.Rolle)).Select(r => r.Name).ToList()));
     }
+
+    /// <summary>Eigene Ansicht der Kundenakte: Reihenfolge der Blöcke und was zugeklappt ist.</summary>
+    [HttpGet("akte-ansicht")]
+    public async Task<ActionResult<AkteAnsichtDto>> AkteAnsichtLesen(CancellationToken ct)
+    {
+        if (await angemeldet.IdAsync(ct) is not { } id)
+            return Forbid();
+        var text = await db.Mitarbeiter.AsNoTracking().Where(m => m.Id == id).Select(m => m.AkteAnsicht).FirstOrDefaultAsync(ct);
+        var stand = AkteAnsicht.AusText(text);
+        return Ok(new AkteAnsichtDto(stand.Links, stand.Rechts, stand.Zu));
+    }
+
+    [HttpPut("akte-ansicht")]
+    public async Task<ActionResult<AkteAnsichtDto>> AkteAnsichtSpeichern(AkteAnsichtDto daten, CancellationToken ct)
+    {
+        if (await angemeldet.IdAsync(ct) is not { } id)
+            return Forbid();
+        // Nur bekannte Blöcke, jede Liste höchstens so lang wie es Blöcke gibt — was auch kommt, es bleibt eine gültige Ansicht
+        var stand = AkteAnsicht.Bereinigen(daten.Links?.Take(20), daten.Rechts?.Take(20), daten.Zu?.Take(20) ?? []);
+        var ich = await db.Mitarbeiter.FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (ich is null)
+            return Forbid();
+        ich.AkteAnsicht = AkteAnsicht.AlsText(stand);
+        await db.SaveChangesAsync(ct);
+        return Ok(new AkteAnsichtDto(stand.Links, stand.Rechts, stand.Zu));
+    }
 }

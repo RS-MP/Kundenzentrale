@@ -38,9 +38,12 @@ public class VerkaufsUeberwachung(
         var w = await db.Einstellungen.AsNoTracking()
             .Where(e => e.Schluessel.StartsWith("Verkauf.")
                         || e.Schluessel == EinstellungsSchluessel.ZertifikateEmpfaengerDomaenen
-                        || e.Schluessel == EinstellungsSchluessel.MailAbsender
-                        || e.Schluessel == EinstellungsSchluessel.OdooUrl)
+                        || e.Schluessel == EinstellungsSchluessel.MailAbsender)
             .ToDictionaryAsync(e => e.Schluessel, e => e.Wert, ct);
+        // Verweise auf Aufträge und Projekte: im Testsystem in die Odoo-Testdatenbank
+        string odooUrl;
+        using (var scope = scopeFactory.CreateScope())
+            odooUrl = (await scope.ServiceProvider.GetRequiredService<OdooSchreibZugang>().VerweisBasisAsync(ct))?.Url ?? "";
         return new Einstellungen(
             NachfassRegeln.Zahl(w.GetValueOrDefault(EinstellungsSchluessel.VerkaufNachfassTage), NachfassRegeln.StandardTage),
             NachfassRegeln.Zahl(w.GetValueOrDefault(EinstellungsSchluessel.VerkaufNachfassWiederholungTage), NachfassRegeln.StandardWiederholungTage),
@@ -48,7 +51,7 @@ public class VerkaufsUeberwachung(
             w.GetValueOrDefault(EinstellungsSchluessel.VerkaufBerichtEmpfaenger, ""),
             w.GetValueOrDefault(EinstellungsSchluessel.VerkaufBerichtTag, ""),
             BerichtsRegeln.DomaenenText(w.GetValueOrDefault(EinstellungsSchluessel.ZertifikateEmpfaengerDomaenen), w.GetValueOrDefault(EinstellungsSchluessel.MailAbsender)),
-            w.GetValueOrDefault(EinstellungsSchluessel.OdooUrl, "").Trim().TrimEnd('/'));
+            odooUrl);
     }
 
     // --- Übersicht -------------------------------------------------------------------

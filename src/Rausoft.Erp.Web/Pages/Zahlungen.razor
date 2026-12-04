@@ -233,6 +233,24 @@ else
             <span style="flex:1"></span>
             <label class="vg-schalter"><input type="checkbox" @bind="_nurUeberfaellig" /> nur überfällige</label>
         </div>
+        @* Zahlungswarnung der Kundenakte (MP 03.12.2026): für alle sichtbar, ohne Betrag, ab 30 Tagen Verzug.
+           Die Akte liest einen gemerkten Stand — hier steht, wie alt er ist, und er lässt sich sofort erneuern. *@
+        <div class="vg-filter" style="font-size:13px">
+            <span>
+                <b>Warnung in der Kundenakte:</b>
+                ab 30 Tagen über der Fälligkeit sehen alle in der Akte „Zahlung offen“ — ohne Betrag.
+                @(_lageStand is { } stand ? $"Stand: {stand.ToLocalTime():dd.MM.yyyy HH:mm} Uhr." : "Noch nicht abgeglichen.")
+            </span>
+            <span style="flex:1"></span>
+            <button class="knopf sekundaer klein" disabled="@_lageLaeuft" @onclick="LageAbgleichenAsync"
+                    title="Liest die offenen Rechnungen aus Odoo und erneuert den Stand für die Warnung in der Akte. In Odoo wird nichts geändert.">
+                @(_lageLaeuft ? "Gleicht ab …" : "Jetzt abgleichen")
+            </button>
+            @if (_lageMeldung is not null)
+            {
+                <span class="status @(_lageGut ? "gut" : "warnung")" style="flex:1 1 100%; white-space:normal">@_lageMeldung</span>
+            }
+        </div>
         @if (_posten is null)
         {
             <div class="leer-hinweis">Lade offene Rechnungen aus Odoo …</div>
@@ -330,7 +348,49 @@ else
     protected override async Task OnInitializedAsync()
     {
         await LadenAsync();
+        await LageStandLadenAsync();
         await PostenLadenAsync();
+    }
+
+    // --- Zahlungslage für die Warnung in der Kundenakte ---------------------------------
+
+    private DateTime? _lageStand;
+    private bool _lageLaeuft, _lageGut;
+    private string? _lageMeldung;
+
+    private async Task LageStandLadenAsync()
+    {
+        if (_daten is null)
+            return;
+        try
+        {
+            _lageStand = await Http.GetFromJsonAsync<DateTime?>("api/zahlungen/lage-stand");
+        }
+        catch
+        {
+            // Der Stand ist nur eine Auskunft — ohne ihn bleibt die Seite benutzbar
+        }
+    }
+
+    private async Task LageAbgleichenAsync()
+    {
+        _lageLaeuft = true;
+        _lageMeldung = null;
+        try
+        {
+            var antwort = await Http.PostAsync("api/zahlungen/lage-abgleich", null);
+            _lageGut = antwort.IsSuccessStatusCode;
+            _lageMeldung = await antwort.Content.ReadAsStringAsync();
+            await LageStandLadenAsync();
+        }
+        catch (Exception ex)
+        {
+            (_lageGut, _lageMeldung) = (false, $"Abgleich fehlgeschlagen: {ex.Message}");
+        }
+        finally
+        {
+            _lageLaeuft = false;
+        }
     }
 
     /// <param name="fehlerBehalten">Nach einer Aktion, die einen Fehler gemeldet hat: Die Meldung bleibt stehen, sonst sähe sie niemand.</param>

@@ -221,6 +221,9 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<bool>("Aktiv")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("AnlageZuVorlageId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ErlaubteRollen")
                         .HasColumnType("int");
 
@@ -229,10 +232,19 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("ProduktStichwort")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Regel")
+                        .HasColumnType("int");
+
                     b.Property<int>("Typ")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AnlageZuVorlageId");
 
                     b.HasIndex("Name")
                         .IsUnique();
@@ -1540,6 +1552,10 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<int?>("TextbausteinId")
                         .HasColumnType("int");
 
+                    b.Property<string>("VertragsdokumentIds")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AktivitaetId");
@@ -1690,6 +1706,10 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AkteAnsicht")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<bool>("Aktiv")
                         .HasColumnType("bit");
@@ -2982,6 +3002,74 @@ namespace Rausoft.Erp.Data.Migrations
                     b.ToTable("Bankumsaetze", (string)null);
                 });
 
+            modelBuilder.Entity("Rausoft.Erp.Domain.Zahlungen.Zahlungslage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly?>("AeltesteFaellig")
+                        .HasColumnType("date");
+
+                    b.Property<string>("AeltesteRechnung")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<DateOnly?>("GemahntAm")
+                        .HasColumnType("date");
+
+                    b.Property<int>("KundeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Rechnungen")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KundeId")
+                        .IsUnique();
+
+                    b.ToTable("Zahlungslagen", (string)null);
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Zahlungen.ZahlungswarnungAussetzung", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly?>("Bis")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("ErstelltAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ErstelltVonId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Grund")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("KundeId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ErstelltVonId");
+
+                    b.HasIndex("KundeId")
+                        .IsUnique();
+
+                    b.ToTable("ZahlungswarnungAussetzungen", (string)null);
+                });
+
             modelBuilder.Entity("Rausoft.Erp.Domain.Contracts.Vertrag", b =>
                 {
                     b.HasOne("Rausoft.Erp.Domain.Contracts.Vertrag", "Hauptvertrag")
@@ -3048,6 +3136,16 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Navigation("Vertragsbestandteil");
 
                     b.Navigation("VorlagenVersion");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Contracts.Vorlage", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Contracts.Vorlage", "AnlageZuVorlage")
+                        .WithMany()
+                        .HasForeignKey("AnlageZuVorlageId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("AnlageZuVorlage");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Contracts.VorlagenVersion", b =>
@@ -3750,6 +3848,35 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Navigation("Kunde");
 
                     b.Navigation("ZugeordnetVon");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Zahlungen.Zahlungslage", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Customers.Kunde", "Kunde")
+                        .WithMany()
+                        .HasForeignKey("KundeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Kunde");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Zahlungen.ZahlungswarnungAussetzung", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "ErstelltVon")
+                        .WithMany()
+                        .HasForeignKey("ErstelltVonId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Rausoft.Erp.Domain.Customers.Kunde", "Kunde")
+                        .WithMany()
+                        .HasForeignKey("KundeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ErstelltVon");
+
+                    b.Navigation("Kunde");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Contracts.Vertrag", b =>

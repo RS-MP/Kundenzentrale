@@ -10,7 +10,20 @@
         <div style="color:var(--muted); font-size:12.5px; margin-bottom:8px">
             Zum Erproben schreibender Funktionen (z. B. Website-Anfrage in Odoo anlegen). Eine Odoo-Testdatenbank
             läuft nach @GueltigkeitTage Tagen ab — dann hier Adresse, Datenbank und API-Key der neuen eintragen.
-            Import und alles Lesen nutzen weiter die Produktiv-Anbindung oben.
+            @if (_status is { KundenzentraleTestsystem: true })
+            {
+                <b style="color:var(--ink)">Dieses Testsystem liest auch aus dieser Testdatenbank</b>
+                <text> — Importe, offene Rechnungen, Abgleiche; auch die Verweise „in Odoo ↗“ zeigen hierher. Das echte Odoo berührt es nicht; ist die Testdatenbank abgelaufen, liest es nichts.</text>
+                <div style="margin-top:6px">
+                    <b style="color:var(--ink)">Neue Testdatenbank = neuer Anfang:</b> Sie ist wieder eine Kopie des echten Odoo — was hier beim Testen
+                    nach Odoo geschrieben wurde, ist dort weg. Damit die Kundenzentrale dazu passt, vorher auch ihre Testdaten und das
+                    Test-CRM neu aus dem Echtbetrieb ziehen (Ablauf: DEPLOYMENT.md, „Alle 14 Tage“), dann die neue Testdatenbank hier eintragen.
+                </div>
+            }
+            else
+            {
+                <text>Import und alles Lesen nutzen weiter die Produktiv-Anbindung oben.</text>
+            }
         </div>
         @if (_fehler is not null)
         {

@@ -65,13 +65,22 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
                 d.Id, d.Version, d.DateinameOriginal, d.ErstelltAm, d.VertragsbestandteilId,
                 d.Vertragsbestandteil!.Titel, d.Vertragsbestandteil.UnterzeichnetAm, d.Vertragsbestandteil.VertragId,
                 d.Vertragsbestandteil.Vertrag!.Vertragsnummer, d.Vertragsbestandteil.Vertrag.Bezeichnung, d.Vertragsbestandteil.Vertrag.Status,
+                d.Vertragsbestandteil.GehoertZuId,
             })
             .ToListAsync(ct);
-        return alle
+        var neueste = alle
             .Where(d => d.DateinameOriginal.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
             .GroupBy(d => d.VertragsbestandteilId)
             .Select(g => g.OrderByDescending(d => d.Version).First())
-            .OrderByDescending(d => d.ErstelltAm)
+            .ToList();
+        // Neueste Verträge zuerst; innerhalb eines Vertrags erst das Hauptdokument, dann seine Anlagen
+        // (MP 04.12.2026) — die Anlage entsteht beim Erzeugen später und stand sonst vor dem Vertrag
+        var vertragZuletzt = neueste.GroupBy(d => d.VertragId).ToDictionary(g => g.Key, g => g.Max(d => d.ErstelltAm));
+        return neueste
+            .OrderByDescending(d => vertragZuletzt[d.VertragId])
+            .ThenBy(d => d.VertragId)
+            .ThenBy(d => d.GehoertZuId is not null)
+            .ThenByDescending(d => d.ErstelltAm)
             .Take(40)
             .Select(d => new MailVertragsdokument(d.Id, d.VertragId, d.Vertragsnummer, d.Bezeichnung, d.Titel, d.DateinameOriginal,
                 d.ErstelltAm, d.Status == Rausoft.Erp.Domain.Contracts.VertragsStatus.Entwurf, d.UnterzeichnetAm))
@@ -179,6 +188,12 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
             Betreff = daten.Betreff.Trim(),
             InhaltHtml = html,
             Anhaenge = anhaenge.Count > 0 ? VorgangsHilfen.Kuerzen(string.Join("; ", anhaenge), 2000) : null,
+            // Nur Dokumente dieses Kunden — was der Browser sonst mitschickt, wird nicht festgehalten
+            VertragsdokumentIds = daten.VertragsdokumentIds is { Count: > 0 } dokIds
+                ? Ausgangsmail.DokumentIdsText(await db.Vertragsdokumente.AsNoTracking()
+                    .Where(d => dokIds.Contains(d.Id) && d.Vertragsbestandteil!.Vertrag!.KundeId == daten.KundeId)
+                    .Select(d => d.Id).ToListAsync(ct))
+                : null,
             TextbausteinId = daten.TextbausteinId,
             Kanal = MailKanal.Postfach,
             GraphId = daten.GraphId,
@@ -330,18 +345,21 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
     private sealed record Umleitung(bool Aktiv, string? Adresse, string? Hinweis);
 
     /// <summary>
-    /// Gehen Mails an den Kunden — oder woandershin? Das Testsystem leitet immer an seine feste
-    /// Adresse um. Sonst gilt der Schalter „Kundenmails freigegeben“ (Administration →
-    /// Outlook-Anbindung): Solange er nicht auf „Ja“ steht, geht jede Mail an den Mitarbeiter selbst.
+    /// Gehen Mails an den Kunden — oder woandershin? Das Testsystem leitet immer um: an den
+    /// Mitarbeiter selbst, ersatzweise an die feste Adresse der Instanz. Sonst gilt der Schalter
+    /// „Kundenmails freigegeben“ (Administration → Outlook-Anbindung): Solange er nicht auf „Ja“
+    /// steht, geht jede Mail an den Mitarbeiter selbst.
     /// </summary>
     private async Task<Umleitung> UmleitungAsync(Mitarbeiter? ich, CancellationToken ct)
     {
         if (instanz.Testsystem)
         {
-            var fest = MailRegeln.Adressen(instanz.MailUmleitung).Gueltig.FirstOrDefault();
-            return new Umleitung(true, fest, fest is null
-                ? "Testsystem: Es ist keine Umleitungsadresse eingetragen — es kann nichts angelegt werden."
-                : $"Testsystem: Mails gehen an {fest}, nie an den Kunden.");
+            var ziel = MailRegeln.TestsystemUmleitung(ich?.Email, instanz.MailUmleitung);
+            return new Umleitung(true, ziel, ziel is null
+                ? "Testsystem: An deinem Benutzer ist keine E-Mail-Adresse hinterlegt, und es ist keine Umleitungsadresse eingetragen — es kann nichts angelegt werden."
+                : EchteAdresse(ich?.Email) is not null
+                    ? $"Testsystem: Jede Mail geht an dich selbst ({ziel}), nie an den Kunden."
+                    : $"Testsystem: Mails gehen an {ziel}, nie an den Kunden.");
         }
         var schalter = await db.Einstellungen.AsNoTracking()
             .Where(e => e.Schluessel == EinstellungsSchluessel.OutlookKundenmailsFreigegeben)
@@ -399,9 +417,7 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
         string.IsNullOrWhiteSpace(wert) ? null : VorgangsHilfen.Kuerzen(wert.Trim(), 1000);
 
     /// <summary>Automatisch angelegte Konten haben eine Platzhalter-Adresse — die gehört in keine Mail.</summary>
-    private static string? EchteAdresse(string? adresse) =>
-        MailRegeln.Adressen(adresse).Gueltig.FirstOrDefault() is { } a
-        && !a.EndsWith("@ad.lokal", StringComparison.Ordinal) && !a.EndsWith("@localhost", StringComparison.Ordinal) ? a : null;
+    private static string? EchteAdresse(string? adresse) => MailRegeln.EchteAdresse(adresse);
 
     private async Task<Mitarbeiter?> IchAsync(CancellationToken ct) =>
         await angemeldet.IdAsync(ct) is { } id ? await db.Mitarbeiter.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) : null;

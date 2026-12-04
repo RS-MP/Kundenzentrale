@@ -5,11 +5,51 @@
 
 <PageTitle>@(_vertrag?.Vertragsnummer ?? "Vertrag") · Kundenzentrale</PageTitle>
 
+@{ var hatListe = _listeKundeId is not null || _listePartnerId is not null; }
+@if (hatListe)
+{
+    <nav class="vseite-weg" aria-label="Pfad">
+        <a href="vertraege">Verträge</a><span>›</span>
+        <a href="@(_listeKundeId is { } k ? $"kunden/{k}" : $"partner/{_listePartnerId}")">@_listeName</a><span>›</span>
+        <span>@(_vertrag?.Vertragsnummer ?? _verworfen?.Vertragsnummer)</span>
+    </nav>
+}
+<div class="vseite @(hatListe ? "" : "ohne-liste")">
+@if (hatListe)
+{
+    <aside class="vseite-liste">
+        <KundenVertragsliste KundeId="_listeKundeId" PartnerId="_listePartnerId" AktuellId="Id" Stand="_listeStand" />
+    </aside>
+}
+<div class="vseite-inhalt">
 @if (_fehler is not null)
 {
     <div class="fehler">@_fehler</div>
 }
-@if (_vertrag is null)
+@if (_verworfen is not null)
+{
+    @* Die Akte gibt es nicht mehr — was der Benutzer wissen muss (schon gesendet, Datei nicht verschoben), steht hier *@
+    <div class="karte" style="max-width:720px">
+        <div class="karte-kopf"><h2>Entwurf @_verworfen.Vertragsnummer verworfen</h2></div>
+        <div class="karte-koerper">
+            <p style="margin-top:0">
+                Die Vertragsakte ist entfernt, die Dateien liegen im Ordner „Verworfen“ der Ablage. Im Verlauf des Kunden steht eine Zeile mit dem Grund.
+            </p>
+            @foreach (var hinweis in _verworfen.Hinweise)
+            {
+                <div class="status warnung" style="white-space:normal; margin-bottom:6px">@hinweis</div>
+            }
+            <div class="formular-aktionen">
+                @if (_verworfenKundeId is { } kundeId)
+                {
+                    <a class="knopf" href="kunden/@kundeId">Zur Kundenakte @_verworfenKunde</a>
+                }
+                <a class="knopf sekundaer" href="vertraege">Zur Vertragsliste</a>
+            </div>
+        </div>
+    </div>
+}
+else if (_vertrag is null)
 {
     @if (_fehler is null)
     {
@@ -97,9 +137,40 @@ else
             <div class="karte">
                 <div class="karte-kopf">
                     <h2>Bestandteile &amp; Dokumente</h2>
-                    <button class="knopf sekundaer" @onclick="() => _bestandteilOffen = !_bestandteilOffen">+ Bestandteil</button>
+                    <span style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end">
+                        @* Nur hier in der Vertragsverwaltung, nicht in der Kundenakte (MP 04.12.2026) — und nur an Entwürfen,
+                           die die Kundenzentrale aus einer Vorlage erzeugt hat *@
+                        @if (_rechte is not null)
+                        {
+                            <button class="knopf sekundaer" disabled="@(!_rechte.NeuErzeugen || _fensterLaedt)" @onclick="NeuErzeugenOeffnenAsync"
+                                    title="@(_rechte.NeuErzeugenSperre ?? "Dieselben Dokumente noch einmal erzeugen — als nächste Fassung in dieser Akte, mit derselben Vertragsnummer. Die bisherige Fassung bleibt erhalten.")">@(_fensterLaedt ? "Lade …" : "Neu erzeugen")</button>
+                            <button class="knopf sekundaer" disabled="@(!_rechte.Verwerfen)" @onclick="VerwerfenOeffnen"
+                                    title="@(_rechte.VerwerfenSperre ?? "Den Entwurf samt Anlagen entfernen. Die Dateien wandern in den Ordner „Verworfen“, im Verlauf des Kunden bleibt eine Zeile mit dem Grund.")">Verwerfen</button>
+                        }
+                        <button class="knopf sekundaer" @onclick="() => _bestandteilOffen = !_bestandteilOffen">+ Bestandteil</button>
+                    </span>
                 </div>
                 <div class="karte-koerper">
+                    @if (_rechte is { Verwerfen: false, VerwerfenSperre: not null })
+                    {
+                        <div style="color:var(--muted); font-size:12.5px; margin-bottom:10px">@_rechte.VerwerfenSperre</div>
+                    }
+                    @if (_verwerfenOffen)
+                    {
+                        <div class="erfassen" style="margin-bottom:16px; border:1px solid var(--border); border-radius:8px">
+                            <label>Warum wird der Entwurf @_vertrag.Vertragsnummer verworfen? — steht im Verlauf des Kunden
+                                <input type="text" maxlength="300" @bind="_verwerfenGrund" @bind:event="oninput" placeholder="z. B. falsches Angebot gewählt" />
+                            </label>
+                            <div class="hinweis-klein">
+                                Die Vertragsakte verschwindet samt Anlagen. Die Dateien wandern in den Ordner „Verworfen“, die Vertragsnummer wird nicht neu vergeben.
+                                Das lässt sich nicht zurücknehmen. Ist nur etwas im Dokument falsch, ist „Neu erzeugen“ der bessere Weg.
+                            </div>
+                            <div class="reihe knoepfe">
+                                <button type="button" class="knopf sekundaer" @onclick="() => _verwerfenOffen = false">Abbrechen</button>
+                                <button type="button" class="knopf" disabled="@(_verwerfenSende || string.IsNullOrWhiteSpace(_verwerfenGrund))" @onclick="VerwerfenAsync">Entwurf verwerfen</button>
+                            </div>
+                        </div>
+                    }
                     @if (_bestandteilOffen)
                     {
                         <div class="formular" style="margin-bottom:16px">
@@ -163,13 +234,25 @@ else
                         {
                             letzteArt = bestandteil.Typ;
                         }
-                        <div class="@(istAnlage ? "banlage" : "")" style="margin-bottom:18px">
+                        @* Anlagen (MP 03.12.2026: „sieht nach einem weiteren Vertrag aus, aber beides gehört zusammen“):
+                           keine eigene Überschrift mehr, sondern eine schlichte Zeile je Anlage unter „Anlagen“ direkt am
+                           Hauptdokument. Umbenennen, Zuordnen, frühere Fassungen und „Version hinzufügen“ hinter „ändern“. *@
+                        var geschwister = _vertrag.Bestandteile.Where(b => istAnlage && b.GehoertZuId == bestandteil.GehoertZuId).ToList();
+                        var hatAnlagen = !istAnlage && _vertrag.Bestandteile.Any(b => b.GehoertZuId == bestandteil.Id);
+                        var anlageAuf = istAnlage && (_anlageOffen.Contains(bestandteil.Id) || _bearbeiteterBestandteil?.Id == bestandteil.Id || _versionOffen.Contains(bestandteil.Id));
+                        @if (istAnlage && geschwister[0].Id == bestandteil.Id)
+                        {
+                            <div class="anlagen-kopf">📎 @(geschwister.Count == 1 ? "Anlage" : $"{geschwister.Count} Anlagen") <span>— @(geschwister.Count == 1 ? "gehört" : "gehören") zum Dokument darüber</span></div>
+                        }
+                        <div class="@(istAnlage ? "banlage" : "")" style="margin-bottom:@(hatAnlagen ? "6px" : istAnlage && geschwister[^1].Id != bestandteil.Id ? "0" : "18px")">
+                            @if (istAnlage)
+                            {
+                                @AnlageZeile(bestandteil, anlageAuf)
+                            }
+                            else
+                            {
                             @* Einheitlich: Kürzel + Typ (ggf. mit laufender Nummer) fett, Titel dezent dahinter *@
                             <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap">
-                                @if (istAnlage)
-                                {
-                                    <span class="vanhang-pfeil" title="Anlage zum Dokument darüber">↳ Anlage</span>
-                                }
                                 <span class="typ" title="@bestandteil.Typ">@bestandteil.Kuerzel</span>
                                 <strong>@bestandteil.Typ@(bestandteil.LaufendeNummer is { } nr ? $" {nr}" : "")</strong>
                                 @if (!bestandteil.Gesperrt && !string.Equals(bestandteil.Titel, bestandteil.Typ, StringComparison.OrdinalIgnoreCase))
@@ -186,7 +269,8 @@ else
                                         @(bestandteil.DokumentdatumQuelle == "Dateidatum" ? "ca. " : "")@bestandteil.Dokumentdatum.Value.ToString("dd.MM.yyyy")
                                     </span>
                                 }
-                                @if (bestandteil.IstAktuellster && _vertrag.Bestandteile.Count > 1)
+                                @* Nur wenn es mehrere eigenständige Dokumente gibt — neben einer Anlage sagt der Hinweis nichts *@
+                                @if (bestandteil.IstAktuellster && _vertrag.Bestandteile.Count(b => b.GehoertZuId is null) > 1)
                                 {
                                     <span class="stand-neu">· jüngstes Dokument</span>
                                 }
@@ -196,15 +280,21 @@ else
                                 }
                                 @if (!bestandteil.Gesperrt)
                                 {
-                                    <button class="mehr" style="margin-left:auto" @onclick="() => BearbeitenOeffnen(bestandteil)"
-                                            title="Titel, Dokumentart, Datum und Kurzinfo dieses Dokuments ändern oder es als Anlage einem anderen Dokument zuordnen">Umbenennen · Zuordnen</button>
+                                    @* „+ Version“ steht hier oben statt unter dem Dokument — sonst trennte es Hauptdokument und Anlage (MP 04.12.2026) *@
+                                    <span style="margin-left:auto; display:inline-flex; gap:14px">
+                                        <button class="mehr" @onclick="() => BearbeitenOeffnen(bestandteil)"
+                                                title="Titel, Dokumentart, Datum und Kurzinfo dieses Dokuments ändern oder es als Anlage einem anderen Dokument zuordnen">Umbenennen · Zuordnen</button>
+                                        <button class="mehr" @onclick="() => _versionOffen.Add(bestandteil.Id)"
+                                                title="Eine weitere Fassung dieses Dokuments aus der Ablage registrieren">+ Version</button>
+                                    </span>
                                 }
                             </div>
-                            @if (bestandteil.Kurzinfo is not null)
+                            }
+                            @if (bestandteil.Kurzinfo is not null && (!istAnlage || bestandteil.Gesperrt))
                             {
                                 <div style="color:var(--ink2); margin:4px 0">@bestandteil.Kurzinfo</div>
                             }
-                            @if (bestandteil.Gesperrt)
+                            @if (bestandteil.Gesperrt && !istAnlage)
                             {
                                 <div style="color:var(--muted); font-size:12.5px; margin:2px 0">
                                     Inhalt und Dokumente sind vertraulich — Einsicht über die Rolle „Vertrauliche Verträge"
@@ -273,29 +363,43 @@ else
                                     </div>
                                 </div>
                             }
-                            @if (bestandteil.Beschreibung is not null)
+                            @if (bestandteil.Beschreibung is not null && (!istAnlage || anlageAuf))
                             {
                                 <div style="color:var(--ink2); margin:4px 0">@bestandteil.Beschreibung</div>
                             }
-                            @foreach (var dokument in bestandteil.Dokumente)
+                            @* Ruhiger (MP 03.12.2026, „zu unübersichtlich“): Sichtbar ist nur die Fassung, die gilt — eine
+                               Zeile je Dokument. Frühere Fassungen (z. B. nach „Neu erzeugen“) sind einen Klick entfernt. *@
+                            @{
+                                var fassungen = bestandteil.Dokumente.OrderByDescending(d => d.Version).ToList();
+                                var fruehere = fassungen.Skip(1).ToList();
+                            }
+                            @if (istAnlage)
                             {
-                                <div class="dokument">
-                                    <span class="pill">v@(dokument.Version)</span>
-                                    <span class="pfad" title="@dokument.Dateipfad">@dokument.DateinameOriginal
-                                        <span style="color:var(--muted)"> — @Ordner(dokument.Dateipfad)@(dokument.VorlagenStand is not null ? $" · aus {dokument.VorlagenStand}" : "")</span>
-                                    </span>
-                                    <span class="hash" title="SHA-256: @dokument.Sha256">@dokument.Sha256[..12]…</span>
-                                    <button class="knopf sekundaer" @onclick="() => VorschauAsync(dokument)">Ansehen</button>
-                                    @if (dokument.OrdnerPfad is not null)
+                                @* Die aktuelle Fassung steht schon in der Zeile der Anlage; frühere nur aufgeklappt *@
+                                @if (anlageAuf)
+                                {
+                                    @foreach (var dokument in fruehere)
                                     {
-                                        <a class="knopf sekundaer" href="@OrdnerLink(dokument.OrdnerPfad)"
-                                           title="@dokument.OrdnerPfad — öffnet den Ablage-Ordner im Explorer (falls nichts passiert: Intranet-Dateilinks im Browser freischalten oder „Pfad" nutzen)">Ordner</a>
-                                        <button class="knopf sekundaer" @onclick="() => PfadKopierenAsync(dokument)"
-                                                title="Vollständigen Dateipfad kopieren — in der Explorer-Adresszeile einfügen öffnet die Datei direkt">
-                                            @(_pfadKopiertId == dokument.Id ? "✓ kopiert" : "Pfad")
-                                        </button>
+                                        @DokumentZeile(dokument, bestandteil.Titel, null, true)
                                     }
-                                </div>
+                                    @if (!bestandteil.Gesperrt && _bearbeiteterBestandteil?.Id != bestandteil.Id)
+                                    {
+                                        <button class="mehr" style="margin-right:16px" @onclick="() => BearbeitenOeffnen(bestandteil)"
+                                                title="Titel, Dokumentart, Datum und Kurzinfo dieser Anlage ändern, sie einem anderen Dokument zuordnen oder wieder eigenständig machen">Umbenennen · Zuordnen</button>
+                                    }
+                                }
+                            }
+                            else if (fassungen.Count > 0)
+                            {
+                                @* Der Hinweis auf frühere Fassungen steht in der Zeile selbst — keine eigene Zeile zwischen Dokument und Anlage *@
+                                @DokumentZeile(fassungen[0], bestandteil.Titel, null, false, bestandteil.Id, fruehere.Count)
+                                @if (_fruehereOffen.Contains(bestandteil.Id))
+                                {
+                                    @foreach (var dokument in fruehere)
+                                    {
+                                        @DokumentZeile(dokument, bestandteil.Titel, null, true)
+                                    }
+                                }
                             }
                             @if (_versionOffen.Contains(bestandteil.Id))
                             {
@@ -309,7 +413,7 @@ else
                                     <button class="knopf sekundaer" @onclick="() => _versionOffen.Remove(bestandteil.Id)">Abbrechen</button>
                                 </div>
                             }
-                            else if (!bestandteil.Gesperrt)
+                            else if (!bestandteil.Gesperrt && (istAnlage && anlageAuf || !istAnlage && fassungen.Count == 0))
                             {
                                 <button class="mehr" @onclick="() => _versionOffen.Add(bestandteil.Id)">+ Version hinzufügen</button>
                             }
@@ -317,7 +421,8 @@ else
                     }
                     <div style="color:var(--muted); font-size:12px; margin-top:8px">
                         Dokumente bleiben im Ablageverzeichnis (Administration → Vertragsablage.Verzeichnis).
-                        Die Kundenzentrale speichert Pfad + SHA-256-Prüfsumme; Versionen sind unveränderlich.
+                        Die Kundenzentrale speichert Pfad und SHA-256-Prüfsumme (beides zeigt der Mauszeiger auf dem Dateinamen);
+                        Fassungen sind unveränderlich.
                     </div>
                 </div>
             </div>
@@ -440,11 +545,32 @@ else
                         }
                         else
                         {
+                            @* Erst der Hauptvertrag, dann die Anhänge (MP 04.12.2026) *@
+                            var hauptWahl = _vertrag.Anhaenge.Count == 0 && MoeglicheHauptvertraege.Count > 0;
+                            @if (hauptWahl)
+                            {
+                                <div class="formular" style="margin-top:12px">
+                                    <label class="breit">
+                                        Hauptvertrag: dieser Vertrag gehört zu
+                                        <select @bind="_neuerHauptvertragId">
+                                            <option value="0">— Hauptvertrag wählen —</option>
+                                            @foreach (var anderer in MoeglicheHauptvertraege)
+                                            {
+                                                <option value="@anderer.Id">@VerweisText(anderer)</option>
+                                            }
+                                        </select>
+                                    </label>
+                                </div>
+                                <div class="formular-aktionen">
+                                    <button class="knopf sekundaer" disabled="@(_neuerHauptvertragId == 0)"
+                                            @onclick="() => ZuordnenAsync(_vertrag.Id, _neuerHauptvertragId)">Als Anhang zuordnen</button>
+                                </div>
+                            }
                             @if (MoeglicheAnhaenge.Count > 0)
                             {
                                 <div class="formular" style="margin-top:12px">
                                     <label class="breit">
-                                        Anhang hinzufügen
+                                        @(hauptWahl ? "Oder: Anhang hinzufügen" : "Anhang hinzufügen")
                                         <select @bind="_neuerAnhangId">
                                             <option value="0">— Vertrag wählen —</option>
                                             @foreach (var anderer in MoeglicheAnhaenge)
@@ -459,25 +585,6 @@ else
                                             @onclick="() => ZuordnenAsync(_neuerAnhangId, _vertrag.Id)">Als Anhang hinzufügen</button>
                                 </div>
                             }
-                            @if (_vertrag.Anhaenge.Count == 0 && MoeglicheHauptvertraege.Count > 0)
-                            {
-                                <div class="formular" style="margin-top:12px">
-                                    <label class="breit">
-                                        Oder: diesen Vertrag als Anhang zuordnen zu
-                                        <select @bind="_neuerHauptvertragId">
-                                            <option value="0">— Hauptvertrag wählen —</option>
-                                            @foreach (var anderer in MoeglicheHauptvertraege)
-                                            {
-                                                <option value="@anderer.Id">@VerweisText(anderer)</option>
-                                            }
-                                        </select>
-                                    </label>
-                                </div>
-                                <div class="formular-aktionen">
-                                    <button class="knopf sekundaer" disabled="@(_neuerHauptvertragId == 0)"
-                                            @onclick="() => ZuordnenAsync(_vertrag.Id, _neuerHauptvertragId)">Zuordnen</button>
-                                </div>
-                            }
                             <div class="vgruppe-hinweis">
                                 Für Anhänge gelten Status, Laufzeit und Kündigung des Hauptvertrags. Jeder Vertrag behält
                                 seine Nummer und seine Dokumente; die Zuordnung lässt sich jederzeit wieder lösen.
@@ -488,6 +595,15 @@ else
             </div>
         </div>
     </div>
+}
+</div>
+</div>
+
+@if (_fensterOffen && _vertrag is { KundeId: { } fensterKunde })
+{
+    <VertragAusVorlageFenster KundeId="fensterKunde" Vorlagen="_vorlagen" Abos="_abos" Ansprechpartner="_ansprechpartner"
+                              Geschlossen="FensterGeschlossenAsync" Senden="SendenAsync"
+                              NeuErzeugenVertragId="_vertrag.Id" NeuErzeugenNummer="@_vertrag.Vertragsnummer" />
 }
 
 @if (_vorschauUrl is not null)
@@ -525,6 +641,153 @@ else
 
     private int? _pfadKopiertId;
 
+    /// <summary>Bestandteile, deren frühere Fassungen gerade aufgeklappt sind.</summary>
+    private readonly HashSet<int> _fruehereOffen = [];
+
+    private void FruehereUmschalten(int bestandteilId)
+    {
+        if (!_fruehereOffen.Remove(bestandteilId))
+            _fruehereOffen.Add(bestandteilId);
+    }
+
+    /// <summary>„erzeugt 03.12.2026 von … aus …“ bzw. „abgelegt … · Ordner …“ — die zweite, leise Zeile am Dokument.</summary>
+    private static string Herkunft(DokumentEintrag dokument, string titel)
+    {
+        var wer = string.IsNullOrWhiteSpace(dokument.ErstelltVon) ? "" : $" · {dokument.ErstelltVon}";
+        var wann = dokument.ErstelltAm.ToLocalTime().ToString("dd.MM.yyyy");
+        if (dokument.VorlagenStand is not { } stand)
+            return $"abgelegt {wann}{wer}" + (Ordner(dokument.Dateipfad) is { Length: > 0 } ordner ? $" · Ordner „{ordner}“" : "");
+        // Heißt das Dokument wie seine Vorlage (der Normalfall), steht der Name schon in der Überschrift — hier nur noch der Stand
+        var kurz = stand.StartsWith(titel + " ", StringComparison.OrdinalIgnoreCase) ? $"Vorlage {stand[(titel.Length + 1)..]}" : $"Vorlage {stand}";
+        return $"erzeugt {wann}{wer} · {kurz}";
+    }
+
+    private static string Technik(DokumentEintrag dokument) => $"{dokument.Dateipfad}\nSHA-256: {dokument.Sha256}";
+
+    /// <summary>Eine Zeile je Fassung: Name, Herkunft, drei kleine Knöpfe. Pfad und Prüfsumme stehen im Hinweis am Namen.</summary>
+    /// <param name="bestandteilId">Nur mit <paramref name="fruehere"/>: welcher Bestandteil seine früheren Fassungen aufklappt.</param>
+    private RenderFragment DokumentZeile(DokumentEintrag dokument, string titel, string? marke, bool frueher,
+        int bestandteilId = 0, int fruehere = 0) => __builder =>
+    {
+        <div class="dokument @(frueher ? "frueher" : "")">
+            <span class="pill" title="Fassung @dokument.Version">v@(dokument.Version)</span>
+            <div class="dok-text" title="@Technik(dokument)">
+                <div class="dok-name">
+                    @dokument.DateinameOriginal
+                    @if (marke is not null)
+                    {
+                        <span class="dok-marke">@marke</span>
+                    }
+                    @if (fruehere > 0)
+                    {
+                        var offen = _fruehereOffen.Contains(bestandteilId);
+                        <button type="button" class="mehr dok-fruehere" aria-expanded="@(offen ? "true" : "false")"
+                                title="Frühere Fassungen bleiben erhalten und sind unveränderlich — es gilt die aktuelle."
+                                @onclick="() => FruehereUmschalten(bestandteilId)">
+                            aktuelle Fassung · @(offen ? "▾" : "▸") @(fruehere == 1 ? "1 frühere" : $"{fruehere} frühere")
+                        </button>
+                    }
+                </div>
+                <div class="dok-neben">@Herkunft(dokument, titel)</div>
+            </div>
+            <div class="dok-knoepfe">@DokumentKnoepfe(dokument)</div>
+        </div>
+    };
+
+    private RenderFragment DokumentKnoepfe(DokumentEintrag dokument) => __builder =>
+    {
+        <button class="knopf sekundaer klein" @onclick="() => VorschauAsync(dokument)">Ansehen</button>
+        @if (dokument.OrdnerPfad is not null)
+        {
+            <a class="knopf sekundaer klein" href="@OrdnerLink(dokument.OrdnerPfad)"
+               title="@dokument.OrdnerPfad — öffnet den Ablage-Ordner im Explorer (falls nichts passiert: Intranet-Dateilinks im Browser freischalten oder „Pfad“ nutzen)">Ordner</a>
+            <button class="knopf sekundaer klein" @onclick="() => PfadKopierenAsync(dokument)"
+                    title="Vollständigen Dateipfad kopieren — in der Explorer-Adresszeile einfügen öffnet die Datei direkt">
+                @(_pfadKopiertId == dokument.Id ? "✓ kopiert" : "Pfad")
+            </button>
+        }
+    };
+
+    /// <summary>Anlagen, deren Einzelheiten (frühere Fassungen, Umbenennen, Version hinzufügen) gerade offen sind.</summary>
+    private readonly HashSet<int> _anlageOffen = [];
+
+    private void AnlageUmschalten(BestandteilDetail anlage)
+    {
+        if (_anlageOffen.Remove(anlage.Id))
+        {
+            // Zuklappen schließt auch, was darin offen war — sonst bliebe die Anlage aufgeklappt stehen
+            if (_bearbeiteterBestandteil?.Id == anlage.Id)
+                _bearbeiteterBestandteil = null;
+            _versionOffen.Remove(anlage.Id);
+        }
+        else
+        {
+            _anlageOffen.Add(anlage.Id);
+        }
+    }
+
+    /// <summary>
+    /// Eine Anlage als schlichte Zeile am Hauptdokument (MP 03.12.2026): Kürzel, Titel, darunter leise
+    /// Datei und Herkunft, rechts dieselben Knöpfe wie am Dokument. Keine eigene Überschrift — sie soll
+    /// nicht wie ein weiterer Vertrag aussehen.
+    /// </summary>
+    private RenderFragment AnlageZeile(BestandteilDetail anlage, bool auf) => __builder =>
+    {
+        var aktuell = anlage.Dokumente.MaxBy(d => d.Version);
+        var art = anlage.LaufendeNummer is { } nr ? $"{anlage.Typ} {nr}" : anlage.Typ;
+        var eigenerTitel = !anlage.Gesperrt && !string.Equals(anlage.Titel, anlage.Typ, StringComparison.OrdinalIgnoreCase);
+        <div class="dokument">
+            <span class="typ" title="Anlage · @art">@anlage.Kuerzel</span>
+            <div class="dok-text" title="@(aktuell is null ? art : Technik(aktuell))">
+                <div class="dok-name">
+                    @(eigenerTitel ? anlage.Titel : art)
+                    @if (anlage.Vertraulich)
+                    {
+                        <span class="dok-marke" title="Vertraulich — vollständig nur für die Rolle „Vertrauliche Verträge“">🔒 vertraulich</span>
+                    }
+                </div>
+                <div class="dok-neben">
+                    @if (anlage.Gesperrt)
+                    {
+                        <span>Inhalt und Dokumente sind vertraulich — Einsicht über die Rolle „Vertrauliche Verträge“.</span>
+                    }
+                    else if (aktuell is null)
+                    {
+                        <span>noch kein Dokument abgelegt</span>
+                    }
+                    else
+                    {
+                        <span>@AnlageHerkunft(anlage, aktuell)</span>
+                    }
+                </div>
+            </div>
+            <div class="dok-knoepfe">
+                @if (aktuell is not null && !anlage.Gesperrt)
+                {
+                    @DokumentKnoepfe(aktuell)
+                }
+                @if (!anlage.Gesperrt)
+                {
+                    <button type="button" class="mehr" aria-expanded="@(auf ? "true" : "false")" @onclick="() => AnlageUmschalten(anlage)"
+                            title="Anlage umbenennen oder anders zuordnen, frühere Fassungen ansehen, eine Version hinzufügen">@(auf ? "schließen" : "ändern")</button>
+                }
+            </div>
+        </div>
+    };
+
+    private static string AnlageHerkunft(BestandteilDetail anlage, DokumentEintrag aktuell)
+    {
+        var teile = new List<string> { aktuell.DateinameOriginal };
+        if (anlage.UnterzeichnetAm is { } tag)
+            teile.Add($"unterzeichnet {tag:dd.MM.yyyy}");
+        teile.Add(Herkunft(aktuell, anlage.Titel));
+        if (anlage.Dokumente.Count > 1)
+            teile.Add($"Fassung {aktuell.Version}");
+        if (anlage.Kurzinfo is { Length: > 0 } kurz)
+            teile.Add(kurz);
+        return string.Join(" · ", teile);
+    }
+
     // UNC-Ordner als file://-Link (öffnet den Explorer; braucht im Browser
     // freigeschaltete Intranet-Dateilinks, sonst greift „Pfad kopieren")
     private static string OrdnerLink(string ordner)
@@ -558,14 +821,145 @@ else
         }
     }
 
-    protected override Task OnParametersSetAsync() => LadenAsync();
+    protected override Task OnParametersSetAsync()
+    {
+        _verworfen = null;
+        _verwerfenOffen = false;
+        _fensterOffen = false;
+        _fruehereOffen.Clear();
+        _anlageOffen.Clear();
+        _versionOffen.Clear();
+        _bearbeiteterBestandteil = null;
+        _umbenennenOffen = false;
+        _bestandteilOffen = false;
+        _gespeichert = false;
+        return LadenAsync(listeNeu: false);
+    }
 
-    private async Task LadenAsync()
+    // --- Entwurf: neu erzeugen und verwerfen (MP 03.12.2026, wie in der Kundenakte) ---------
+
+    /// <summary>Gesetzt nur für Entwürfe, die aus einer Vorlage erzeugt wurden — sonst gibt es die Knöpfe nicht.</summary>
+    private VertragEntwurfRechte? _rechte;
+    private bool _fensterOffen, _fensterLaedt, _verwerfenOffen, _verwerfenSende;
+    private string _verwerfenGrund = "";
+    private List<VorlageAuswahl> _vorlagen = [];
+    private List<AboEintrag>? _abos;
+    private List<AnsprechpartnerEintrag>? _ansprechpartner;
+    private VertragVerworfen? _verworfen;
+    private int? _verworfenKundeId;
+    private string? _verworfenKunde;
+
+    private async Task RechteLadenAsync()
+    {
+        _rechte = null;
+        if (_vertrag is not { KundeId: not null, Status: "Entwurf" })
+            return;
+        try
+        {
+            _rechte = (await Http.GetFromJsonAsync<List<VertragEntwurfRechte>>($"api/vertraege/entwurf-rechte?vertragId={Id}"))
+                ?.FirstOrDefault(r => r.VertragId == Id && r.Fassung > 0);
+        }
+        catch
+        {
+            // Ohne die Auskunft fehlen nur die beiden Knöpfe — die Akte bleibt benutzbar
+        }
+    }
+
+    /// <summary>Das Fenster braucht Angebote und Ansprechpartner des Kunden — erst holen, wenn es gebraucht wird.</summary>
+    private async Task NeuErzeugenOeffnenAsync()
+    {
+        if (_vertrag?.KundeId is not { } kundeId)
+            return;
+        _fehler = null;
+        _verwerfenOffen = false;
+        _fensterLaedt = true;
+        try
+        {
+            _abos = await Http.GetFromJsonAsync<List<AboEintrag>>($"api/kunden/{kundeId}/abos");
+            _ansprechpartner = (await Http.GetFromJsonAsync<KundeDetail>($"api/kunden/{kundeId}"))?.Ansprechpartner;
+            _vorlagen = await Http.GetFromJsonAsync<List<VorlageAuswahl>>("api/vertraege/vorlagen") ?? [];
+            _fensterOffen = true;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Das Fenster ließ sich nicht öffnen: {ex.Message}";
+        }
+        finally
+        {
+            _fensterLaedt = false;
+        }
+    }
+
+    private async Task FensterGeschlossenAsync(bool erstellt)
+    {
+        _fensterOffen = false;
+        if (erstellt)
+            await LadenAsync();
+    }
+
+    /// <summary>Das Mail-Fenster gehört zur Kundenakte — dorthin wechseln, es geht mit diesem Vertrag auf.</summary>
+    private void SendenAsync(List<int> vertragIds)
+    {
+        if (_vertrag?.KundeId is { } kundeId)
+            Navigation.NavigateTo($"kunden/{kundeId}?mailVertrag={Id}");
+    }
+
+    private void VerwerfenOeffnen()
+    {
+        _verwerfenGrund = "";
+        _verwerfenOffen = !_verwerfenOffen;
+    }
+
+    private async Task VerwerfenAsync()
+    {
+        if (_vertrag is null)
+            return;
+        _fehler = null;
+        _verwerfenSende = true;
+        try
+        {
+            var antwort = await Http.PostAsJsonAsync($"api/vertraege/{Id}/verwerfen", new VertragVerwerfen(_verwerfenGrund.Trim()));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            var ergebnis = await antwort.Content.ReadFromJsonAsync<VertragVerworfen>();
+            (_verworfenKundeId, _verworfenKunde) = (_vertrag.KundeId, _vertrag.KundeName);
+            _verworfen = ergebnis ?? new VertragVerworfen(_vertrag.Vertragsnummer, []);
+            _vertrag = null;
+            _verwerfenOffen = false;
+            _listeStand++;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Verwerfen fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _verwerfenSende = false;
+        }
+    }
+
+    // --- Liste aller Verträge der Vertragspartei links (MP 04.12.2026) -----------------------
+    private int? _listeKundeId, _listePartnerId;
+    private string? _listeName;
+    /// <summary>Wird erhöht, wenn sich hier etwas geändert hat — die Liste links lädt dann neu.</summary>
+    private int _listeStand;
+
+    /// <param name="listeNeu">false nur beim Öffnen eines Vertrags: Dann bleibt die Liste, nur die Markierung wandert.</param>
+    private async Task LadenAsync(bool listeNeu = true)
     {
         _fehler = null;
         try
         {
             _vertrag = await Http.GetFromJsonAsync<VertragDetail>($"api/vertraege/{Id}");
+            _listeKundeId = _vertrag!.KundeId;
+            _listePartnerId = _vertrag.KundeId is null ? _vertrag.PartnerId : null;
+            _listeName = _vertrag.KundeName;
+            if (listeNeu)
+                _listeStand++;
+            await RechteLadenAsync();
             _bearbeitung.Status = _vertrag!.Status;
             _bearbeitung.Beginn = _vertrag.Beginn;
             _bearbeitung.Mindestlaufzeit = _vertrag.MindestlaufzeitMonate;
@@ -690,10 +1084,10 @@ else
 
     private async Task LoeschenAsync()
     {
-        var sicher = await JS.InvokeAsync<bool>("confirm",
-            $"Vertrag {_vertrag?.Vertragsnummer} wirklich komplett löschen? " +
+        var sicher = await Rueckfrage.FragenAsync(
+            $"Vertrag {_vertrag?.Vertragsnummer} wirklich komplett löschen?\n\n" +
             "Bestandteile und Dokument-Registrierungen werden entfernt (nur für Admins; " +
-            "Dateien bleiben im Ablageverzeichnis liegen).");
+            "Dateien bleiben im Ablageverzeichnis liegen).", "Vertrag löschen");
         if (!sicher)
             return;
         _fehler = null;

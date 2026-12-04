@@ -37,7 +37,8 @@ public class OutlookController(ErpDbContext db, AngemeldeterMitarbeiter angemeld
             ich?.Email is { } mail && !mail.EndsWith("@ad.lokal", StringComparison.OrdinalIgnoreCase) && !mail.EndsWith("@localhost") ? mail : null,
             ich?.Anzeigename ?? "(unbekannt)",
             instanz.Testsystem,
-            instanz.Testsystem ? MailZuordnung.Normalisieren(instanz.MailUmleitung) ?? "" : null));
+            // Testsystem: an den Mitarbeiter selbst, ersatzweise an die feste Umleitungsadresse
+            instanz.Testsystem ? MailRegeln.TestsystemUmleitung(ich?.Email, instanz.MailUmleitung) ?? "" : null));
     }
 
     /// <summary>Manifest des Add-ins für diese Instanz — zum Hochladen in Outlook bzw. im M365 Admin Center.</summary>

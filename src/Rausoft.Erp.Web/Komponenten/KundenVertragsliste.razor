@@ -1,0 +1,104 @@
+@* Alle Verträge einer Vertragspartei neben den Details des gewählten (MP 04.12.2026): Wer den falschen
+   Vertrag geöffnet hat, klickt hier den richtigen an, statt über die Kundenakte zurückzugehen.
+   Anhänge stehen eingerückt unter ihrem Hauptvertrag — erst der Hauptvertrag, dann die Anhänge. *@
+@inject HttpClient Http
+
+<div class="kv">
+    <div class="kv-kopf">
+        <span class="kv-titel">Verträge</span>
+        @if (_liste is not null)
+        {
+            <span class="kv-zahl">@_liste.Count</span>
+        }
+        @if (KundeId is { } kunde)
+        {
+            <a class="kv-akte" href="kunden/@kunde" title="Zur Kundenakte">Kundenakte ›</a>
+        }
+        else if (PartnerId is { } partner)
+        {
+            <a class="kv-akte" href="partner/@partner" title="Zum Partner">Partner ›</a>
+        }
+    </div>
+    @if (_fehler is not null)
+    {
+        <div class="kv-leer">@_fehler</div>
+    }
+    else if (_liste is null)
+    {
+        <div class="kv-leer">Lade …</div>
+    }
+    else
+    {
+        <nav class="kv-liste" aria-label="Verträge dieser Vertragspartei">
+            @foreach (var vertrag in _liste)
+            {
+                <a class="kv-eintrag @(vertrag.Id == AktuellId ? "aktiv" : "") @(vertrag.Status == "Beendet" ? "beendet" : "")"
+                   href="vertraege/@vertrag.Id" aria-current="@(vertrag.Id == AktuellId ? "page" : null)">
+                    <span class="kv-zeile">
+                        <span class="kv-nr">@vertrag.Vertragsnummer</span>
+                        <span class="status @StatusKlasse(vertrag.Status)">@vertrag.Status</span>
+                    </span>
+                    <span class="kv-name">@Name(vertrag.Bezeichnung, vertrag.Dokumente, vertrag.Bestandteile)</span>
+                    <span class="kv-ende @(vertrag.NaechstesEnde is null && vertrag.Status is "Aktiv" or "Entwurf" ? "warntext" : "")">
+                        @(vertrag.NaechstesEnde is { } ende ? $"Ende {ende:dd.MM.yyyy}" : vertrag.Status is "Aktiv" or "Entwurf" ? "Laufzeit fehlt" : "")
+                    </span>
+                </a>
+                @foreach (var anhang in vertrag.Anhaenge)
+                {
+                    <a class="kv-eintrag kv-anhang @(anhang.Id == AktuellId ? "aktiv" : "")"
+                       href="vertraege/@anhang.Id" aria-current="@(anhang.Id == AktuellId ? "page" : null)"
+                       title="Anhang zu @vertrag.Vertragsnummer — Status und Laufzeit gelten vom Hauptvertrag">
+                        <span class="kv-zeile"><span class="kv-pfeil">↳</span><span class="kv-nr">@anhang.Vertragsnummer</span></span>
+                        <span class="kv-name">@Name(anhang.Bezeichnung, anhang.Dokumente, anhang.Bestandteile)</span>
+                    </a>
+                }
+            }
+        </nav>
+    }
+</div>
+
+@code {
+    [Parameter] public int? KundeId { get; set; }
+    [Parameter] public int? PartnerId { get; set; }
+    /// <summary>Der gerade geöffnete Vertrag — in der Liste markiert.</summary>
+    [Parameter] public int AktuellId { get; set; }
+    /// <summary>Erhöhen, wenn sich ein Vertrag geändert hat (Status, verworfen, zugeordnet) — dann lädt die Liste neu.</summary>
+    [Parameter] public int Stand { get; set; }
+
+    private List<VertragListenEintrag>? _liste;
+    private string? _fehler;
+    private (int? Kunde, int? Partner, int Stand)? _geladen;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Beim Wechsel zwischen Verträgen derselben Partei nicht neu laden — nur die Markierung wandert
+        if (_geladen == (KundeId, PartnerId, Stand) || (KundeId is null && PartnerId is null))
+            return;
+        _geladen = (KundeId, PartnerId, Stand);
+        _fehler = null;
+        try
+        {
+            var filter = KundeId is { } k ? $"kundeId={k}" : $"partnerId={PartnerId}";
+            _liste = (await Http.GetFromJsonAsync<SeitenErgebnis<VertragListenEintrag>>($"api/vertraege?{filter}&seite=1&proSeite=100"))?.Eintraege ?? [];
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Liste nicht geladen: {ex.Message}";
+            _geladen = null;
+        }
+    }
+
+    /// <summary>Bezeichnung, sonst der Titel des ersten Dokuments, sonst die Dokumentarten.</summary>
+    private static string Name(string? bezeichnung, List<VertragDokumentKurz> dokumente, List<BestandteilKurz> arten) =>
+        bezeichnung
+        ?? dokumente.FirstOrDefault(d => !d.IstAnlage && d.Titel.Length > 0)?.Titel
+        ?? (arten.Count > 0 ? string.Join(" · ", arten.Select(a => a.Name)) : "ohne Dokumente");
+
+    private static string StatusKlasse(string status) => status switch
+    {
+        "Aktiv" => "gut",
+        "Gekündigt" => "warnung",
+        "Beendet" => "kritisch",
+        _ => "",
+    };
+}

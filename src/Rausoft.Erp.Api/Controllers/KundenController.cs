@@ -215,6 +215,10 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
         var nummerVorlaeufig = Kundennummern.IstVorlaeufig(kunde.Kundennummer, kunde.OdooId, kunde.KundennummerVergebenAm);
         var kundennummern = HttpContext.RequestServices.GetRequiredService<Dienste.KundennummerDienst>();
         var vergabeEingerichtet = nummerVorlaeufig && await kundennummern.VergabeMoeglichAsync(ct);
+        // Verweis auf den Kontakt in Odoo — im Testsystem in die Odoo-Testdatenbank
+        var odoo = kunde.OdooId is null
+            ? null
+            : await HttpContext.RequestServices.GetRequiredService<Dienste.OdooSchreibZugang>().VerweisBasisAsync(ct);
 
         return Ok(new KundeDetail(
             kunde.Id,
@@ -263,7 +267,9 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
             vergabeEingerichtet,
             kunde.KundennummerOdooOffen,
             kunde.KundennummerOdooHinweis,
-            nummerVorlaeufig && kundennummern.AusAltCrm));
+            nummerVorlaeufig && kundennummern.AusAltCrm,
+            odoo is { } basis ? $"{basis.Url}/odoo/contacts/{kunde.OdooId}" : null,
+            odoo?.Testdatenbank == true));
     }
 
     /// <summary>
@@ -447,7 +453,8 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
             a.Positionen
                 .OrderByDescending(p => p.Menge)
                 .Select(p => new AboPositionEintrag(p.Produkt, p.Menge))
-                .ToList())).ToList());
+                .ToList(),
+            a.Auftragsdatum)).ToList());
     }
 
     /// <summary>
@@ -516,9 +523,10 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
     [HttpGet("{id:int}/verlauf")]
     public async Task<ActionResult<List<VerlaufEintrag>>> Verlauf(int id, [FromQuery] bool mitOdoo = true,
         [FromQuery] string? kategorien = null, [FromQuery] string? vorgang = null,
-        [FromQuery] int? tage = null, [FromQuery] string? paar = null, CancellationToken ct = default)
+        [FromQuery] int? tage = null, [FromQuery] string? paar = null, [FromQuery] string? bereich = null,
+        CancellationToken ct = default)
     {
-        var abfrage = VerlaufAbfrage(id, mitOdoo, vorgang, tage, paar)
+        var abfrage = VerlaufAbfrage(id, mitOdoo, vorgang, tage, paar, bereich)
             .Where(Domain.Shared.VerlaufKategorien.Filter(KategorienLesen(kategorien)));
         var odooUrl = await OdooUrlAsync(ct);
 
@@ -606,9 +614,9 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
     [HttpGet("{id:int}/verlauf/uebersicht")]
     public async Task<ActionResult<VerlaufUebersicht>> VerlaufZaehlen(int id, [FromQuery] bool mitOdoo = true,
         [FromQuery] string? vorgang = null, [FromQuery] int? tage = null, [FromQuery] string? paar = null,
-        CancellationToken ct = default)
+        [FromQuery] string? bereich = null, CancellationToken ct = default)
     {
-        var gruppen = await VerlaufAbfrage(id, mitOdoo, vorgang, tage, paar)
+        var gruppen = await VerlaufAbfrage(id, mitOdoo, vorgang, tage, paar, bereich)
             .GroupBy(a => new { a.Stufe, a.Typ })
             .Select(g => new { g.Key.Stufe, g.Key.Typ, Anzahl = g.Count() })
             .ToListAsync(ct);
@@ -620,12 +628,19 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
 
     /// <summary>
     /// Gemeinsame Einschränkung für Verlauf und Zähler: Odoo ein/aus, Vorgang, Zeitraum in Tagen und
-    /// Gesprächspaar „m:5|a:7" (Klick in „Wer mit wem" — beide Personen beteiligt).
+    /// Gesprächspaar „m:5|a:7" (Klick in „Wer mit wem" — beide Personen beteiligt);
+    /// <paramref name="bereich"/>: nur Einträge, an denen jemand aus diesem Bereich beteiligt war.
     /// </summary>
     private IQueryable<Domain.Shared.Aktivitaet> VerlaufAbfrage(int kundeId, bool mitOdoo, string? vorgang,
-        int? tage = null, string? paar = null)
+        int? tage = null, string? paar = null, string? bereich = null)
     {
         var abfrage = db.Aktivitaeten.AsNoTracking().Where(a => a.KundeId == kundeId);
+        if (!string.IsNullOrWhiteSpace(bereich))
+        {
+            var name = bereich.Trim();
+            abfrage = abfrage.Where(a => (a.Mitarbeiter != null && a.Mitarbeiter.Bereich != null && a.Mitarbeiter.Bereich.Name == name)
+                                         || a.Teilnehmer.Any(t => t.Mitarbeiter != null && t.Mitarbeiter.Bereich != null && t.Mitarbeiter.Bereich.Name == name));
+        }
         if (!mitOdoo)
             abfrage = abfrage.Where(a => a.Quelle != Domain.Shared.AktivitaetsQuelle.OdooImport);
         if (tage is > 0 and < 3650)
@@ -665,14 +680,12 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
             .ToList();
     }
 
-    /// <summary>Basis-URL der Odoo-Instanz für Direktlinks, ohne abschließenden Schrägstrich; null wenn nicht gepflegt.</summary>
-    private async Task<string?> OdooUrlAsync(CancellationToken ct)
-    {
-        var url = (await db.Einstellungen.AsNoTracking()
-            .Where(e => e.Schluessel == Domain.Shared.EinstellungsSchluessel.OdooUrl)
-            .Select(e => e.Wert).FirstOrDefaultAsync(ct))?.Trim().TrimEnd('/');
-        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? url : null;
-    }
+    /// <summary>
+    /// Basis-URL der Odoo-Instanz für Direktlinks, ohne abschließenden Schrägstrich; null wenn nicht gepflegt.
+    /// Im Testsystem ist das die Odoo-Testdatenbank — dort sieht man nach einem Test, was sich geändert hat.
+    /// </summary>
+    private async Task<string?> OdooUrlAsync(CancellationToken ct) =>
+        (await HttpContext.RequestServices.GetRequiredService<Dienste.OdooSchreibZugang>().VerweisBasisAsync(ct))?.Url;
 
     /// <summary>
     /// Datei eines Timeline-Anhangs (z. B. aus dem Odoo-Chatter übernommene E-Mail-Anlage).

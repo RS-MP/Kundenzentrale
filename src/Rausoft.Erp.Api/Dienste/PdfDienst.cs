@@ -20,8 +20,12 @@ namespace Rausoft.Erp.Api.Dienste;
 /// </summary>
 public class PdfDienst(ErpDbContext db, GeheimnisDienst geheimnisse, ILogger<PdfDienst> log)
 {
+    /// <param name="vorschau">
+    /// Nur zum Ansehen vor dem Erstellen: Das PDF wird nicht signiert und trägt „Vorschau“ im Titel —
+    /// eine gültig signierte Datei gibt es nur zu einem Vertrag, der wirklich angelegt wurde.
+    /// </param>
     public async Task<byte[]> DocxZuPdfAsync(byte[] docx, string vertragsnummer, string vorlagenStand,
-        string kunde, CancellationToken ct)
+        string kunde, CancellationToken ct, bool vorschau = false)
     {
         // 1. Word → PDF (Flow-Modell)
         var flowDokument = new Telerik.Documents.Flow.FormatProviders.Docx.DocxFormatProvider()
@@ -33,8 +37,12 @@ public class PdfDienst(ErpDbContext db, GeheimnisDienst geheimnisse, ILogger<Pdf
         var fixedProvider = new Telerik.Documents.Fixed.FormatProviders.Pdf.PdfFormatProvider();
         var pdf = fixedProvider.Import(pdfRoh, null);
         pdf.DocumentInfo.Author = "rausoft GmbH";
-        pdf.DocumentInfo.Title = $"Vertrag {vertragsnummer} — {kunde}";
-        pdf.DocumentInfo.Description = $"Erstellt aus Vorlage {vorlagenStand} am {DateTime.Now:dd.MM.yyyy HH:mm} (Kundenzentrale).";
+        pdf.DocumentInfo.Title = vorschau ? $"Vorschau — {kunde}" : $"Vertrag {vertragsnummer} — {kunde}";
+        pdf.DocumentInfo.Description = vorschau
+            ? $"Vorschau aus Vorlage {vorlagenStand} vom {DateTime.Now:dd.MM.yyyy HH:mm} — kein Vertrag (Kundenzentrale)."
+            : $"Erstellt aus Vorlage {vorlagenStand} am {DateTime.Now:dd.MM.yyyy HH:mm} (Kundenzentrale).";
+        if (vorschau)
+            return fixedProvider.Export(pdf, null);
 
         // using: der private Schlüssel landet sonst in einem temporären Schlüsselcontainer des App-Pool-Kontos (N5)
         using var zertifikat = await ZertifikatLadenAsync(ct);

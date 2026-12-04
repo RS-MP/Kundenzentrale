@@ -208,7 +208,7 @@ else if (_fehler is null)
 
     private async Task LoeschenAsync(AufgabeZeile a)
     {
-        if (!await JS.InvokeAsync<bool>("confirm", $"Aufgabe „{a.Titel}“ löschen?"))
+        if (!await Rueckfrage.FragenAsync($"Aufgabe „{a.Titel}“ löschen?", "Aufgabe löschen"))
             return;
         _bearbeite = null;
         await SendenAsync(a, Http.DeleteAsync($"api/kunden/aufgaben/{a.Id}"));

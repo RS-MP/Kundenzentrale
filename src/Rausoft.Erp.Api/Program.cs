@@ -124,6 +124,7 @@ builder.Services.AddScoped<KundennummerDienst>();
 builder.Services.AddScoped<AnsprechpartnerDienst>();
 builder.Services.AddScoped<VerkaufsUeberwachung>();
 builder.Services.AddScoped<ZahlungsDienst>();
+builder.Services.AddScoped<ZahlungslageDienst>();
 // Hintergrund-Takte nur im Produktivsystem: Server-Status-Meldung ans Portal,
 // Zertifikats-Erinnerungen per Mail, Vorgangs-Abgleich mit Odoo (stündlich, nur
 // lesend), Nachfass-Aufgaben zu offenen Angeboten, Einlesen der Kontoauszüge. Im Testsystem läuft nichts von selbst — alles nur auf Knopfdruck.
@@ -176,6 +177,15 @@ using (var scope = app.Services.CreateScope())
             einstellung.Wert = ersatz;
             if (ersatz.Length > 0)
                 Directory.CreateDirectory(ersatz);
+        }
+        // Erzeugte Verträge gehören in die Vertragsablage, nicht daneben — sonst lehnt „Vertrag aus Vorlage“ ab
+        var ablage = db.Einstellungen.Local.FirstOrDefault(e => e.Schluessel == EinstellungsSchluessel.VertragsablageVerzeichnis);
+        var ziel = db.Einstellungen.Local.FirstOrDefault(e => e.Schluessel == EinstellungsSchluessel.VertragserzeugungZielverzeichnis);
+        if (ziel is not null && TestsystemSchutz.ZielverzeichnisErsatz(ziel.Wert, ablage?.Wert) is { } zielNeu)
+        {
+            app.Logger.LogWarning("TESTSYSTEM: Das Zielverzeichnis für erzeugte Verträge lag außerhalb der Vertragsablage und wurde umgestellt");
+            ziel.Wert = zielNeu;
+            Directory.CreateDirectory(zielNeu);
         }
         db.SaveChanges();
     }

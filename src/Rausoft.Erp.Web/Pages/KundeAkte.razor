@@ -1,6 +1,7 @@
 @page "/kunden/{Id:int}"
 @inject HttpClient Http
 @inject IJSRuntime JS
+@inject NavigationManager Navigation
 
 <PageTitle>@(_kunde?.Firmenname ?? "Kundenakte") · Kundenzentrale</PageTitle>
 
@@ -103,6 +104,13 @@ else
             {
                 <span class="trenn">·</span>@_kunde.Kundengruppe
             }
+            @if (_kunde.OdooLink is not null)
+            {
+                @* Im Testsystem zeigt der Verweis in die Odoo-Testdatenbank: Dort sieht man nach einem Test, was sich geändert hat (MP 03.12.2026) *@
+                <span class="trenn">·</span>
+                <a href="@_kunde.OdooLink" target="_blank" rel="noopener noreferrer"
+                   title="@(_kunde.OdooLinkTestdatenbank ? "Kontakt in der Odoo-Testdatenbank öffnen — dort steht, was die Kundenzentrale beim Testen geschrieben hat (Odoo-Anmeldung nötig)" : "Kontakt in Odoo öffnen (Odoo-Anmeldung nötig)")">@(_kunde.OdooLinkTestdatenbank ? "in Odoo-Test ↗" : "in Odoo ↗")</a>
+            }
             @* Merkmale, Server und Individualentwicklung stehen hier oben — also lassen sie sich auch von hier aus ändern *@
             <button class="knopf sekundaer klein" style="margin-left:10px" @onclick="MerkmaleOeffnenAsync"
                     title="Merkmale (z. B. Insolvenz, Einmalkauf), Server und Mandanten-Kennung, Individualentwicklung ändern">✎ Merkmale &amp; Server</button>
@@ -111,11 +119,44 @@ else
         {
             <div class="status @(_nummerGut ? "gut" : "warnung")" style="font-size:13px; white-space:normal; margin:4px 0">@_nummerMeldung</div>
         }
-        @* Alles, was man für den Kunden tun kann, an einer Stelle — nicht verteilt auf die Blöcke darunter *@
-        <div class="akte-aktionen">
+    </div>
+
+    @* Feste Leiste (MP 03.12.2026): Sprungmarken und alles, was man für den Kunden anlegen kann — an einer
+       Stelle, und beim Scrollen immer sichtbar. Steht sie oben fest, zeigt sie rechts den Kunden und kurze
+       Marken für die Warnungen, weil die dann aus dem Blick sind. Das „klebt“ setzt wwwroot/index.html. *@
+    <div class="akte-leiste">
+        <div class="al-zeile">
+            <nav class="al-sprung" aria-label="Zu den Abschnitten springen">
+                <button type="button" class="@(_zahlen.Ueberfaellig > 0 ? "krit" : "")" @onclick='() => SpringeAsync("akte-offen")'>Offen<b>@_zahlen.Offen</b></button>
+                <button type="button" @onclick='() => SpringeAsync("akte-verlauf")'>Verlauf<b>@_zahlen.Verlauf</b></button>
+                <button type="button" @onclick='() => SpringeAsync("akte-vertraege")'>Verträge<b>@(_vertraege?.Count ?? 0)</b></button>
+                <button type="button" @onclick='() => SpringeAsync("akte-ansprechpartner")'>Ansprechpartner<b>@_kunde.Ansprechpartner.Count</b></button>
+            </nav>
+            <div class="al-kunde">
+                @if (_zahlung is { Warnen: true })
+                {
+                    <button type="button" class="al-marke rot" title="Zur Warnung springen" @onclick='() => SpringeAsync("akte-warnungen")'>Zahlung offen</button>
+                }
+                @if (_sperren > 0)
+                {
+                    <button type="button" class="al-marke rot" title="Zur Sperre springen" @onclick='() => SpringeAsync("akte-warnungen")'>Sperre</button>
+                }
+                @if (_hinweisZahl > 0)
+                {
+                    <button type="button" class="al-marke gelb" title="Zum Hinweis springen" @onclick='() => SpringeAsync("akte-warnungen")'>Hinweis</button>
+                }
+                <span class="name">@_kunde.Firmenname</span>
+                @if (!_kunde.KundennummerVorlaeufig)
+                {
+                    <span class="zahl">@_kunde.Kundennummer</span>
+                }
+            </div>
+        </div>
+        <div class="akte-aktionen" role="group" aria-label="Neu anlegen">
             <button class="knopf" @onclick="() => _verlauf?.MailOeffnen()" title="E-Mail an den Kunden — senden oder in Outlook öffnen">✉ E-Mail</button>
             <button class="knopf sekundaer" @onclick="EintragAsync" title="Notiz, Telefonat oder Termin im Verlauf festhalten">+ Notiz / Telefonat</button>
             <button class="knopf sekundaer" @onclick="AufgabeAsync">+ Aufgabe</button>
+            <button class="knopf sekundaer" @onclick="VereinbarungAsync" title="Zusage an den Kunden festhalten — steht unter „Offen bei diesem Kunden“, bis sie erledigt ist">+ Vereinbarung</button>
             <a class="knopf sekundaer" href="vorgaenge/neu?kunde=@Id" title="Bestellung mit Schritten je Bereich anlegen">+ Vorgang</a>
             @if (_vorlagen.Count > 0)
             {
@@ -124,19 +165,94 @@ else
             <button class="knopf sekundaer" @onclick="() => _hinweise?.NeuOeffnen()"
                     title="Ein Hinweis, den jeder sieht, der mit dem Kunden zu tun hat — in der Akte, im Mail-Fenster, an Vorgang, Vertrag und Aufgaben.">⚠ Hinweis für alle</button>
         </div>
-        <KundenHinweise @ref="_hinweise" KundeId="Id" Bearbeitbar="true" Geaendert="() => _verlaufVersion++" />
     </div>
 
+    @* Warnungen: fest oben und für alle gleich — Zahlung offen, Sperren, Hinweise für alle *@
+    <div class="akte-warnungen" id="akte-warnungen">
+        @if (_zahlung is { Warnen: true } zw)
+        {
+            <div class="akte-warnung zahlung">
+                <span class="art">Zahlung offen</span>
+                <span class="txt">
+                    @ZahlungText(zw)
+                    <small>Vor weiterer Leistung bitte die Buchhaltung fragen.@(zw.Stand is { } stand ? $" Stand der Daten: {StandText(stand)}." : "")</small>
+                </span>
+                @if (zw.DarfAussetzen && !_aussetzenOffen)
+                {
+                    <button type="button" class="knopf sekundaer klein" @onclick="AussetzenOeffnen">Warnung aussetzen</button>
+                }
+                @if (_aussetzenOffen)
+                {
+                    <div class="aussetzen">
+                        <label>Grund — für alle sichtbar<input type="text" maxlength="200" @bind="_aussetzenGrund" @bind:event="oninput" placeholder="z. B. Ratenzahlung vereinbart" /></label>
+                        <label>bis (leer = bis auf Weiteres)<input type="date" @bind="_aussetzenBis" /></label>
+                        <button type="button" class="knopf klein" disabled="@(_aussetzenSende || string.IsNullOrWhiteSpace(_aussetzenGrund))" @onclick="AussetzenAsync">Aussetzen</button>
+                        <button type="button" class="knopf sekundaer klein" @onclick="() => _aussetzenOffen = false">Abbrechen</button>
+                    </div>
+                }
+            </div>
+        }
+        else if (_zahlung is { Ausgesetzt: { } aus } za)
+        {
+            <div class="akte-warnung ruht">
+                <span class="art">Zahlungswarnung ausgesetzt</span>
+                <span class="txt">
+                    @(aus.Bis is { } bis ? $"bis {bis:dd.MM.yyyy}" : "bis auf Weiteres") · @aus.Grund
+                    <small>ausgesetzt@(aus.Von is not null ? $" von {aus.Von}" : "") am @aus.Am.ToLocalTime().ToString("dd.MM.yyyy"). Die Rechnung bleibt offen, es wird nur nicht gewarnt.</small>
+                </span>
+                @if (za.DarfAussetzen)
+                {
+                    <button type="button" class="knopf sekundaer klein" disabled="@_aussetzenSende" @onclick="WiederWarnenAsync">Wieder warnen</button>
+                }
+            </div>
+        }
+        @if (_zahlungFehler is not null)
+        {
+            <div class="fehlerbox">@_zahlungFehler</div>
+        }
+        <KundenHinweise @ref="_hinweise" KundeId="Id" Bearbeitbar="true" Geaendert="() => _verlaufVersion++" Geladen="HinweiseGeladen" />
+    </div>
+
+    @* Lage: eine Zeile je Bereich — jeder sieht, was die anderen gerade mit dem Kunden tun. Fest für alle. *@
+    @if (_lage is { Count: > 0 })
+    {
+        <div class="karte akte-lage" id="akte-lage">
+            <div class="karte-kopf">
+                <h2>Lage</h2>
+                <span class="zahl">wer gerade was mit dem Kunden macht</span>
+            </div>
+            @foreach (var zeile in _lage)
+            {
+                <button type="button" class="lage-zeile" title="Im Verlauf nur @zeile.Bereich zeigen" @onclick="() => LageGewaehltAsync(zeile)">
+                    <span class="ptag @BereichKlasse(zeile.Bereich)">@zeile.Bereich</span>
+                    <span class="was @(zeile.Kritisch ? "krit" : "")">@zeile.Was</span>
+                    <span class="zuletzt">@(zeile.ZuletztAm is { } am ? $"zuletzt {Wann(am)} · {zeile.ZuletztArt} · {zeile.ZuletztWer}" : "noch kein Kontakt")</span>
+                    <span class="pfeil" aria-hidden="true">im Verlauf zeigen ›</span>
+                </button>
+            }
+        </div>
+    }
+
     @* Bewusste Layout-Entscheidung: Verlauf links (breite Spalte), Fakten rechts *@
-    <div class="akte">
-        <div>
-            @* Was lief zuletzt, Aufgaben, Vereinbarungen, Verlauf — siehe Komponenten/AkteVerlauf.razor *@
-            <AkteVerlauf @ref="_verlauf" KundeId="Id" Aktualisierung="_verlaufVersion" />
+    <div class="akte @(_anpassen ? "anpassen" : "")">
+        <div class="akte-spalte">
+            @* Offen bei diesem Kunden und Verlauf — siehe Komponenten/AkteVerlauf.razor *@
+            <AkteVerlauf @ref="_verlauf" KundeId="Id" Aktualisierung="_verlaufVersion" Ansicht="_ansicht" Anpassen="_anpassen"
+                         AnsichtGeaendert="AnsichtAendernAsync" Bereiche="_lageBereiche" Geladen="VerlaufGeladenAsync" />
         </div>
 
-        <div>
-            <details class="gruppe" open>
-                <summary>Betrieb &amp; Lizenzen<span class="zahl">@(_laufendeAbos.Count) Abo@(_laufendeAbos.Count == 1 ? "" : "s")@AngeboteZusatz()</span></summary>
+        <div class="akte-spalte">
+            @* Zuklappen und Reihenfolge je Benutzer (MP 03.12.2026) — nur unterhalb von Warnungen und Lage *@
+            <div class="ansicht-leiste" style="order:-1">
+                <button type="button" class="knopf sekundaer klein" aria-pressed="@(_anpassen ? "true" : "false")" @onclick="() => _anpassen = !_anpassen"
+                        title="Blöcke nach oben oder unten schieben. Zugeklapptes und Reihenfolge merkt sich die Kundenzentrale für Sie — bei jedem Kunden.">@(_anpassen ? "Fertig" : "Ansicht anpassen")</button>
+                @if (_anpassen)
+                {
+                    <button type="button" class="link" @onclick="AnsichtStandardAsync">Standard wiederherstellen</button>
+                }
+            </div>
+            <details class="gruppe" id="akte-abo" open="@Offen("abo")" style="order:@Platz("abo")">
+                <summary @onclick='() => AnsichtAendernAsync(("abo", "klappen"))' @onclick:preventDefault>Betrieb &amp; Lizenzen<span class="zahl">@((_abos?.Count ?? 0) == 0 ? "kein Abo" : $"{_laufendeAbos.Count} Abo{(_laufendeAbos.Count == 1 ? "" : "s")}{AngeboteZusatz()}")</span>@BlockSteuer("abo")</summary>
                 <div class="gruppe-inhalt">
                     @if (_laufendeAbos.Count == 0)
                     {
@@ -200,14 +316,14 @@ else
                 </div>
             </details>
 
-            <details class="gruppe" open>
-                <summary>Verträge<span class="zahl">@(_vertraege?.Count ?? 0)@AnhangZusatz()</span></summary>
+            <details class="gruppe" id="akte-vertraege" open="@Offen("vertraege")" style="order:@Platz("vertraege")">
+                <summary @onclick='() => AnsichtAendernAsync(("vertraege", "klappen"))' @onclick:preventDefault>Verträge<span class="zahl">@((_vertraege?.Count ?? 0) == 0 ? "keine" : $"{_vertraege!.Count}{AnhangZusatz()}")</span>@BlockSteuer("vertraege")</summary>
                 <div class="gruppe-inhalt">
                     @if (_vertraege is null || _vertraege.Count == 0)
                     {
                         <div style="color:var(--muted)">Keine Verträge — <a href="vertraege">im Bereich Verträge anlegen</a>.</div>
                     }
-                    @foreach (var vertrag in _vertraege ?? [])
+                    @foreach (var vertrag in (_vertraege ?? []).Take(_vertraegeGanz ? int.MaxValue : BlockKurz))
                     {
                         <div style="padding:6px 0; border-bottom:1px dashed var(--border)">
                             <div style="display:flex; gap:10px; align-items:baseline; flex-wrap:wrap">
@@ -235,17 +351,18 @@ else
                             @* Dokumente und zugeordnete Anhänge — ohne den Vertrag öffnen zu müssen *@
                             <VertragDokumente Dokumente="vertrag.Dokumente" />
                             <VertragAnhaenge Anhaenge="vertrag.Anhaenge" />
+                            @* „Neu erzeugen“ und „Verwerfen“ stehen nur in der Vertragsverwaltung — die Kundenakte ist die Übersicht (MP 04.12.2026) *@
                         </div>
                     }
-                    @if (_vorlagen.Count > 0)
+                    @if (!_vertraegeGanz && (_vertraege?.Count ?? 0) > BlockKurz)
                     {
-                        <button class="knopf sekundaer" style="margin-top:10px" @onclick="() => _fensterOffen = true">+ Vertrag aus Vorlage</button>
+                        <button class="mehr" @onclick="() => _vertraegeGanz = true">@(_vertraege!.Count - BlockKurz == 1 ? "1 weiteren Vertrag zeigen" : $"{_vertraege.Count - BlockKurz} weitere Verträge zeigen")</button>
                     }
                 </div>
             </details>
 
-            <details class="gruppe" open>
-                <summary>Ansprechpartner<span class="zahl">@_wichtige.Count von @(_kunde.Ansprechpartner.Count)</span></summary>
+            <details class="gruppe" id="akte-ansprechpartner" open="@Offen("ansprechpartner")" style="order:@Platz("ansprechpartner")">
+                <summary @onclick='() => AnsichtAendernAsync(("ansprechpartner", "klappen"))' @onclick:preventDefault>Ansprechpartner<span class="zahl">@_wichtige.Count von @(_kunde.Ansprechpartner.Count)</span>@BlockSteuer("ansprechpartner")</summary>
                 <div class="gruppe-inhalt">
                     <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:6px">
                         <button class="knopf sekundaer" @onclick="() => AnsprechpartnerOeffnen(null)"
@@ -275,8 +392,8 @@ else
                 </div>
             </details>
 
-            <details class="gruppe">
-                <summary>Stammdaten &amp; Adressen</summary>
+            <details class="gruppe" id="akte-stammdaten" open="@Offen("stammdaten")" style="order:@Platz("stammdaten")">
+                <summary @onclick='() => AnsichtAendernAsync(("stammdaten", "klappen"))' @onclick:preventDefault><span>Stammdaten &amp; Adressen</span>@BlockSteuer("stammdaten")</summary>
                 <div class="gruppe-inhalt">
                     @foreach (var adresse in _kunde.Adressen)
                     {
@@ -297,8 +414,8 @@ else
             </details>
 
             @* Eigener Abschnitt statt ganz unten in den Stammdaten; „✎ Merkmale & Server“ im Kopf der Akte springt hierher *@
-            <details class="gruppe" id="akte-merkmale">
-                <summary>Merkmale, Server &amp; Besonderheiten</summary>
+            <details class="gruppe" id="akte-merkmale" open="@Offen("merkmale")" style="order:@Platz("merkmale")">
+                <summary @onclick='() => AnsichtAendernAsync(("merkmale", "klappen"))' @onclick:preventDefault><span>Merkmale, Server &amp; Besonderheiten</span>@BlockSteuer("merkmale")</summary>
                 <div class="gruppe-inhalt">
                     <div>
                         <div style="color:var(--muted); font-size:12.5px; margin-bottom:6px">
@@ -381,12 +498,286 @@ else
     private KundenHinweise? _hinweise;
     private AkteVerlauf? _verlauf;
 
-    // Aktionsleiste: Die Formulare gehören zum Verlauf bzw. zu den Aufgaben — dort öffnen und hinspringen
+    // Aktionsleiste: Die Formulare gehören zum Verlauf bzw. zum Block „Offen“ — dort öffnen und hinspringen
     private Task EintragAsync() => _verlauf?.EintragOeffnenAsync() ?? Task.CompletedTask;
     private Task AufgabeAsync() => _verlauf?.AufgabeOeffnenAsync() ?? Task.CompletedTask;
+    private Task VereinbarungAsync() => _verlauf?.VereinbarungOeffnenAsync() ?? Task.CompletedTask;
 
     /// <summary>Klappt den Abschnitt „Merkmale, Server &amp; Besonderheiten“ auf und springt hin.</summary>
-    private async Task MerkmaleOeffnenAsync() => await JS.InvokeVoidAsync("akte.oeffne", "akte-merkmale");
+    private Task MerkmaleOeffnenAsync() => SpringeAsync("akte-merkmale");
+
+    // --- Feste Leiste: Sprungmarken und Marken -----------------------------------------
+
+    private AkteZahlen _zahlen = new(0, 0, 0, -1);
+    private int _hinweisZahl, _sperren;
+
+    private void HinweiseGeladen((int Hinweise, int Sperren) stand) => (_hinweisZahl, _sperren) = stand;
+
+    /// <summary>Springt zu einem Abschnitt; ein zugeklappter Block der rechten Spalte geht dafür auf (ohne die gespeicherte Ansicht zu ändern).</summary>
+    private async Task SpringeAsync(string id)
+    {
+        if (id.StartsWith("akte-") && AkteAnsicht.Rechts.Contains(id["akte-".Length..]))
+            _aufErzwungen.Add(id["akte-".Length..]);
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("akte.zeige", id, "start");
+    }
+
+    private async Task VerlaufGeladenAsync(AkteZahlen zahlen)
+    {
+        var neuerStand = zahlen.Stand != _zahlen.Stand;
+        _zahlen = zahlen;
+        // Aufgabe erledigt, Notiz erfasst, Mail gesendet: Dann kann sich auch die Lage geändert haben
+        if (neuerStand)
+            await LageLadenAsync();
+    }
+
+    // --- Lage je Bereich ----------------------------------------------------------------
+
+    private List<LageZeile>? _lage;
+    private IReadOnlyList<string> _lageBereiche = [];
+
+    private async Task LageLadenAsync()
+    {
+        try
+        {
+            _lage = await Http.GetFromJsonAsync<List<LageZeile>>($"api/kunden/{Id}/lage") ?? [];
+        }
+        catch
+        {
+            // Ohne Lage bleibt die Akte benutzbar — Offenes und Verlauf stehen darunter
+            _lage = [];
+        }
+        _lageBereiche = _lage.Select(l => l.Bereich).ToList();
+    }
+
+    private Task LageGewaehltAsync(LageZeile zeile) => _verlauf?.BereichZeigenAsync(zeile.Bereich, zeile.ZuletztAm) ?? Task.CompletedTask;
+
+    /// <summary>Dieselbe Farbe je Bereich wie an den Namen im Verlauf (Hash → b0…b5).</summary>
+    private static string BereichKlasse(string bereich)
+    {
+        var summe = 0;
+        foreach (var c in bereich.ToLowerInvariant())
+            summe = (summe * 31 + c) & 0xFFFF;
+        return "b" + (summe % 6);
+    }
+
+    private static string Wann(DateTime zeitpunkt)
+    {
+        var tage = DateOnly.FromDateTime(DateTime.Now).DayNumber - DateOnly.FromDateTime(zeitpunkt.ToLocalTime()).DayNumber;
+        return tage switch
+        {
+            <= 0 => "heute",
+            1 => "gestern",
+            < 60 => $"vor {tage} Tagen",
+            _ => $"am {zeitpunkt.ToLocalTime():dd.MM.yyyy}",
+        };
+    }
+
+    // --- Zahlungswarnung (ohne Betrag; ab 30 Tagen Verzug oder gemahnt) -------------------
+
+    private ZahlungswarnungInfo? _zahlung;
+    private string? _zahlungFehler;
+    private bool _aussetzenOffen, _aussetzenSende;
+    private string _aussetzenGrund = "";
+    private DateOnly? _aussetzenBis;
+
+    private async Task ZahlungLadenAsync()
+    {
+        try
+        {
+            _zahlung = await Http.GetFromJsonAsync<ZahlungswarnungInfo>($"api/kunden/{Id}/zahlungswarnung");
+        }
+        catch
+        {
+            _zahlung = null;
+        }
+    }
+
+    private static string ZahlungText(ZahlungswarnungInfo z)
+    {
+        var text = z.TageUeberFaelligkeit > 0
+            ? $"Rechnung {z.AeltesteRechnung} ist seit {z.TageUeberFaelligkeit} Tagen über der Fälligkeit"
+            : $"Rechnung {z.AeltesteRechnung} ist offen";
+        if (z.GemahntAm is { } gemahnt)
+            text += $", gemahnt am {gemahnt:dd.MM.yyyy}";
+        return text + (z.Rechnungen > 1 ? $" — insgesamt {z.Rechnungen} Rechnungen über der Fälligkeit." : ".");
+    }
+
+    private static string StandText(DateTime stand)
+    {
+        var lokal = stand.ToLocalTime();
+        return lokal.Date == DateTime.Today ? $"heute {lokal:HH:mm} Uhr" : $"{lokal:dd.MM.yyyy HH:mm} Uhr";
+    }
+
+    private void AussetzenOeffnen()
+    {
+        _aussetzenGrund = "";
+        _aussetzenBis = null;
+        _zahlungFehler = null;
+        _aussetzenOffen = true;
+    }
+
+    private async Task AussetzenAsync()
+    {
+        _aussetzenSende = true;
+        _zahlungFehler = null;
+        try
+        {
+            var antwort = await Http.PutAsJsonAsync($"api/kunden/{Id}/zahlungswarnung/aussetzen", new ZahlungAussetzen(_aussetzenGrund.Trim(), _aussetzenBis));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _zahlungFehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _aussetzenOffen = false;
+            await ZahlungLadenAsync();
+            _verlaufVersion++;
+        }
+        catch (Exception ex)
+        {
+            _zahlungFehler = $"Aussetzen fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _aussetzenSende = false;
+        }
+    }
+
+    private async Task WiederWarnenAsync()
+    {
+        _aussetzenSende = true;
+        _zahlungFehler = null;
+        try
+        {
+            var antwort = await Http.DeleteAsync($"api/kunden/{Id}/zahlungswarnung/aussetzen");
+            if (!antwort.IsSuccessStatusCode)
+                _zahlungFehler = await VorgangAnzeige.FehlerAsync(antwort);
+            await ZahlungLadenAsync();
+            _verlaufVersion++;
+        }
+        catch (Exception ex)
+        {
+            _zahlungFehler = $"Das hat nicht geklappt: {ex.Message}";
+        }
+        finally
+        {
+            _aussetzenSende = false;
+        }
+    }
+
+    // --- Ansicht je Benutzer: zuklappen und Reihenfolge ---------------------------------
+
+    /// <summary>Gilt für alle Kunden und bleibt über die Sitzung erhalten — einmal je Anmeldung geladen.</summary>
+    private static AkteAnsichtDto? _ansichtGemerkt;
+    private AkteAnsichtDto _ansicht = StandardAnsicht();
+    private bool _anpassen;
+    /// <summary>Blöcke, die trotz „zugeklappt“ gerade offen sind (Sprung aus der Leiste) — nicht gespeichert.</summary>
+    private readonly HashSet<string> _aufErzwungen = [];
+    private const int BlockKurz = 5;
+    private bool _vertraegeGanz;
+
+    private static AkteAnsichtDto StandardAnsicht()
+    {
+        var s = AkteAnsicht.Standard;
+        return new AkteAnsichtDto(s.Links, s.Rechts, s.Zu);
+    }
+
+    private async Task AnsichtLadenAsync()
+    {
+        if (_ansichtGemerkt is null)
+        {
+            try
+            {
+                _ansichtGemerkt = await Http.GetFromJsonAsync<AkteAnsichtDto>("api/ich/akte-ansicht");
+            }
+            catch
+            {
+                // Ohne gespeicherte Ansicht gilt der Standard
+            }
+        }
+        _ansicht = _ansichtGemerkt ?? StandardAnsicht();
+    }
+
+    /// <summary>Leere Blöcke brauchen nur ihre Kopfzeile (MP 03.12.2026).</summary>
+    private bool Leer(string block) => block switch
+    {
+        "abo" => (_abos?.Count ?? 0) == 0,
+        "vertraege" => (_vertraege?.Count ?? 0) == 0,
+        _ => false,
+    };
+
+    private bool Offen(string block) =>
+        _aufErzwungen.Contains(block) || (!_ansicht.Zu.Contains(block) && !Leer(block));
+
+    private int Platz(string block) => Math.Max(0, _ansicht.Rechts.IndexOf(block));
+
+    private RenderFragment BlockSteuer(string block) => __builder =>
+    {
+        if (_anpassen)
+        {
+            <span class="ansicht-steuer">
+                <button type="button" title="Block nach oben" aria-label="Block nach oben" disabled="@(Platz(block) == 0)"
+                        @onclick='() => AnsichtAendernAsync((block, "hoch"))' @onclick:stopPropagation @onclick:preventDefault>▲</button>
+                <button type="button" title="Block nach unten" aria-label="Block nach unten" disabled="@(Platz(block) >= _ansicht.Rechts.Count - 1)"
+                        @onclick='() => AnsichtAendernAsync((block, "runter"))' @onclick:stopPropagation @onclick:preventDefault>▼</button>
+            </span>
+        }
+    };
+
+    /// <summary>Block zu- oder aufklappen bzw. in seiner Spalte verschieben — und für den Benutzer speichern.</summary>
+    private async Task AnsichtAendernAsync((string Block, string Aktion) wunsch)
+    {
+        var (block, aktion) = wunsch;
+        var links = _ansicht.Links.ToList();
+        var rechts = _ansicht.Rechts.ToList();
+        var zu = _ansicht.Zu.ToList();
+        if (aktion == "klappen")
+        {
+            // Nur vorübergehend geöffnet oder leer: nichts zu speichern
+            if (_aufErzwungen.Remove(block))
+                return;
+            if (Leer(block))
+            {
+                _aufErzwungen.Add(block);
+                return;
+            }
+            if (!zu.Remove(block))
+                zu.Add(block);
+        }
+        else
+        {
+            var liste = links.Contains(block) ? links : rechts;
+            var i = liste.IndexOf(block);
+            var j = aktion == "hoch" ? i - 1 : i + 1;
+            if (i < 0 || j < 0 || j >= liste.Count)
+                return;
+            (liste[i], liste[j]) = (liste[j], liste[i]);
+        }
+        await AnsichtSpeichernAsync(new AkteAnsichtDto(links, rechts, zu));
+    }
+
+    private Task AnsichtStandardAsync()
+    {
+        _aufErzwungen.Clear();
+        return AnsichtSpeichernAsync(StandardAnsicht());
+    }
+
+    private async Task AnsichtSpeichernAsync(AkteAnsichtDto ansicht)
+    {
+        // Erst zeigen, dann speichern: Die Ansicht soll sofort reagieren; schlägt das Speichern fehl, gilt sie bis zum Neuladen
+        _ansicht = _ansichtGemerkt = ansicht;
+        try
+        {
+            var antwort = await Http.PutAsJsonAsync("api/ich/akte-ansicht", ansicht);
+            if (antwort.IsSuccessStatusCode && await antwort.Content.ReadFromJsonAsync<AkteAnsichtDto>() is { } gespeichert)
+                _ansicht = _ansichtGemerkt = gespeichert;
+        }
+        catch
+        {
+            // Die Akte bleibt benutzbar; beim nächsten Ändern wird erneut gespeichert
+        }
+    }
     [Parameter] public int Id { get; set; }
 
     private KundeDetail? _kunde;
@@ -431,15 +822,39 @@ else
     private bool _individualGespeichert;
     private string? _fehler;
 
+    /// <summary>
+    /// Aus der Vertragsakte: „Neu erzeugen und per E-Mail senden“ führt hierher — das Mail-Fenster
+    /// geht mit den Dokumenten dieses Vertrags auf. Fremde Verträge schaden nicht: Zur Wahl stehen
+    /// ohnehin nur Dokumente dieses Kunden.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "mailVertrag")] public int? MailVertrag { get; set; }
+
     protected override async Task OnParametersSetAsync()
     {
+        if (MailVertrag is { } mailVertrag)
+        {
+            // Vormerken und die Angabe aus der Adresse nehmen — sonst ginge das Fenster bei jedem Neuladen wieder auf
+            _mailNachLaden = (Id, new List<int> { mailVertrag });
+            _kunde = null; // erst nach dem Laden öffnen (siehe OnAfterRender), nie auf einem alten Verlauf
+            Navigation.NavigateTo($"kunden/{Id}", replace: true);
+            return;
+        }
         _fehler = null;
         _nummerMeldung = null;
         _apMeldung = null;
         _kunde = null;
         _weitereOffen = false;
+        _vertraegeGanz = false;
+        _aussetzenOffen = false;
+        _zahlungFehler = null;
+        _aufErzwungen.Clear();
+        // Die Verlaufs-Komponente wird neu aufgebaut und zählt wieder von vorn — die Lage danach in jedem Fall neu laden
+        _zahlen = new(0, 0, 0, -1);
+        _lage = null;
         try
         {
+            await AnsichtLadenAsync();
+            await ZahlungLadenAsync();
             _kunde = await Http.GetFromJsonAsync<KundeDetail>($"api/kunden/{Id}");
             _merkmalListe = await Http.GetFromJsonAsync<List<string>>("api/merkmale") ?? [];
             _gewaehlteMerkmale = (_kunde?.Merkmale ?? "")
@@ -680,8 +1095,9 @@ else
             _nummerFenster = true;
             return;
         }
-        if (!await JS.InvokeAsync<bool>("confirm",
-                $"Für „{_kunde!.Firmenname}“ die nächste Kundennummer vergeben und in Odoo eintragen?\n\nDas lässt sich nicht rückgängig machen."))
+        if (!await Rueckfrage.FragenAsync(
+                $"Für „{_kunde!.Firmenname}“ die nächste Kundennummer vergeben und in Odoo eintragen?\n\nDas lässt sich nicht rückgängig machen.",
+                "Kundennummer vergeben"))
             return;
         await KundennummerAsync($"api/kunden/{Id}/kundennummer");
     }

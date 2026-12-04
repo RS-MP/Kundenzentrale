@@ -70,6 +70,25 @@
                 abschnitt.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
         };
+        // Kundenakte, feste Leiste: Steht sie oben fest? Dann ist der Kopf weggescrollt und der Abstand
+        // zu ihm größer als die Lücke im Aufbau. „klebt“ blendet in der Leiste den Kunden und die Marken
+        // der Warnungen ein; die Höhe brauchen die Sprungziele, damit sie nicht unter der Leiste landen.
+        (function () {
+            var hoehe = '';
+            function pruefen() {
+                var leiste = document.querySelector('.akte-leiste');
+                if (!leiste) return;
+                var kopf = document.querySelector('.akte-kopf');
+                var klebt = !!kopf && getComputedStyle(leiste).position === 'sticky'
+                    && leiste.getBoundingClientRect().top - kopf.getBoundingClientRect().bottom > 20;
+                leiste.classList.toggle('klebt', klebt);
+                var h = leiste.offsetHeight + 'px';
+                if (h !== hoehe) { hoehe = h; document.documentElement.style.setProperty('--akte-leiste-h', h); }
+            }
+            window.addEventListener('scroll', pruefen, { passive: true });
+            window.addEventListener('resize', pruefen);
+            window.akteLeistePruefen = pruefen;
+        })();
         window.dateiVorschau = {
             erzeugeUrl: (base64, typ) => {
                 const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));

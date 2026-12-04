@@ -60,6 +60,16 @@ public class Ausgangsmail
     /// <summary>Dateinamen der Anhänge, mit „; “ getrennt — die Dateien selbst liegen im Postfach.</summary>
     public string? Anhaenge { get; set; }
 
+    /// <summary>
+    /// Angehängte Vertragsdokumente als „;12;13;“ (seit 03.12.2026) — damit beim Verwerfen eines
+    /// Entwurfs feststeht, ob und wann der Kunde ihn bekommen hat. Leer bei älteren Mails.
+    /// </summary>
+    public string? VertragsdokumentIds { get; set; }
+
+    /// <summary>Speicherform von <see cref="VertragsdokumentIds"/>; <c>null</c> ohne Dokumente.</summary>
+    public static string? DokumentIdsText(IEnumerable<int>? ids) =>
+        (ids ?? []).Where(i => i > 0).Distinct().Take(40).ToList() is { Count: > 0 } liste ? $";{string.Join(';', liste)};" : null;
+
     public int? TextbausteinId { get; set; }
 
     public MailKanal Kanal { get; set; }
@@ -181,6 +191,20 @@ public static partial class MailRegeln
     /// <summary>Kundenmails sind nur mit einem ausdrücklichen „Ja“ freigegeben — leer, „Nein“ oder Tippfehler heißt gesperrt.</summary>
     public static bool Freigegeben(string? einstellung) =>
         string.Equals(einstellung?.Trim(), "Ja", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Automatisch angelegte Konten haben eine Platzhalter-Adresse — die gehört in keine Mail.</summary>
+    public static string? EchteAdresse(string? adresse) =>
+        Adressen(adresse).Gueltig.FirstOrDefault() is { } a
+        && !a.EndsWith("@ad.lokal", StringComparison.Ordinal) && !a.EndsWith("@localhost", StringComparison.Ordinal) ? a : null;
+
+    /// <summary>
+    /// Wohin im Testsystem jede Kundenmail geht: an den Mitarbeiter, der sie auslöst
+    /// (MP 03.12.2026 — mehrere testen, jeder bekommt seine eigenen Mails und nicht einer alle).
+    /// Nur wer keine eigene Adresse hat, bekommt die feste Umleitungsadresse der Instanz;
+    /// fehlt auch die, gibt es keinen Empfänger. Nie die Adresse eines Kunden.
+    /// </summary>
+    public static string? TestsystemUmleitung(string? eigeneAdresse, string? festeUmleitung) =>
+        EchteAdresse(eigeneAdresse) ?? Adressen(festeUmleitung).Gueltig.FirstOrDefault();
 
     /// <summary>
     /// Was die Kundenzentrale über Kunde, Ansprechpartner und Mitarbeiter in Platzhalter

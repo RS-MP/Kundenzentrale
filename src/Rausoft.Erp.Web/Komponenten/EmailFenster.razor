@@ -158,15 +158,29 @@
                         <div class="zeile2" style="margin-top:10px; align-items:flex-start">
                             <span class="l">Verträge anhängen</span>
                             <span style="flex:1; max-height:150px; overflow-y:auto">
-                                @foreach (var d in vertraege)
+                                @* Kurze Auswahl (MP 03.12.2026): nach dem Erzeugen nur die neuen Dokumente, sonst die Entwürfe
+                                   ohne Unterschrift; Angehaktes bleibt immer sichtbar, der Rest ist einen Klick entfernt *@
+                                @{ var sichtbar = SichtbareVertraege(vertraege); }
+                                @if (sichtbar.Count == 0)
+                                {
+                                    <span style="color:var(--muted)">Kein Entwurf ohne Unterschrift. </span>
+                                }
+                                @foreach (var d in sichtbar)
                                 {
                                     <label style="display:block">
                                         <input type="checkbox" checked="@_vertragsdoks.Contains(d.DokumentId)" @onchange="() => VertragUmschalten(d.DokumentId)" />
-                                        <b>@d.Vertragsnummer</b> @(d.Bezeichnung ?? d.Titel)
-                                        <span class="neben">
-                                            · @d.Dateiname · @(d.UnterzeichnetAm is { } u ? $"unterschrieben {u:dd.MM.yyyy}" : d.Entwurf ? "Entwurf, noch nicht unterschrieben" : "ohne erfasste Unterschrift")
+                                        @* Der Titel des Dokuments, nicht nur der Name der Akte: Lizenzvertrag und AVV liegen in derselben Akte *@
+                                        <b>@d.Vertragsnummer</b> @d.Titel@(d.Bezeichnung is not null && d.Bezeichnung != d.Titel ? $" ({d.Bezeichnung})" : "")
+                                        <span class="neben" title="Unter diesem Namen hängt die Datei an der Mail; in der Ablage heißt sie @d.Dateiname.">
+                                            · @MailAnhangName.Fuer(d.Titel, d.Dateiname) · @(d.UnterzeichnetAm is { } u ? $"unterschrieben {u:dd.MM.yyyy}" : d.Entwurf ? "Entwurf, noch nicht unterschrieben" : "ohne erfasste Unterschrift")
                                         </span>
                                     </label>
+                                }
+                                @if (vertraege.Count > sichtbar.Count || _alleVertraege)
+                                {
+                                    <button type="button" class="link" style="font-size:12.5px" @onclick="() => _alleVertraege = !_alleVertraege">
+                                        @(_alleVertraege ? "weniger anzeigen" : vertraege.Count - sichtbar.Count == 1 ? "1 weiteres Vertragsdokument anzeigen" : $"{vertraege.Count - sichtbar.Count} weitere Vertragsdokumente anzeigen")
+                                    </button>
                                 }
                             </span>
                         </div>
@@ -227,6 +241,18 @@
     private bool _betreffVonHand;
     private bool _mitSignatur = true;
     private readonly HashSet<int> _ohneAnhang = [];
+    private bool _alleVertraege;
+
+    /// <summary>
+    /// Was von den Vertragsdokumenten des Kunden gleich zu sehen ist: Angehaktes immer; kommt das Fenster
+    /// aus „Verträge für den Kunden“, nur die dort erzeugten; sonst die Entwürfe ohne Unterschrift.
+    /// </summary>
+    private List<MailVertragsdokument> SichtbareVertraege(List<MailVertragsdokument> alle) =>
+        _alleVertraege
+            ? alle
+            : alle.Where(d => _vertragsdoks.Contains(d.DokumentId)
+                              || (VertragIds is { Count: > 0 } neu ? neu.Contains(d.VertragId) : d.Entwurf && d.UnterzeichnetAm is null))
+                .ToList();
     private readonly HashSet<int> _vertragsdoks = [];
 
     private bool _veraltet, _stelltZusammen, _laeuft, _sendet, _sendenSicher, _geaendert;
@@ -356,11 +382,14 @@
         _sendet = senden;
         _fehler = null;
         // Dateien des Bausteins und die angehakten Vertrags-PDFs — der Browser holt sie bei der Kundenzentrale und hängt sie an
-        var dateien = _fertig.Anhaenge.Where(a => !_ohneAnhang.Contains(a.Id))
+        // Vertrags-PDFs hängen unter dem Titel des Dokuments an („AVV.pdf“), nicht unter dem Ablagenamen („25774-1.pdf“)
+        var roh = _fertig.Anhaenge.Where(a => !_ohneAnhang.Contains(a.Id))
             .Select(a => (Name: a.Dateiname, Pfad: $"api/textbausteine/anhaenge/{a.Id}/datei"))
             .Concat((_auswahl?.Vertragsdokumente ?? []).Where(d => _vertragsdoks.Contains(d.DokumentId))
-                .Select(d => (Name: d.Dateiname, Pfad: $"api/vertraege/dokumente/{d.DokumentId}/datei")))
+                .Select(d => (Name: MailAnhangName.Fuer(d.Titel, d.Dateiname), Pfad: $"api/vertraege/dokumente/{d.DokumentId}/datei")))
             .ToList();
+        var namen = MailAnhangName.Eindeutig(roh.Select(d => d.Name));
+        var dateien = roh.Select((d, i) => (Name: namen[i], d.Pfad)).ToList();
 
         try
         {
@@ -374,7 +403,9 @@
             _geaendert = true;
             var antwort = await Http.PostAsJsonAsync("api/mail/ausgang", new MailAngelegt(
                 KundeId, _apId, _bausteinId, _fertig.An, _fertig.Cc, _fertig.Betreff, _fertig.Html,
-                dateien.Select(a => a.Name).ToList(), ergebnis.Id, ergebnis.NachrichtenKennung, ergebnis.Gesendet));
+                dateien.Select(a => a.Name).ToList(), ergebnis.Id, ergebnis.NachrichtenKennung, ergebnis.Gesendet,
+                // Welche Vertragsdokumente anhingen — daran erkennt „Entwurf verwerfen“, ob der Kunde ihn schon hat
+                (_auswahl?.Vertragsdokumente ?? []).Where(d => _vertragsdoks.Contains(d.DokumentId)).Select(d => d.DokumentId).ToList()));
             if (antwort.IsSuccessStatusCode)
                 _ausgangId = await antwort.Content.ReadFromJsonAsync<int>();
             else

@@ -85,6 +85,22 @@ public class ZahlungenController(ZahlungsDienst dienst, AngemeldeterMitarbeiter 
     public async Task<IActionResult> AlsGebucht(int id, CancellationToken ct) =>
         await dienst.AlsGebuchtAsync(id, await angemeldet.IdAsync(ct), ct) is { } fehler ? BadRequest(fehler) : NoContent();
 
+    /// <summary>
+    /// Zahlungslage für die Warnung in der Kundenakte jetzt mit Odoo abgleichen (läuft im
+    /// Produktivsystem stündlich von selbst; nur lesend in Odoo).
+    /// </summary>
+    [HttpPost("lage-abgleich")]
+    public async Task<ActionResult<string>> LageAbgleich([FromServices] ZahlungslageDienst lage, CancellationToken ct)
+    {
+        var (ok, meldung) = await lage.AbgleichenAsync(ct);
+        return ok ? Ok(meldung) : BadRequest(meldung);
+    }
+
+    /// <summary>Wann die Zahlungslage zuletzt abgeglichen wurde.</summary>
+    [HttpGet("lage-stand")]
+    public async Task<ActionResult<DateTime?>> LageStand([FromServices] ZahlungslageDienst lage, CancellationToken ct) =>
+        Ok(await lage.StandAsync(ct));
+
     /// <summary>Übersicht der ausstehenden Zahlungen sofort senden — zum Prüfen der Empfänger.</summary>
     [HttpPost("bericht")]
     public async Task<ActionResult<string>> Bericht(CancellationToken ct) =>

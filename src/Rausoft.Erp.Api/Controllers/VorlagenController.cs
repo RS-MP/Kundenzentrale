@@ -43,9 +43,19 @@ public class VorlagenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
                 RollenNamen(v.ErlaubteRollen),
                 aktuelle?.Nummer, aktuelle?.FreigegebenAm, aktuelle?.FreigegebenVon?.Anzeigename, aktuelle?.Notiz,
                 kommende?.Nummer, kommende?.GueltigAb,
-                eigene.Count);
+                eigene.Count,
+                v.Regel.ToString(), v.ProduktStichwort, v.AnlageZuVorlageId, aktuelle?.IstPdf == true);
         }).ToList());
     }
+
+    /// <summary>Vorlagen sind Word-Dateien mit Platzhaltern oder fertige PDFs (z. B. der AVV), die unverändert beigelegt werden.</summary>
+    private static readonly string[] Endungen = [".docx", ".pdf"];
+
+    private static bool IstVorlagenDatei(string pfad) =>
+        !Path.GetFileName(pfad).StartsWith("~$")
+        && Endungen.Contains(Path.GetExtension(pfad), StringComparer.OrdinalIgnoreCase);
+
+    private static bool IstPdf(string pfad) => Path.GetExtension(pfad).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Versions-Historie einer Vorlage.</summary>
     [HttpGet("{id:int}/versionen")]
@@ -90,8 +100,39 @@ public class VorlagenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
             return NotFound();
         if (Dienste.Dokumentarten.Wert(einstellungen.Typ) is not { } typ)
             return BadRequest($"Unbekannte Dokumentart '{einstellungen.Typ}'.");
+        // Vertragspaket: wann die Vorlage im Fenster der Akte schon angehakt ist
+        if (!Enum.TryParse<VorlagenRegel>(einstellungen.Regel, out var regel) || !Enum.IsDefined(regel))
+            return BadRequest($"Unbekannte Regel '{einstellungen.Regel}'.");
+        string? stichwort = null;
+        int? anlageZu = null;
+        if (regel == VorlagenRegel.BeiProdukt)
+        {
+            stichwort = string.Join("; ", VertragsPaket.Stichwoerter(einstellungen.ProduktStichwort));
+            if (stichwort.Length == 0)
+                return BadRequest("Bitte ein Stichwort angeben, das im Namen des Produkts vorkommt (mindestens drei Zeichen, z. B. „World-Check“).");
+            if (stichwort.Length > VertragsPaket.MaxStichwort)
+                return BadRequest($"Die Stichwörter sind zu lang (höchstens {VertragsPaket.MaxStichwort} Zeichen).");
+        }
+        else if (regel == VorlagenRegel.AnlageZu)
+        {
+            if (einstellungen.AnlageZuVorlageId is not { } hauptId || hauptId == id)
+                return BadRequest("Bitte die Vorlage wählen, zu der diese Anlage gehört.");
+            var haupt = await db.Vorlagen.AsNoTracking().FirstOrDefaultAsync(v => v.Id == hauptId, ct);
+            if (haupt is null)
+                return BadRequest("Die gewählte Vorlage existiert nicht.");
+            // Genau eine Ebene: keine Anlage an einer Anlage, und wer selbst Anlagen hat, wird keine
+            if (haupt.Regel == VorlagenRegel.AnlageZu)
+                return BadRequest($"„{haupt.Name}“ ist selbst eine Anlage — eine Anlage kann nicht an einer Anlage hängen.");
+            if (await db.Vorlagen.AnyAsync(v => v.AnlageZuVorlageId == id && v.Regel == VorlagenRegel.AnlageZu, ct))
+                return BadRequest("Zu dieser Vorlage gehören selbst Anlagen — sie kann nicht zugleich Anlage sein.");
+            anlageZu = hauptId;
+        }
+
         vorlage.Typ = typ;
         vorlage.ErlaubteRollen = MitarbeiterController.NachRollen(einstellungen.ErlaubteRollen);
+        vorlage.Regel = regel;
+        vorlage.ProduktStichwort = stichwort;
+        vorlage.AnlageZuVorlageId = anlageZu;
         await db.SaveChangesAsync(ct);
         return NoContent();
     }
@@ -154,8 +195,8 @@ public class VorlagenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
 
         var dateien = new List<VorlagenDatei>();
         var shaJeDatei = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var pfad in Directory.EnumerateFiles(verzeichnis, "*.docx", SearchOption.TopDirectoryOnly)
-                     .Where(p => !Path.GetFileName(p).StartsWith("~$"))
+        foreach (var pfad in Directory.EnumerateFiles(verzeichnis, "*", SearchOption.TopDirectoryOnly)
+                     .Where(IstVorlagenDatei)
                      .OrderBy(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase))
         {
             var name = Path.GetFileName(pfad);
@@ -165,9 +206,18 @@ public class VorlagenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
                 var inhalt = await System.IO.File.ReadAllBytesAsync(pfad, ct);
                 var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(inhalt)).ToLowerInvariant();
                 shaJeDatei[name] = sha;
-                List<string> unbekannt;
-                using (var speicher = new MemoryStream(inhalt))
+                // Ein fertiges PDF hat keine Platzhalter — es wird unverändert beigelegt
+                List<string> unbekannt = [];
+                if (IstPdf(pfad))
+                {
+                    if (!inhalt.AsSpan().StartsWith("%PDF-"u8))
+                        throw new InvalidDataException("kein PDF");
+                }
+                else
+                {
+                    using var speicher = new MemoryStream(inhalt);
                     unbekannt = Dienste.VorlagenDienst.Platzhalter(speicher).Where(p => !bekannte.Contains(p)).ToList();
+                }
 
                 // Gleicher Inhalt wie eine eingefrorene Version?
                 var gleich = versionen.Where(x => x.Version.Sha256 == sha)
@@ -198,7 +248,9 @@ public class VorlagenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
                                            or InvalidDataException)
             {
                 dateien.Add(new VorlagenDatei(name, geaendert, "fehler", null, null, null, [],
-                    "Datei nicht lesbar — in Word geöffnet oder kein gültiges Word-Dokument?"));
+                    IstPdf(pfad)
+                        ? "Datei nicht lesbar — noch geöffnet oder kein gültiges PDF?"
+                        : "Datei nicht lesbar — in Word geöffnet oder kein gültiges Word-Dokument?"));
             }
         }
 
@@ -230,6 +282,74 @@ public class VorlagenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
         return Ok(new VorlagenDateiUebersicht(dateien, eingefroren, bekannte.ToList()));
     }
 
+    /// <summary>
+    /// Vorschau einer Datei im Vorlagen-Verzeichnis vor der Freigabe (MP 03.12.2026): das Dokument
+    /// mit erfundenen Beispielwerten gefüllt und als PDF — dazu, welche Platzhalter erkannt wurden,
+    /// welche unbekannt sind und welche bekannten in der Datei nicht vorkommen. Es wird nichts
+    /// abgelegt und nichts signiert.
+    /// </summary>
+    [Authorize(Policy = "Compliance")]
+    [HttpPost("vorschau")]
+    public async Task<ActionResult<VorlagenDateiVorschau>> Vorschau(
+        VorlagenDateiAnfrage anfrage, [FromServices] Dienste.PdfDienst pdfDienst, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(anfrage.Dateiname)
+            || Path.GetFileName(anfrage.Dateiname) != anfrage.Dateiname
+            || !IstVorlagenDatei(anfrage.Dateiname))
+            return BadRequest("Ungültiger Dateiname.");
+        var verzeichnis = await VorlagenVerzeichnis(ct);
+        if (verzeichnis is null)
+            return BadRequest("Das Vorlagen-Verzeichnis ist nicht konfiguriert (Administration).");
+        var pfad = Path.Combine(verzeichnis, anfrage.Dateiname);
+        if (!System.IO.File.Exists(pfad))
+            return BadRequest($"Datei nicht gefunden: {anfrage.Dateiname}");
+
+        byte[] inhalt;
+        try
+        {
+            inhalt = await System.IO.File.ReadAllBytesAsync(pfad, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return BadRequest("Die Datei ist nicht lesbar — ist sie noch in Word geöffnet?");
+        }
+
+        if (IstPdf(pfad))
+        {
+            if (!inhalt.AsSpan().StartsWith("%PDF-"u8))
+                return BadRequest($"„{anfrage.Dateiname}“ ist kein gültiges PDF.");
+            return Ok(new VorlagenDateiVorschau(anfrage.Dateiname, true, [], [], [], Convert.ToBase64String(inhalt)));
+        }
+
+        var werte = VertraegeController.BeispielWerte();
+        try
+        {
+            List<string> vorkommen, platzhalter;
+            using (var lesen = new MemoryStream(inhalt))
+                vorkommen = Dienste.VorlagenDienst.Vorkommen(lesen, werte.Keys);
+            using (var lesen = new MemoryStream(inhalt))
+                platzhalter = Dienste.VorlagenDienst.Platzhalter(lesen);
+
+            using var speicher = new MemoryStream();
+            await speicher.WriteAsync(inhalt, ct);
+            Dienste.VorlagenDienst.Fuellen(speicher, werte);
+            var pdf = await pdfDienst.DocxZuPdfAsync(speicher.ToArray(), "Vorschau", Path.GetFileNameWithoutExtension(anfrage.Dateiname),
+                "Beispielfirma AG", ct, vorschau: true);
+
+            var bekannte = VertraegeController.BekanntePlatzhalter;
+            return Ok(new VorlagenDateiVorschau(anfrage.Dateiname, false,
+                vorkommen.OrderBy(k => k.StartsWith("{{") ? 0 : 1).ThenBy(k => k, StringComparer.CurrentCultureIgnoreCase)
+                    .Select(k => new VorschauWert(k, werte[k].Length == 0 ? "(leer)" : werte[k])).ToList(),
+                platzhalter.Where(p => !bekannte.Contains(p)).ToList(),
+                bekannte.Where(p => !platzhalter.Contains(p)).OrderBy(p => p).ToList(),
+                Convert.ToBase64String(pdf)));
+        }
+        catch (Exception ex) when (ex is DocumentFormat.OpenXml.Packaging.OpenXmlPackageException or InvalidDataException or InvalidOperationException)
+        {
+            return BadRequest("Aus der Datei ließ sich keine Vorschau erzeugen — ist sie ein gültiges Word-Dokument (.docx)?");
+        }
+    }
+
     /// <summary>Entwurfsdateien im Vorlagen-Verzeichnis (Root) — Kandidaten für eine Freigabe.</summary>
     [Authorize(Policy = "Compliance")]
     [HttpGet("entwuerfe")]
@@ -238,8 +358,8 @@ public class VorlagenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
         var verzeichnis = await VorlagenVerzeichnis(ct);
         if (verzeichnis is null || !Directory.Exists(verzeichnis))
             return Ok(new List<VorlagenEntwurf>());
-        return Ok(Directory.EnumerateFiles(verzeichnis, "*.docx", SearchOption.TopDirectoryOnly)
-            .Where(p => !Path.GetFileName(p).StartsWith("~$"))
+        return Ok(Directory.EnumerateFiles(verzeichnis, "*", SearchOption.TopDirectoryOnly)
+            .Where(IstVorlagenDatei)
             .Select(p => new VorlagenEntwurf(Path.GetFileName(p), System.IO.File.GetLastWriteTime(p)))
             .OrderBy(e => e.Dateiname)
             .ToList());
@@ -255,8 +375,9 @@ public class VorlagenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
     {
         if (string.IsNullOrWhiteSpace(freigabe.Dateiname)
             || Path.GetFileName(freigabe.Dateiname) != freigabe.Dateiname
-            || !freigabe.Dateiname.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
-            return BadRequest("Ungültiger Dateiname.");
+            || !IstVorlagenDatei(freigabe.Dateiname))
+            return BadRequest("Ungültiger Dateiname — freigeben lassen sich Word-Dateien (.docx) und fertige PDFs (.pdf).");
+        var endung = IstPdf(freigabe.Dateiname) ? ".pdf" : ".docx";
 
         var verzeichnis = await VorlagenVerzeichnis(ct);
         if (verzeichnis is null)
@@ -297,15 +418,18 @@ public class VorlagenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
         var mitarbeiterId = await angemeldet.IdAsync(ct);
 
         // Unveränderte Datei nicht erneut freigeben — sonst entstünden inhaltsgleiche Versionen
-        var quellSha = Convert.ToHexString(
-            System.Security.Cryptography.SHA256.HashData(await System.IO.File.ReadAllBytesAsync(quelle, ct))).ToLowerInvariant();
+        var quellInhalt = await System.IO.File.ReadAllBytesAsync(quelle, ct);
+        // Ein PDF wird später unverändert an Kunden geschickt — nur annehmen, was wirklich ein PDF ist
+        if (endung == ".pdf" && !quellInhalt.AsSpan().StartsWith("%PDF-"u8))
+            return BadRequest($"„{freigabe.Dateiname}“ ist kein gültiges PDF.");
+        var quellSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(quellInhalt)).ToLowerInvariant();
         if (await db.VorlagenVersionen.Include(v => v.Vorlage)
                 .Where(v => v.Sha256 == quellSha)
                 .Select(v => v.Vorlage!.Name + " v" + v.Nummer).FirstOrDefaultAsync(ct) is { } identisch)
             return BadRequest($"Die Datei ist inhaltsgleich mit der bereits freigegebenen Version „{identisch}“.");
 
         var nummer = (vorlage.Versionen.Count == 0 ? 0 : vorlage.Versionen.Max(v => v.Nummer)) + 1;
-        var relativerPfad = Path.Combine(FreigabeOrdner, $"{vorlage.Name} v{nummer}.docx");
+        var relativerPfad = Path.Combine(FreigabeOrdner, $"{vorlage.Name} v{nummer}{endung}");
         var ziel = Path.Combine(verzeichnis, relativerPfad);
         Directory.CreateDirectory(Path.Combine(verzeichnis, FreigabeOrdner));
         if (System.IO.File.Exists(ziel))
@@ -338,7 +462,8 @@ public class VorlagenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
             Dienste.Dokumentarten.Name(vorlage.Typ), Dienste.Dokumentarten.Kuerzel(vorlage.Typ),
             RollenNamen(vorlage.ErlaubteRollen),
             neueste.Nummer, neueste.FreigegebenAm, null, neueste.Notiz,
-            gueltigAb > heute ? neueste.Nummer : null, gueltigAb > heute ? gueltigAb : null, 0));
+            gueltigAb > heute ? neueste.Nummer : null, gueltigAb > heute ? gueltigAb : null, 0,
+            vorlage.Regel.ToString(), vorlage.ProduktStichwort, vorlage.AnlageZuVorlageId, neueste.IstPdf));
     }
 
     /// <summary>Vorlage zurückziehen bzw. wieder aktivieren (Historie bleibt erhalten).</summary>

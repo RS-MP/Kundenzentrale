@@ -240,8 +240,9 @@
 
     private async Task UebernehmenAsync(AltCrmTreffer treffer)
     {
-        if (!await JS.InvokeAsync<bool>("confirm",
-                $"Kundennummer {treffer.Nummer} („{treffer.Firma}“ im alten CRM) für „{Firmenname}“ übernehmen und in Odoo eintragen?\n\nDas lässt sich nicht rückgängig machen."))
+        if (!await Rueckfrage.FragenAsync(
+                $"Kundennummer {treffer.Nummer} („{treffer.Firma}“ im alten CRM) für „{Firmenname}“ übernehmen und in Odoo eintragen?\n\nDas lässt sich nicht rückgängig machen.",
+                $"Nummer {treffer.Nummer} übernehmen"))
             return;
         await SendenAsync(new KundennummerAuftrag(Uebernehmen: treffer.Nummer), treffer.Nummer);
     }
@@ -252,7 +253,7 @@
         var frage = aehnliche > 0
             ? $"Im alten CRM gibt es {(aehnliche == 1 ? "einen ähnlichen Eintrag" : $"{aehnliche} ähnliche Einträge")}.\n\n„{Firmenname}“ trotzdem neu anlegen und eine neue Kundennummer vergeben?"
             : $"„{Firmenname}“ im alten CRM neu anlegen, die neue Kundennummer vergeben und in Odoo eintragen?";
-        if (!await JS.InvokeAsync<bool>("confirm", frage + "\n\nDas lässt sich nicht rückgängig machen."))
+        if (!await Rueckfrage.FragenAsync(frage + "\n\nDas lässt sich nicht rückgängig machen.", "Neu anlegen"))
             return;
         await SendenAsync(new KundennummerAuftrag(NeuAnlegen: true), 0);
     }

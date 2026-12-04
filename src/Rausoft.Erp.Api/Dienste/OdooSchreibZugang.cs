@@ -7,9 +7,10 @@ using Rausoft.Erp.OdooImport;
 namespace Rausoft.Erp.Api.Dienste;
 
 /// <summary>
-/// Zugang für schreibende Odoo-Funktionen. Lesen und Importe nutzen weiter die
-/// Produktiv-Anbindung (<see cref="OdooImportDienst.VerbindenAsync"/>); geschrieben wird
-/// nur über diesen Dienst und nur an das eingestellte Ziel — siehe <see cref="OdooSchreibRegeln"/>.
+/// Zugang für schreibende Odoo-Funktionen. Gelesen wird über
+/// <see cref="OdooImportDienst.VerbindenAsync"/> — im Produktivsystem aus der Produktiv-Anbindung,
+/// in einem Testsystem aus der Testdatenbank dieses Dienstes; geschrieben wird nur über diesen
+/// Dienst und nur an das eingestellte Ziel — siehe <see cref="OdooSchreibRegeln"/>.
 /// </summary>
 public class OdooSchreibZugang(ErpDbContext db, GeheimnisDienst geheimnisse, InstanzOptionen instanz)
 {
@@ -43,6 +44,17 @@ public class OdooSchreibZugang(ErpDbContext db, GeheimnisDienst geheimnisse, Ins
             OdooSchreibRegeln.GueltigBis(Wert(EinstellungsSchluessel.OdooTestGueltigBis)), keyGesetztAm,
             Wert(EinstellungsSchluessel.OdooUrl), Wert(EinstellungsSchluessel.OdooDatenbank),
             Wert(EinstellungsSchluessel.OdooBenutzer));
+    }
+
+    /// <summary>
+    /// Adresse für Verweise „in Odoo ↗“ (ohne Schrägstrich am Ende) und ob sie auf die Testdatenbank
+    /// zeigen — im Testsystem immer die Testdatenbank, nie das echte Odoo (<see cref="OdooSchreibRegeln.VerweisBasis"/>).
+    /// </summary>
+    public async Task<(string Url, bool Testdatenbank)?> VerweisBasisAsync(CancellationToken ct = default)
+    {
+        var stand = await StandAsync(ct);
+        return OdooSchreibRegeln.VerweisBasis(instanz.Testsystem, stand.ProdUrl, stand.TestUrl,
+            stand.TestVollstaendig, stand.TestGueltigBis, Heute());
     }
 
     public string? SchreibSperre(Stand stand) =>

@@ -31,7 +31,39 @@ public class Vorlage
         ErlaubteRollen == MitarbeiterRolle.Keine
         || (rollen & (ErlaubteRollen | MitarbeiterRolle.Compliance | MitarbeiterRolle.Admin)) != 0;
 
+    /// <summary>
+    /// Wann die Vorlage im Fenster „Verträge für den Kunden“ schon angehakt ist (MP 03.12.2026:
+    /// Lizenzvertrag, AVV und World-Check-Datenvertrag mit einem Klick). Die Auswahl bleibt änderbar.
+    /// </summary>
+    public VorlagenRegel Regel { get; set; }
+
+    /// <summary>
+    /// Für <see cref="VorlagenRegel.BeiProdukt"/>: Stichwörter, getrennt mit „;“ — die Vorlage gehört
+    /// dazu, wenn eines im Namen einer Position des gewählten Angebots vorkommt (z. B. „World-Check“).
+    /// </summary>
+    public string? ProduktStichwort { get; set; }
+
+    /// <summary>
+    /// Für <see cref="VorlagenRegel.AnlageZu"/>: die Vorlage, zu der diese als Anlage gehört. Sie wird
+    /// dann in deren Vertragsakte abgelegt (keine eigene Akte, keine eigene Unterschrift) — z. B. der AVV
+    /// am Lizenzvertrag. Genau eine Ebene.
+    /// </summary>
+    public int? AnlageZuVorlageId { get; set; }
+    public Vorlage? AnlageZuVorlage { get; set; }
+
     public List<VorlagenVersion> Versionen { get; set; } = [];
+}
+
+public enum VorlagenRegel
+{
+    /// <summary>Nie vorbelegt — wird von Hand angehakt.</summary>
+    Einzeln = 0,
+    /// <summary>Gehört immer dazu.</summary>
+    Immer = 1,
+    /// <summary>Gehört dazu, wenn im gewählten Angebot ein passendes Produkt steht.</summary>
+    BeiProdukt = 2,
+    /// <summary>Anlage einer anderen Vorlage — folgt ihr.</summary>
+    AnlageZu = 3,
 }
 
 public class VorlagenVersion
@@ -46,6 +78,12 @@ public class VorlagenVersion
 
     /// <summary>Eingefrorene Kopie, relativ zum Vorlagen-Verzeichnis (Unterordner "Freigegeben").</summary>
     public required string Dateipfad { get; set; }
+
+    /// <summary>
+    /// Fertiges PDF statt Word-Vorlage (z. B. der AVV): Es wird beim Erzeugen unverändert beigelegt —
+    /// keine Platzhalter, keine Umwandlung, keine Signatur.
+    /// </summary>
+    public bool IstPdf => Dateipfad.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>SHA-256 der eingefrorenen Datei — nachträgliche Änderungen fallen auf.</summary>
     public required string Sha256 { get; set; }

@@ -25,7 +25,7 @@
         @if (_dateien.Dateien.Count == 0)
         {
             <div class="karte-koerper">
-                <div class="leer-hinweis">Keine Word-Dateien im Vorlagen-Verzeichnis (Administration → Verzeichnisse).</div>
+                <div class="leer-hinweis">Keine Word- oder PDF-Dateien im Vorlagen-Verzeichnis (Administration → Verzeichnisse).</div>
             </div>
         }
         else
@@ -38,7 +38,7 @@
                         <th style="width:230px">Status</th>
                         <th style="width:200px">Vorlage</th>
                         <th style="width:150px">Platzhalter</th>
-                        <th style="width:150px"></th>
+                        <th style="width:220px"></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -82,7 +82,15 @@
                                     </span>
                                 }
                             </td>
-                            <td>
+                            <td style="white-space:nowrap">
+                                @* Vor der Freigabe ansehen: mit Beispielwerten gefüllt — sind alle Platzhalter erkannt und richtig ersetzt? *@
+                                @if (datei.Status != "fehler")
+                                {
+                                    <button class="knopf sekundaer klein" disabled="@(_ladeVorschau == datei.Dateiname)" @onclick="() => VorschauAsync(datei)"
+                                            title="Zeigt die Datei als PDF, mit erfundenen Beispielwerten gefüllt, und was dabei ersetzt wurde. Es wird nichts abgelegt.">
+                                        @(_ladeVorschau == datei.Dateiname ? "Lädt …" : "Vorschau")
+                                    </button>
+                                }
                                 @if (datei.Status is "neu" or "geaendert")
                                 {
                                     <button class="knopf sekundaer klein" @onclick="() => FreigabeOeffnen(datei)">
@@ -137,7 +145,7 @@
     {
         <div class="karte-koerper">
             <div class="leer-hinweis">
-                Noch keine Vorlage freigegeben. Word-Datei ins Vorlagen-Verzeichnis legen und oben
+                Noch keine Vorlage freigegeben. Word-Datei oder fertiges PDF ins Vorlagen-Verzeichnis legen und oben
                 freigeben (Rolle Compliance).
             </div>
         </div>
@@ -160,9 +168,18 @@
                         <td>
                             <span class="typ" title="@vorlage.Typ">@vorlage.Kuerzel</span>
                             <span class="haupt" style="margin-left:6px">@vorlage.Name</span>
+                            @if (vorlage.IstPdf)
+                            {
+                                <span class="pill ruhig" style="margin-left:6px" title="Fertiges PDF — wird unverändert beigelegt, ohne Platzhalter">PDF</span>
+                            }
                             @if (!vorlage.Aktiv)
                             {
                                 <span class="pill" style="margin-left:6px">zurückgezogen</span>
+                            }
+                            @* Vertragspaket: wann die Vorlage im Fenster der Akte schon angehakt ist *@
+                            @if (RegelText(vorlage) is { Length: > 0 } regel)
+                            {
+                                <div class="neben">@regel</div>
                             }
                             @if (vorlage.KommendeVersion is not null)
                             {
@@ -195,6 +212,46 @@
     }
 </div>
 
+@* ---------- Vorschau einer Datei vor der Freigabe (MP 03.12.2026) ---------- *@
+<PdfVorschau @ref="_pdf">
+    <Neben>
+        @if (_vorschau is { } v)
+        {
+            @if (v.IstPdf)
+            {
+                <h3>Fertiges PDF</h3>
+                <div>Es wird dem Kunden genau so beigelegt, wie es hier zu sehen ist — ohne Platzhalter, ohne Kundendaten.</div>
+            }
+            else
+            {
+                <div style="color:var(--ink2)">Gefüllt mit <b>erfundenen Beispielwerten</b> — so sehen Sie, ob jeder Platzhalter erkannt wird und an der richtigen Stelle steht.</div>
+                @if (v.Unbekannt.Count > 0)
+                {
+                    <h3 class="krittext">Nicht erkannt — bliebe im Vertrag stehen</h3>
+                    @foreach (var p in v.Unbekannt)
+                    {
+                        <div class="pw"><code class="krittext">@p</code></div>
+                    }
+                }
+                <h3>Erkannt und ersetzt (@v.Erkannt.Count)</h3>
+                @if (v.Erkannt.Count == 0)
+                {
+                    <div class="warntext">In dieser Datei wurde nichts ersetzt — sie enthält keinen bekannten Platzhalter.</div>
+                }
+                @foreach (var w in v.Erkannt)
+                {
+                    <div class="pw"><code>@w.Bezeichnung</code><b>→ @w.Wert</b></div>
+                }
+                @if (v.NichtVerwendet.Count > 0)
+                {
+                    <h3>Bekannt, in dieser Datei aber nicht verwendet</h3>
+                    <div style="color:var(--muted)">@string.Join(" · ", v.NichtVerwendet)</div>
+                }
+            }
+        }
+    </Neben>
+</PdfVorschau>
+
 @* ---------- Freigabe-Fenster ---------- *@
 @if (_freigabe is not null)
 {
@@ -209,6 +266,13 @@
                     Die Freigabe friert eine Kopie von <b>@_freigabe.Datei.Dateiname</b> als nummerierte Version ein.
                     Ab „Gültig ab" ist sie in der Kundenakte wählbar; bereits erstellte Verträge behalten ihren Stand.
                 </div>
+                @if (_freigabe.Datei.Dateiname.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                {
+                    <div class="zert-hinweis" style="margin-bottom:12px">
+                        <b>Fertiges PDF:</b> Es wird dem Kunden genau so beigelegt, wie es hier liegt — ohne Platzhalter, ohne Kundendaten.
+                        Wann es dazugehört (immer, als Anlage, nur bei einem Produkt), stellen Sie nach der Freigabe an der Vorlage ein.
+                    </div>
+                }
                 @if (_freigabe.Datei.UnbekanntePlatzhalter.Count > 0)
                 {
                     <div class="warntext" style="font-size:13px; margin-bottom:12px">
@@ -284,9 +348,54 @@
     {
         public string Typ { get; set; } = "";
         public HashSet<string> Rollen { get; set; } = [];
+        // Vertragspaket
+        public string Regel { get; set; } = VertragsPaket.Einzeln;
+        public string Stichwort { get; set; } = "";
+        public string AnlageZu { get; set; } = "";
     }
 
+    /// <summary>Wann die Vorlage im Fenster „Verträge für den Kunden“ schon angehakt ist — als kurzer Text.</summary>
+    private string RegelText(VorlageEintrag vorlage) => vorlage.Regel switch
+    {
+        VertragsPaket.Immer => "Paket: gehört immer dazu",
+        VertragsPaket.BeiProdukt => $"Paket: nur wenn im Angebot „{vorlage.ProduktStichwort}“ vorkommt",
+        VertragsPaket.AnlageZu => $"Paket: Anlage zu „{_vorlagen?.FirstOrDefault(v => v.Id == vorlage.AnlageZuVorlageId)?.Name ?? "?"}“",
+        _ => "",
+    };
+
     protected override Task OnInitializedAsync() => LadenAsync();
+
+    // --- Vorschau einer Datei: als PDF, mit Beispielwerten, und was dabei ersetzt wurde ---
+
+    private PdfVorschau? _pdf;
+    private VorlagenDateiVorschau? _vorschau;
+    private string? _ladeVorschau;
+
+    private async Task VorschauAsync(VorlagenDatei datei)
+    {
+        _fehler = null;
+        _ladeVorschau = datei.Dateiname;
+        try
+        {
+            var antwort = await Http.PostAsJsonAsync("api/vorlagen/vorschau", new VorlagenDateiAnfrage(datei.Dateiname));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            _vorschau = await antwort.Content.ReadFromJsonAsync<VorlagenDateiVorschau>();
+            if (_vorschau is not null && _pdf is not null)
+                await _pdf.ZeigenAsync($"Vorschau: {datei.Dateiname}", Convert.FromBase64String(_vorschau.PdfBase64));
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Vorschau nicht möglich: {ex.Message}";
+        }
+        finally
+        {
+            _ladeVorschau = null;
+        }
+    }
 
     private async Task LadenAsync()
     {
@@ -451,6 +560,36 @@
                     </label>
                 }
                 <span style="color:var(--muted); font-size:12px">(keine gewählt = alle; Compliance/Admin immer)</span>
+                @* Vertragspaket (MP 03.12.2026): Lizenzvertrag, AVV und Datenvertrag mit einem Klick — hier steht, wann diese Vorlage dazugehört *@
+                <div style="flex:1 1 100%; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+                    <label style="display:flex; gap:6px; align-items:center"
+                           title="Im Fenster „Verträge für den Kunden“ ist die Vorlage danach schon angehakt; die Auswahl dort bleibt änderbar.">
+                        Im Vertragspaket
+                        <select value="@Einstellung(vorlage).Regel" @onchange="e => Einstellung(vorlage).Regel = e.Value?.ToString() ?? VertragsPaket.Einzeln">
+                            @foreach (var (wert, text) in VertragsPaket.Regeln)
+                            {
+                                <option value="@wert" selected="@(wert == Einstellung(vorlage).Regel)">@text</option>
+                            }
+                        </select>
+                    </label>
+                    @if (Einstellung(vorlage).Regel == VertragsPaket.BeiProdukt)
+                    {
+                        <input type="text" style="flex:1 1 220px" maxlength="200" placeholder="Stichwort im Produktnamen, z. B. World-Check"
+                               value="@Einstellung(vorlage).Stichwort" @onchange="e => Einstellung(vorlage).Stichwort = e.Value?.ToString() ?? string.Empty"
+                               title="Mehrere Stichwörter mit Semikolon trennen. Groß-/Kleinschreibung, Bindestriche und Leerzeichen sind egal." />
+                    }
+                    @if (Einstellung(vorlage).Regel == VertragsPaket.AnlageZu)
+                    {
+                        <select value="@Einstellung(vorlage).AnlageZu" @onchange="e => Einstellung(vorlage).AnlageZu = e.Value?.ToString() ?? string.Empty"
+                                title="Die Anlage wird in der Vertragsakte dieses Vertrags abgelegt und braucht keine eigene Unterschrift.">
+                            <option value="">— Vertrag wählen —</option>
+                            @foreach (var haupt in (_vorlagen ?? []).Where(v => v.Id != vorlage.Id && v.Aktiv && v.Regel != VertragsPaket.AnlageZu))
+                            {
+                                <option value="@haupt.Id" selected="@(haupt.Id.ToString() == Einstellung(vorlage).AnlageZu)">@haupt.Name</option>
+                            }
+                        </select>
+                    }
+                </div>
                 <button class="knopf sekundaer klein" @onclick="() => EinstellungenSpeichernAsync(vorlage)">
                     @(_einstellungGespeichert == vorlage.Id ? "✓ gespeichert" : "Speichern")
                 </button>
@@ -469,6 +608,9 @@
             {
                 Typ = vorlage.Typ,
                 Rollen = vorlage.ErlaubteRollen.ToHashSet(),
+                Regel = vorlage.Regel,
+                Stichwort = vorlage.ProduktStichwort ?? "",
+                AnlageZu = vorlage.AnlageZuVorlageId?.ToString() ?? "",
             };
         return formular;
     }
@@ -484,7 +626,9 @@
         _fehler = null;
         var formular = Einstellung(vorlage);
         var antwort = await Http.PutAsJsonAsync($"api/vorlagen/{vorlage.Id}/einstellungen",
-            new VorlageEinstellungen(formular.Typ, formular.Rollen.ToList()));
+            new VorlageEinstellungen(formular.Typ, formular.Rollen.ToList(), formular.Regel,
+                formular.Regel == VertragsPaket.BeiProdukt ? formular.Stichwort : null,
+                formular.Regel == VertragsPaket.AnlageZu && int.TryParse(formular.AnlageZu, out var anlageZu) ? anlageZu : null));
         if (!antwort.IsSuccessStatusCode)
         {
             _fehler = await antwort.Content.ReadAsStringAsync();

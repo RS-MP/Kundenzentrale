@@ -547,6 +547,319 @@ Umgesetzt (21.10.2026):
 
 Status: umgesetzt · auf dem Server SMTP einrichten, Empfängerstufen setzen, Zertifikate aus der Serverliste anlegen
 
+## Sammlung für das nächste Paket (ab 2026-12-03, MP: „erst sammeln, dann umsetzen“)
+
+MP am 03.12.2026: „Ja, umsetzen“ — Nr. 24 bis 27 sind am selben Tag gebaut und ins Testsystem
+eingespielt; der Stand steht an jedem Punkt.
+
+### Nr. 24 · Knopf „Kundennummer vergeben“ unleserlich (2026-12-03, MP, Screenshot)
+
+Im Kopf der Akte steht der Knopf dunkel mit kaum lesbarer Schrift und wirkt gesperrt.
+Ursache: `.knopf.klein` setzt die Schriftfarbe auf „gedämpft“ — gedacht für
+`knopf sekundaer klein`, hier trifft es einen Hauptknopf (gedämpfte Schrift auf der
+Akzentfarbe). Beim Beheben alle `knopf klein` ohne `sekundaer` durchsehen.
+
+Behoben: Die gedämpfte Schrift gilt nur noch für `knopf sekundaer klein`. Damit sind auch die
+anderen kleinen Hauptknöpfe lesbar (z. B. „Für alle sichtbar machen“ am Hinweis).
+
+Status: umgesetzt · im Testsystem (03.12.2026)
+
+### Nr. 25 · Kundenakte entschlacken — gemeinsames Lagebild der Bereiche (2026-12-03, MP)
+
+Die Akte ist lang und verschachtelt geworden. **Von MP entschieden:**
+
+- Die Akte wird von Vertrieb, Technik und BackOffice genutzt; jeder Bereich soll sehen, was
+  die anderen gerade mit dem Kunden tun.
+- Rechte Spalte bleibt der Steckbrief des Kunden (Abo, Verträge, alle Ansprechpartner,
+  Stammdaten).
+- **Zahlungswarnung** für alle sichtbar: ohne Betrag; frühestens nach 30 Tagen Verzug oder
+  sobald die Buchhaltung gemahnt hat. Mahnungen kommen aus Odoo. Voraussetzung: „Mahnstatus
+  prüfen“ (Administration → Odoo) gegen das echte Odoo laufen lassen — zeigt, welche Felder
+  die Warnung lesen muss.
+- MPs Idee: Blöcke je Benutzer nach oben/unten verschieben.
+
+**Vorschläge (Claude) — von MP am 03.12.2026 anhand des Mockups alle acht mit Ja entschieden:**
+
+- Warnungen (Hinweis für alle, Zahlungsverzug, Sperren) fest ganz oben, automatisch.
+- Block „Lage“ statt „Was lief zuletzt?“: eine Zeile je Bereich (Vertrieb, Technik,
+  BackOffice), Klick filtert den Verlauf.
+- „Offen bei diesem Kunden“: Aufgaben, Vereinbarungen und offene Vorgänge in einer Liste
+  statt in drei Blöcken; der Verlauf rückt damit nach oben.
+- Verlauf: Kennzeichen des Bereichs an jedem Eintrag, Filter je Bereich.
+- Leere Blöcke auf eine Zeile schrumpfen; jeder Block zeigt höchstens fünf Zeilen.
+- Sprungleiste unter dem Kopf mit Zahlen (Offen · Verlauf · Verträge · Ansprechpartner).
+- Doppelte Knöpfe streichen („+ Aufgabe“, „+ Vertrag aus Vorlage“ stehen oben und im Block).
+- Zugeklappt merken je Benutzer; Reihenfolge je Benutzer nur unterhalb von Warnungen und
+  „Lage“ (sonst schiebt ein Bereich die Sicht auf die anderen weg).
+- Buchhaltung kann die Zahlungswarnung für einen Kunden aussetzen (Grund, Datum) —
+  z. B. Ratenzahlung, strittige Rechnung.
+
+**Wunsch MP (03.12.2026) zur Leiste:** Die Knöpfe zum Anlegen stehen nur noch oben, und die
+Leiste soll beim Scrollen sichtbar bleiben („alles scrollt, aber die Leiste bleibt immer
+sichtbar“). Im Mockup eingebaut (zweite Fassung): eine Leiste mit Sprungmarken und Knöpfen,
+die oben stehen bleibt. Dazu Vorschlag Claude: sobald die Leiste steht, zeigt sie den
+Kundennamen und kurze Marken für die Warnungen („Zahlung offen“, „Sperre“, „Hinweis“),
+weil die Warnungen dann aus dem Blick sind. **Beides von MP am 03.12.2026 mit Ja
+entschieden.** Beim Umsetzen beachten:
+Leiste höchstens zwei Zeilen hoch; auf schmalem Bildschirm je Zeile eine Reihe zum Wischen
+statt Umbruch; Sprungziele dürfen nicht unter der Leiste landen; Abstand zur Kopfzeile der
+App prüfen.
+
+**Umgesetzt (03.12.2026), Einzelheiten in ANFORDERUNGEN.md „Kundenakte als Lagebild“:** feste
+Leiste mit Sprungmarken, Knöpfen und Marken; Warnungen fest oben; „Lage“ je Bereich; „Offen bei
+diesem Kunden“; Verlauf mit Bereichsfilter; „Ansicht anpassen“ je Benutzer; Zahlungswarnung ab
+30 Tagen Verzug mit Aussetzen durch die Buchhaltung.
+
+Abweichungen vom Mockup, bewusst:
+
+- Der Kasten „Status“ ist in „Offen“ aufgegangen: offene Vorgänge stehen in der Liste,
+  abgeschlossene (und erledigte Aufgaben, Vereinbarungen) über „… abgeschlossen — anzeigen“.
+- „Wer mit wem“ aus „Was lief zuletzt?“ ist jetzt ein Schalter in der Filterzeile des Verlaufs;
+  die Zeiträume (14/30/90 Tage, Alles) stehen im Kopf des Verlaufs. Die Liste „Zuletzt“ (drei
+  Gespräche) ist entfallen — die „Lage“ zeigt den letzten Kontakt je Bereich.
+- Das Bereichs-Kennzeichen steht im Verlauf wie bisher am Namen, nicht in einer eigenen Spalte.
+- Im schmalen Fenster bleibt die Leiste nicht stehen (dort steht schon die Navigation fest).
+- Die „Lage“ zeigt nur Bereiche, die mit dem Kunden zu tun haben; Mitarbeiter ohne Bereich
+  tauchen dort nicht auf (im Testsystem am 03.12.2026: zwei Benutzer ohne Bereich).
+
+Geprüft: lokal mit erfundenen Daten alle Abläufe (anlegen, aussetzen, wieder warnen, Ansicht
+verschieben und speichern, Sprünge, Lage-Klick); im Testsystem Aufbau und „Lage“ mit echten
+Bereichen. **Nicht geprüft:** die Zahlungswarnung gegen echte Odoo-Daten — im Testsystem fehlt
+der Odoo-API-Key („Jetzt abgleichen“ meldet „Odoo ist nicht eingerichtet“); der Mahnstatus
+(„gemahnt“) ist noch nicht angebunden, bis „Mahnstatus prüfen“ die Felder gezeigt hat.
+
+**Nachtrag 03.12.2026, abends:** MP wollte den Live-Key nicht ins Testsystem legen — das
+Testsystem liest Odoo jetzt nur noch aus der Odoo-Testdatenbank („Ja, umstellen“). Damit lief
+der Abgleich: 9 Kunden mit Warnung. „Mahnstatus prüfen“ fand das Feld `last_reminder` an der
+Rechnung; „gemahnt am“ ist angebunden und steht in der Warnung (8 der 9 Kunden).
+
+Status: umgesetzt · im Testsystem (03.12.2026) · offen: Buchhaltung bestätigt an einem Fall,
+dass „Last Reminder“ in Odoo der Tag ihrer Mahnung ist
+
+### Nr. 26 · Administration: rohe Schlüsselnamen, falsch einsortiert (2026-12-03, beim Test aufgefallen)
+
+- Vier Felder zeigen den internen Namen statt einer Bezeichnung: `Odoo.LetzterImport`,
+  `Anfragen.OdooVorbelegung`, `Preisliste.Verzeichnis`, `VertraulicheAblage.Verzeichnis`.
+- Unter „Verzeichnisse“ stehen Einstellungen, die keine Verzeichnisse sind (Kampagnennamen,
+  ausgeschlossene Verkaufschancen, Vorbelegung).
+
+Behoben: Die vier Felder haben eine Bezeichnung. Die drei Einstellungen der Website-Anfragen
+haben eine eigene Kachel „Website-Anfragen“; unter „Verzeichnisse“ stehen nur noch Ablagen.
+Im Testsystem angesehen (03.12.2026).
+
+Status: umgesetzt · im Testsystem (03.12.2026)
+
+### Nr. 27 · Testen und Veröffentlichen — offene Punkte (2026-12-03)
+
+- Build-Stand in der App anzeigen (Datum, Commit), damit Test und Produktiv vergleichbar sind.
+  **Umgesetzt (03.12.2026):** steht in der Administration unter den Kacheln („Eingespielter
+  Programmstand“), gelesen aus der `stand.txt` des Veröffentlichen-Skripts.
+- Nächtlichen Odoo-Import in die App holen (Uhrzeit in der Administration) statt eigenem
+  Import-Paket mit geplanter Aufgabe. **Nicht gebaut:** Vorher muss MP sagen, was nachts laufen
+  soll (nur Kontakte und Abos wie der Knopf — oder auch Chatter und Anfragen); im Testsystem
+  läuft nichts von selbst, prüfbar wäre es dort nur per Knopf.
+- Freigabe für das Produktivsystem und erster Lauf `veroeffentlichen.ps1 -Ziel Produktiv`.
+- ~~Odoo-API-Key im Testsystem neu eintragen (MP).~~ Entfällt seit 03.12.2026: Das Testsystem
+  liest aus der Odoo-Testdatenbank; der Live-Key gehört dort nicht hin.
+- Benutzerin ohne E-Mail-Adresse: im Testsystem bekommt sie keine Mails (MP, Administration →
+  Benutzer & Rollen).
+- Fachlich klären: „ALBA plc & Co. KG“ und „ALBA Europe Holding plc & Co. KG“ (Nr. 23250 im
+  alten CRM) — derselbe Kunde?
+- Zwei Benutzer haben keinen Bereich — sie erscheinen nicht in der „Lage“ der Kundenakte (MP,
+  Administration → Benutzer & Rollen).
+
+Status: Build-Stand umgesetzt · übrige Punkte offen (MP)
+
+### Nr. 28 · Vertragspaket: PDF-Anlagen und mehrere Verträge mit einem Klick (2026-12-03, MP)
+
+**Fehler dabei gefunden und behoben (03.12.2026):** „Vertrag aus Vorlage“ meldete im Testsystem
+„Das Zielverzeichnis liegt außerhalb des Vertragsablage-Verzeichnisses“. Ursache: Nach dem
+Auffrischen aus dem Echtbetrieb stellte das Testsystem Vertragsablage und Zielverzeichnis
+nebeneinander unter die Test-Ablage. Jetzt liegt das Ziel in der Vertragsablage
+(`…\Vertragsablage\Erzeugt`); ein falsch stehender Wert wird beim Start korrigiert.
+
+**Wunsch MP:**
+
+- Der AVV liegt als fertiges PDF vor und muss nicht verändert werden — er soll als Anlage an
+  einen Vertrag gehängt werden können.
+- Mehrere Verträge sollen sich kombinieren lassen, z. B. Lizenzbedingungen und Datenvertrag
+  für World-Check.
+- Der Kunde soll mit einem Klick Lizenzvertrag, AVV und World-Check-Datenvertrag bekommen —
+  den Datenvertrag nur, wenn World-Check im Angebot steht bzw. bestellt ist.
+
+**Stand heute:** Vorlagen sind Word-Dateien mit Platzhaltern; das Fenster erzeugt einen Vertrag
+je Durchgang („+ Weiteren Vertrag erstellen“), danach lassen sich alle zusammen per E-Mail
+senden. Die Vertragsakte kennt schon Bestandteile mit Anlagen (AVV als Dokumentart, „gehört
+zu“) — nur von Hand.
+
+**Vorschlag (Claude), von MP noch nicht entschieden:**
+
+- **PDF als Vorlage:** Neben Word-Vorlagen gibt es fertige PDFs (AVV). Freigabe und Versionen
+  wie bisher (eingefroren, Prüfsumme); beim Erzeugen wird das PDF unverändert beigelegt.
+- **Regel je Vorlage**, gepflegt bei den Vorlagen (Compliance): „immer“, „als Anlage zu
+  <Vorlage>“ oder „nur wenn im Angebot ein Produkt mit <Stichwort> vorkommt“.
+- **Fenster:** erst das Angebot wählen, darunter eine Häkchenliste „Das bekommt der Kunde“,
+  nach den Regeln vorbelegt und änderbar; ein Knopf „Erstellen und per E-Mail senden“ öffnet
+  das Mail-Fenster mit allen PDFs.
+- **Ablage:** Der AVV wird Anlage des Lizenzvertrags in derselben Vertragsakte; der
+  World-Check-Datenvertrag bekommt eine eigene Vertragsakte (eigene Unterschrift, an ihr
+  hängt die Sperre der World-Check-Freischaltung).
+
+Annahmen, bitte bestätigen: Der AVV braucht keine eigene Unterschrift (er gilt mit dem
+Lizenzvertrag); die PDFs gehen als einzelne Anhänge in einer Mail, nicht zusammengefügt;
+„World-Check im Angebot“ wird am Produktnamen der Angebotsposition erkannt.
+
+**MP 03.12.2026:** alle drei Annahmen bestätigt, „Ja so bauen“. Am selben Abend gebaut und ins
+Testsystem eingespielt (Einzelheiten: ANFORDERUNGEN.md, „Vertragspaket“). Zusätzlich: Die
+Anhänge der Mail heißen jetzt nach dem Dokument („AVV.pdf“) statt nach dem Ablagenamen
+(„25774-1.pdf“) — von MP noch nicht gesehen.
+
+Zum Ausprobieren im Testsystem (Schritte bei MP/Compliance): unter „Vorlagen“ das AVV-PDF
+freigeben (Dokumentart AVV), dort „ist Anlage zu … Lizenzbedingungen“ einstellen, die
+Lizenzbedingungen auf „gehört immer dazu“; den World-Check-Datenvertrag freigeben und auf
+„nur wenn im Angebot … World-Check“ stellen.
+
+**Nachtrag MP 03.12.2026, abends — drei Wünsche, am selben Abend gebaut:** Platzhalter
+`{{Angebotsdatum}}` (Angebotsdatum aus Odoo); Vorschau an jeder Datei auf der Seite „Vorlagen“
+(PDF mit Beispielwerten, dazu erkannte, nicht erkannte und nicht verwendete Platzhalter);
+„Ansehen“ je Dokument im Fenster vor dem Erstellen, mit dem Namen, unter dem es an der Mail
+hängt. Im Testsystem an MPs Dateien geprüft: Die Lizenzbedingungen V1.6 nutzen sieben
+Platzhalter, alle erkannt; `{{Angebotsdatum}}` steht dort noch nicht drin.
+
+**MP 03.12.2026, später:** „Zum Angebot … ist kein Datum aus Odoo bekannt“, obwohl das Angebot
+in Odoo ein Datum hat. Ursache: Das Datum wird erst seit dem 02.12. gespeichert, der letzte
+Import im Testsystem war vom 24.11. — nach „Import jetzt ausführen“ (03.12., 19:40) haben die
+geprüften Angebote ein Datum. Auf MPs Wunsch ist das Angebotsdatum im Fenster zusätzlich von
+Hand setzbar. **Für Produktiv merken:** nach dem Einspielen einmal den Odoo-Import laufen lassen.
+
+Status: umgesetzt · im Testsystem (03.12.2026) · offen: Regeln je Vorlage setzen (MP),
+Versand im Testsystem ausprobieren
+
+### Nr. 29 · Entwürfe verwerfen und neu erzeugen; kürzere Auswahl an der Mail (2026-12-03, MP)
+
+**Wunsch MP:** „Wir sollten auch erstellte Verträge löschen können. Beim Senden eines Vertrages
+per E-Mail habe ich viel zu viele Dokumente in der Auswahl. Es kann ja immer mal passieren, dass
+man etwas Falsches im Dokument entdeckt und das dann ändern will.“ (Anlass: beim Ausprobieren
+des Vertragspakets lagen an einem Kunden drei Entwürfe V01223–V01225 nebeneinander.)
+
+**Entscheidungen MP 03.12.2026** (auf Claudes Vorschlag mit vier Fragen):
+
+1. Die Dateien eines verworfenen Entwurfs werden **verschoben**, nicht gelöscht (Unterordner
+   „Verworfen“ neben der Datei, Vertragsnummer vorn am Namen).
+2. Verwerfen darf, **wer den Vertrag erstellt hat, und Admins**.
+3. Ein schon **gesendeter** Entwurf lässt sich trotzdem verwerfen — im Verlauf und in der Meldung
+   steht dann „wurde am … an … gesendet“ (Claudes Empfehlung, von MP übernommen).
+4. **„Neu erzeugen“ mitbauen:** dasselbe Dokument noch einmal, als nächste Fassung in derselben
+   Akte und mit derselben Vertragsnummer.
+
+**Gebaut (03.12.2026, im Testsystem ab Stand 20:06 Uhr):** An jedem Entwurf, den die
+Kundenzentrale aus einer Vorlage erzeugt hat, stehen in der Kundenakte (Block „Verträge“) die
+Knöpfe „Neu erzeugen“ und „Verwerfen“. Verwerfen verlangt einen Grund; die Akte verschwindet
+samt Anlagen, im Verlauf bleibt eine Zeile (Filter „Meilensteine“). Beides endet mit der
+Unterschrift oder dem Status „Aktiv“. Im Mail-Fenster stehen nur noch die Entwürfe ohne
+Unterschrift (nach dem Erzeugen: nur die neuen Dokumente), der Rest ist einen Klick entfernt.
+Einzelheiten: ANFORDERUNGEN.md, „Entwürfe: neu erzeugen und verwerfen“.
+
+**Geprüft:** lokal an erfundenen Entwürfen (Fassung 2 in derselben Akte; verworfen, Datei in
+`Erzeugt\Verworfen`, Zeile im Verlauf). Im Testsystem: Die Knöpfe stehen an V01223–V01225, an
+V00803 (nicht aus einer Vorlage) stehen keine. **Nicht geprüft:** Verwerfen und Neu erzeugen im
+Testsystem selbst (MPs Entwürfe nicht angefasst), die Meldung „wurde gesendet“ (braucht eine
+wirklich gesendete Mail), der Fall „weder Ersteller noch Admin“ an der Oberfläche (nur als
+Regel getestet).
+
+**Grenzen:** „Wurde gesendet“ erkennt die Kundenzentrale nur für Mails ab diesem Stand — und
+nur, wenn über die Kundenzentrale gesendet wurde. (Die Knöpfe standen zuerst nur in der
+Kundenakte — siehe Nachtrag.)
+
+**Nachtrag MP 03.12.2026, 20:15 Uhr (Bild der Vertragsakte mit v2/v1 je Dokument):** „auch in
+der Vertragsakte und das sieht nicht gut aus. Zu unübersichtlich.“ Am selben Abend gebaut:
+
+- **Knöpfe auch in der Vertragsakte:** „Neu erzeugen“ und „Verwerfen“ stehen im Kopf von
+  „Bestandteile & Dokumente“. „… und per E-Mail senden“ wechselt in die Kundenakte, das
+  Mail-Fenster geht dort mit dem Vertrag auf. Nach dem Verwerfen zeigt die Seite, was passiert
+  ist (samt Hinweisen), mit Knopf zur Kundenakte.
+- **Dokumentliste ruhiger:** je Dokument nur noch die **aktuelle Fassung**, eine Zeile: Name,
+  darunter leise „erzeugt <Datum> · <wer> · Vorlage vN“, rechts drei kleine Knöpfe. Frühere
+  Fassungen stehen hinter „▸ n frühere Fassungen“. Pfad und Prüfsumme zeigt der Mauszeiger auf
+  dem Dateinamen (die Prüfsumme stand vorher abgeschnitten in jeder Zeile).
+- **Kein doppeltes PDF mehr:** Ein fertiges PDF (AVV), dessen Vorlage unverändert ist, bleibt
+  beim Neu-Erzeugen, wie es ist — vorher entstand eine zweite, Byte für Byte gleiche Fassung
+  (im Bild: AVV v1 und v2 mit derselben Prüfsumme). Im Fenster steht dazu „bleibt, wie es ist“.
+  Schon entstandene Doppel (V01226 im Testsystem) bleiben; sie sind jetzt eingeklappt.
+
+Geprüft: lokal durchgespielt (neu erzeugt aus der Vertragsakte: NDA Fassung 3, AVV bleibt bei
+2; Wechsel ins Mail-Fenster der Kundenakte; verworfen aus der Vertragsakte, alle Fassungen im
+Ordner „Verworfen“). Im Testsystem nur angesehen (V01226). MP hat Verwerfen und Neu erzeugen
+im Testsystem inzwischen selbst benutzt (V01223–V01225 verworfen, V01226 Fassung 2).
+
+**Nachtrag MP 03.12.2026, 20:27 Uhr:** „Die Anlagen wie der AVV sollten als Anlagen sichtbar
+sein. Mir gefällt das so nicht. Das sieht nach einem weiteren Vertrag aus, aber beides gehört
+ja zusammen und wurde auch zusammen zum Kunden geschickt.“ Am selben Abend gebaut:
+
+- **Vertragsakte:** Eine Anlage hat keinen eigenen Block mit Überschrift mehr. Unter dem
+  Hauptdokument steht „📎 Anlage — gehört zum Dokument darüber“, darunter je Anlage **eine
+  Zeile**: Kürzel, Titel, leise Datei und Herkunft, rechts Ansehen/Ordner/Pfad. Umbenennen,
+  Zuordnen, frühere Fassungen und „Version hinzufügen“ stehen hinter „ändern“ an der Zeile.
+- **Kundenakte und Vertragsliste:** Die Anlage steht als „📎 Anlage: AVV · <Titel>“ eingerückt
+  und leise unter ihrem Dokument, ohne eigenes Kürzel-Schild; ein Datum nur, wenn sie später
+  dazukam.
+- **„Stand“ der Akte:** Eine Anlage vom selben Tag wie ihr Hauptdokument zählt nicht mehr für
+  sich — vorher stand an Lizenzvertrag + AVV „Stand: AVV vom …“, jetzt „Stand: Lizenzvertrag
+  vom …“. Eine später nachgereichte Anlage (z. B. ein neues Preisblatt) bleibt der Stand. Der
+  Hinweis „jüngstes Dokument“ erscheint nur noch bei mehreren eigenständigen Dokumenten.
+  (Die Regel zum Stand hat Claude dazugenommen — von MP nicht ausdrücklich verlangt.)
+
+Geprüft: lokal an einem neuen Probevertrag mit AVV-Anlage (Kundenakte, Vertragsakte, „ändern“
+mit Formular); im Testsystem V01226 angesehen (Stand „Lizenzvertrag“, AVV als Zeile). Nicht
+geändert: die Schilder der Dokumentarten oben an der Vertragszeile („LV“, „AVV“) — dort steht
+der AVV weiter neben dem Lizenzvertrag.
+
+Status: umgesetzt · im Testsystem (03.12.2026, Stand 20:33 Uhr) · weiter in Nr. 30
+
+### Nr. 30 · Vertragsverwaltung übersichtlicher (2026-12-04, MP)
+
+**Gesammelt von MP (vier Punkte, erst nach „ok wir setzen um“ gebaut):**
+
+1. In der Kundenakte keine Knöpfe „Neu erzeugen“/„Verwerfen“ — „das ist die Kundenübersicht.
+   Das reicht, wenn wir das in der Vertragsverwaltung haben.“
+2. „Erst den Hauptvertrag, dann die Anhänge“ — überall prüfen und korrigieren (Anlass: Kasten
+   „Hauptvertrag & Anhänge“ fragte zuerst nach dem Anhang).
+3. In der Vertragsakte dürfen Hauptdokument und Anlage nicht durch „+ Version hinzufügen“
+   unterbrochen werden.
+4. „Beim Kunden sehe ich alle Verträge übersichtlich, öffne ich einen, sehe ich nur diesen“ —
+   immer zurück zum Kunden; in der Vertragsliste zwei Zeilen für denselben Kunden. Auf Claudes
+   Vorschlag entschieden: **Übersicht und Details nebeneinander**, Vertragsliste **je Kunde mit
+   Umschalter**.
+
+**Gebaut (04.12.2026, im Testsystem ab Stand 09:04 Uhr):**
+
+1. Kundenakte, Block „Verträge“: nur noch Übersicht, keine Knöpfe. Beides steht in der
+   Vertragsakte.
+2. Reihenfolge: Kasten „Hauptvertrag & Anhänge“ fragt zuerst „Hauptvertrag: dieser Vertrag
+   gehört zu …“, dann „Oder: Anhang hinzufügen“. Die Kürzel-Schilder nennen erst die Arten der
+   Hauptdokumente, dann die nur als Anlage vorkommenden („NDA AVV“ statt „AVV NDA“). Im
+   Mail-Fenster steht je Vertrag erst das Hauptdokument, dann die Anlage (vorher kam der AVV
+   zuerst, weil er Sekunden später erzeugt wird). Liste der Vertragsseite: Anhänge eingerückt
+   unter ihrem Hauptvertrag.
+3. Vertragsakte: „+ Version“ steht oben in der Zeile des Dokuments neben „Umbenennen ·
+   Zuordnen“; „aktuelle Fassung · ▸ 1 frühere“ steht in der Dokumentzeile. Die Anlage folgt
+   direkt auf das Hauptdokument.
+4. Vertragsseite: links „Verträge“ der Vertragspartei (Nummer, Status, Bezeichnung, Ende;
+   Anhänge eingerückt; der geöffnete markiert; „Kundenakte ›“), rechts die Details. Ein Klick
+   links wechselt den Vertrag, die Liste bleibt stehen. Oben der Pfad „Verträge › Kunde ›
+   Vertrag“. Neben der Liste stehen die Stammdaten unter den Dokumenten (bis 1600 px Breite);
+   im schmalen Fenster steht die Liste oben. Vertragsliste: Standard **je Kunde** — Kopfzeile
+   mit Kunde, Zahl der Verträge („n vom Filter ausgeblendet“) und „Kundenakte ›“, darunter seine
+   Verträge; geblättert wird nach Kunden. Umschalter „je Kunde / einzeln“ (in der Adresse,
+   `?ansicht=einzeln`); „einzeln“ ist die bisherige Liste. Neuer Endpunkt `api/vertraege/je-kunde`.
+
+Geprüft: lokal (Liste je Kunde, Filter mit ausgeblendeten Verträgen, Umschalter, Wechsel über
+die Liste ohne Neuladen, schmales Fenster ohne seitliches Scrollen, Kundenakte ohne Knöpfe);
+im Testsystem nur angesehen: 1210 Kunden auf 49 Seiten, Antwort in rund 0,4 s; der Kunde aus
+MPs Bild mit beiden Verträgen in einem Block, Wechsel zwischen ihnen über die Liste.
+
+Status: umgesetzt · im Testsystem (04.12.2026) · offen: Rückmeldung MP
+
 ## Backlog (Aufgaben beim Nutzer / für später)
 
 - **Entra + IIS:** Klick-Anleitung liegt in `DEPLOYMENT.md` — sobald die

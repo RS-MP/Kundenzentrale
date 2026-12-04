@@ -1230,9 +1230,14 @@ davon, was in der Datenbank eingestellt ist):
 - Die drei Hintergrund-Takte laufen nicht (Server-Status-Meldung,
   Zertifikats-Erinnerungen, Vorgangs-Abgleich) — alles nur auf Knopfdruck.
 - Die Meldung ans Service Portal ist gesperrt (Knopf meldet „abgeschaltet").
-- E-Mails gehen ausschließlich an `Instanz:MailUmleitung`, Betreff mit
-  „[TEST]", ursprüngliche Empfänger stehen im Text. Ohne Umleitungsadresse
-  wird nichts versendet (nur Log-Eintrag).
+- **Kundenmails aus der Akte** (Entwurf oder Senden über Outlook) gehen an den
+  Mitarbeiter, der sie auslöst — nie an den Kunden (seit 03.12.2026; vorher gingen
+  alle an `Instanz:MailUmleitung`). Nur wer am Benutzer keine echte Adresse hat,
+  bekommt `Instanz:MailUmleitung`; fehlt auch die, wird nichts angelegt.
+- **Mails, die die Kundenzentrale selbst versendet** (Erinnerungen, Übersichten),
+  gehen ausschließlich an `Instanz:MailUmleitung`, Betreff mit „[TEST]",
+  ursprüngliche Empfänger stehen im Text. Ohne Umleitungsadresse wird nichts
+  versendet (nur Log-Eintrag).
 - Alle Ablage-Verzeichnisse müssen unter `Instanz:AblageWurzel` liegen. Beim
   Start werden Einstellungen, die herauszeigen, auf Unterordner der Wurzel
   umgestellt (`Vertragsablage`, `Dokumentablage`, `Vorlagen`, `Erzeugt`,
@@ -1379,6 +1384,69 @@ Von Hand (falls das Skript nicht zur Verfügung steht):
    eine Vollsicherung der Produktiv-DB ziehen.
 
 ### T3 · Testdatenbank aus einer Produktiv-Sicherung auffrischen
+
+**Seit 03.12.2026 mit einem Befehl** — `testdaten-auffrischen.ps1` aus dem Projektordner
+auf den Server kopieren und dort als Administrator starten (das Konto braucht `sysadmin`
+am SQL Server):
+
+```powershell
+.\testdaten-auffrischen.ps1
+```
+
+Das Skript hält das Testsystem an (`app_offline.htm`), zieht eine Sicherung von
+`Kundenzentrale` (`COPY_ONLY` — verändert dort nichts, auch nicht die Sicherungskette),
+spielt sie über `Kundenzentrale_Test` zurück, gibt dem Test-App-Pool seine Rechte,
+entfernt den Benutzer des Produktiv-App-Pools aus der Kopie, löscht die Sicherungsdatei
+und startet das Testsystem. Vor dem ersten Schritt ist der Name der Zieldatenbank
+einzutippen.
+
+- Danach im Testsystem: alle Benutzer, Rollen, Einstellungen, Wiki-Einträge und Kundendaten
+  der Kundenzentrale. **Neu einzutragen** (anderer Schlüsselbund): die Odoo-Testdatenbank
+  samt ihrem API-Key, Zugangsdaten der Outlook-Anbindung, Einkaufsstaffel des Margenrechners.
+  Der API-Key des echten Odoo gehört **nicht** ins Testsystem — es liest seit 03.12.2026 nur
+  aus der Odoo-Testdatenbank.
+  **Dateien kommen nicht mit** — Vorlagen nach `E:\Kundenzentrale-Test-Daten\Ablage\Vorlagen`
+  kopieren.
+- Das Skript überschreibt nur eine Datenbank mit „Test“ im Namen, und nur die, die das
+  Testsystem im angegebenen Ordner laut `appsettings.Production.json` benutzt.
+- **Reihenfolge:** Im Testsystem muss mindestens der Programmstand der Kundenzentrale
+  laufen (sonst kennt es das Datenbankschema nicht) — im Zweifel vorher
+  `veroeffentlichen.ps1 -Ziel Test`.
+- Stand 03.12.2026: gegen LocalDB geprobt (neues und vorhandenes Ziel, Konten,
+  Abbruchfälle) und am selben Tag von MP auf RS-W2019-01 ausgeführt — das Testsystem
+  zeigt danach 10 Benutzer und die Einstellungen der Kundenzentrale.
+- **Achtung, Anzeige nach dem Auffrischen:** Geheimnisse stehen im Testsystem als
+  „gesetzt <Datum>“ da (der verschlüsselte Wert kam mit der Kopie), sind dort aber nicht
+  lesbar — z. B. meldet „Mahnstatus prüfen“ weiter „Odoo-Zugangsdaten unvollständig“, bis
+  die Odoo-Testdatenbank im Testsystem neu eingetragen ist.
+
+#### Alle 14 Tage: neue Odoo-Testdatenbank — alle drei Testbestände neu ziehen
+
+Odoo stellt eine Testdatenbank nur 14 Tage bereit. Die nächste ist wieder eine Kopie des
+echten Odoo: Was das Testsystem in die alte geschrieben hat (Kundennummern, Ansprechpartner,
+Zahlungen, Anfragen), ist dort weg — in `Kundenzentrale_Test` und `CRM_Test` stünde es aber
+noch. Deshalb fängt mit jeder neuen Odoo-Testdatenbank auch das Testsystem neu an
+(MP 03.12.2026). Alle drei Bestände am selben Tag ziehen:
+
+1. In Odoo die neue Testdatenbank erzeugen.
+2. Auf dem Server `testdaten-auffrischen.ps1` starten — `Kundenzentrale_Test` wird eine Kopie
+   von `Kundenzentrale`.
+3. `CRM_Test` neu aus `CRM` kopieren und darin `sql/altes-crm/Kundenzentrale-Prozeduren.sql`
+   und `Kundenzentrale-Recht.sql` ausführen (das Schema `Kundenzentrale` kommt mit der Kopie
+   nicht mit, solange es im echten CRM nicht eingerichtet ist).
+4. Im Testsystem unter Administration → Odoo → Odoo-Testdatenbank Adresse, Datenbank, Benutzer
+   und API-Key der neuen Datenbank eintragen, Schreibziel „Test“. Erst jetzt liest das
+   Testsystem wieder aus Odoo; auch die Verweise „in Odoo ↗“ zeigen dann in die neue Datenbank.
+5. Unter „Zahlungen“ → „Jetzt abgleichen“ (die Zahlungslage für die Warnung in der Akte ist
+   nach dem Auffrischen leer).
+6. Bei Bedarf unter Administration → Odoo die Daten übernehmen — das gleicht aus, was im
+   echten Odoo seit dem letzten Import der Kundenzentrale dazugekommen ist.
+
+Was dabei verloren geht, ist gewollt: alles, was im Testsystem ausprobiert wurde. Was bleibt:
+Programmstand, `appsettings.Production.json`, Dateien der Test-Ablage und die eigene Ansicht
+der Akte, soweit sie auch im Echtbetrieb gespeichert ist.
+
+Von Hand (falls das Skript nicht zur Verfügung steht):
 
 ```sql
 ALTER DATABASE Kundenzentrale_Test SET SINGLE_USER WITH ROLLBACK IMMEDIATE;

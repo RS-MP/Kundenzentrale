@@ -28,6 +28,12 @@ Aufgaben, Timeline, Angebote/CRM, Tickets und schlanke Fakturierung.
   Bereich, Dashboard, Odoo-Vorschlagsliste, Vorlagen-Editor; zum Abstimmen mit
   den Bereichen): https://claude.ai/artifact/1yxgF5FRxaoQ5N1bVGE6Xb
 
+- **Kundenakte Lagebild** 12/2026 (`mockup/akte-lagebild.html`, Entwurf zu
+  FEEDBACK.md Nr. 25: Warnungen und „Lage“ je Bereich fest oben, „Offen bei diesem
+  Kunden“, Verlauf mit Bereichsfilter, feste Leiste mit Sprungmarken und Knöpfen;
+  Umschalter Heute/Vorschlag; von MP am 2026-12-03 entschieden und am selben Tag
+  in der App umgesetzt — Stand der Diskussion, nicht weiterpflegen): https://claude.ai/artifact/3fK4QfFHYPFig7Nvz9gfkG
+
 Bei Updates aus diesem Projekt die jeweilige URL als `url`-Parameter an das
 Artifact-Tool übergeben, sonst entsteht eine neue URL.
 

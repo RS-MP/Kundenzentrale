@@ -22,9 +22,31 @@ public class TestsystemSchutzTests
     [Fact]
     public void Ersatz_stellt_fremdes_Verzeichnis_auf_den_Unterordner_der_Wurzel_um() =>
         Assert.Equal(
-            Path.Combine(Wurzel, "Erzeugt"),
+            Path.Combine(Wurzel, "Vertragsablage", "Erzeugt"),
             TestsystemSchutz.Ersatz(EinstellungsSchluessel.VertragserzeugungZielverzeichnis,
                 @"\\RS-W2019-01\Kunden Archiv\2_Wartungsverträge", Wurzel));
+
+    /// <summary>
+    /// Fehler vom 03.12.2026: Nach dem Auffrischen aus dem Echtbetrieb lagen Vertragsablage und
+    /// Zielverzeichnis nebeneinander — „Vertrag aus Vorlage“ meldete „Das Zielverzeichnis liegt
+    /// außerhalb des Vertragsablage-Verzeichnisses“.
+    /// </summary>
+    [Fact]
+    public void Zielverzeichnis_neben_der_Vertragsablage_wandert_hinein()
+    {
+        var ablage = Path.Combine(Wurzel, "Vertragsablage");
+
+        Assert.Equal(Path.Combine(ablage, "Erzeugt"),
+            TestsystemSchutz.ZielverzeichnisErsatz(Path.Combine(Wurzel, "Erzeugt"), ablage));
+        Assert.Null(TestsystemSchutz.ZielverzeichnisErsatz(Path.Combine(ablage, "Erzeugt"), ablage));
+        Assert.Null(TestsystemSchutz.ZielverzeichnisErsatz(Path.Combine(ablage, "2026", "Verträge"), ablage));
+        Assert.Null(TestsystemSchutz.ZielverzeichnisErsatz("", ablage));
+        Assert.Null(TestsystemSchutz.ZielverzeichnisErsatz(Path.Combine(Wurzel, "Erzeugt"), ""));
+        // Die Regel des Starts und die Nachkorrektur führen zum selben Ordner
+        Assert.Equal(TestsystemSchutz.Ersatz(EinstellungsSchluessel.VertragserzeugungZielverzeichnis, @"\\server\archiv\x", Wurzel),
+            TestsystemSchutz.ZielverzeichnisErsatz(Path.Combine(Wurzel, "Erzeugt"),
+                TestsystemSchutz.Ersatz(EinstellungsSchluessel.VertragsablageVerzeichnis, @"\\server\archiv", Wurzel)));
+    }
 
     [Fact]
     public void Ersatz_leert_ein_Signatur_Zertifikat_ausserhalb_der_Wurzel() =>

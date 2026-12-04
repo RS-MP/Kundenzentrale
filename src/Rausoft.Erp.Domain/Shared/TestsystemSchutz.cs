@@ -15,11 +15,26 @@ public static class TestsystemSchutz
         [EinstellungsSchluessel.VertragsablageVerzeichnis] = "Vertragsablage",
         [EinstellungsSchluessel.DokumentablageVerzeichnis] = "Dokumentablage",
         [EinstellungsSchluessel.VorlagenVerzeichnis] = "Vorlagen",
-        [EinstellungsSchluessel.VertragserzeugungZielverzeichnis] = "Erzeugt",
+        // Erzeugte Verträge müssen IN der Vertragsablage liegen (Viewer, Registrierung) — nicht daneben
+        [EinstellungsSchluessel.VertragserzeugungZielverzeichnis] = Path.Combine("Vertragsablage", ErzeugtOrdner),
         [EinstellungsSchluessel.VertraulicheAblageVerzeichnis] = "Vertraulich",
         [EinstellungsSchluessel.PreislisteVerzeichnis] = "Preisliste",
         [EinstellungsSchluessel.ZahlungenEingangVerzeichnis] = "Kontoauszuege",
     };
+
+    private const string ErzeugtOrdner = "Erzeugt";
+
+    /// <summary>
+    /// Das Zielverzeichnis für erzeugte Verträge muss in der Vertragsablage liegen — sonst lehnt
+    /// „Vertrag aus Vorlage“ ab. Bis 03.12.2026 stellte das Testsystem beide nebeneinander unter
+    /// die Wurzel; ein so umgestelltes Ziel liegt zwar in der Test-Ablage, aber außerhalb der
+    /// Vertragsablage. <c>null</c> = der Wert passt (oder eines von beiden ist nicht eingerichtet).
+    /// </summary>
+    public static string? ZielverzeichnisErsatz(string? zielverzeichnis, string? vertragsablage) =>
+        string.IsNullOrWhiteSpace(zielverzeichnis) || string.IsNullOrWhiteSpace(vertragsablage)
+        || LiegtUnter(zielverzeichnis, vertragsablage)
+            ? null
+            : Path.Combine(vertragsablage.Trim(), ErzeugtOrdner);
 
     /// <summary>Gilt die Einstellung als Pfad (Verzeichnis oder Datei), der im Testsystem geprüft wird?</summary>
     public static bool IstPfadEinstellung(string schluessel) =>

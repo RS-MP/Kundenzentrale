@@ -11,7 +11,7 @@ namespace Rausoft.Erp.Api.Controllers;
 
 [ApiController]
 [Route("api/vertraege")]
-public class VertraegeController(
+public partial class VertraegeController(
     ErpDbContext db, NummernkreisDienst nummernkreis, Dienste.PdfDienst pdfDienst,
     Dienste.AngemeldeterMitarbeiter angemeldet)
     : ControllerBase
@@ -27,7 +27,59 @@ public class VertraegeController(
     {
         seite = Math.Max(1, seite);
         proSeite = Math.Clamp(proSeite, 1, MaxProSeite);
+        var gefiltert = await GefiltertAsync(suche, status, bestandteil, kundeId, partnerId, filter, ct);
+        var eintraege = gefiltert.Skip((seite - 1) * proSeite).Take(proSeite).ToList();
+        return Ok(new SeitenErgebnis<VertragListenEintrag>(eintraege, gefiltert.Count, seite, proSeite));
+    }
 
+    /// <summary>
+    /// Vertragsliste je Kunde (MP 04.12.2026): ein Block je Vertragspartei, nach Namen sortiert
+    /// (bei „Ende in 90 Tagen“ nach dem frühesten Ende). Geblättert wird nach Parteien, damit ein
+    /// Kunde nie über zwei Seiten zerfällt. Dieselben Filter wie die Einzelliste.
+    /// </summary>
+    [HttpGet("je-kunde")]
+    public async Task<ActionResult<SeitenErgebnis<VertragKundenGruppe>>> JeKunde(
+        [FromQuery] string? suche, [FromQuery] string? status, [FromQuery] string? bestandteil,
+        [FromQuery] string? filter, [FromQuery] int seite = 1, [FromQuery] int proSeite = 25,
+        CancellationToken ct = default)
+    {
+        seite = Math.Max(1, seite);
+        proSeite = Math.Clamp(proSeite, 1, MaxProSeite);
+        var gefiltert = await GefiltertAsync(suche, status, bestandteil, null, null, filter, ct);
+        var gruppen = gefiltert
+            .GroupBy(v => (v.KundeId, PartnerId: v.KundeId is null ? v.PartnerId : null))
+            .Select(g => new { g.Key, Erster = g.First(), Vertraege = g.ToList() });
+        gruppen = filter == "ende90"
+            ? gruppen.OrderBy(g => g.Vertraege.Min(v => v.NaechstesEnde))
+            : gruppen.OrderBy(g => g.Erster.KundeName, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.Erster.Kundennummer);
+        var alle = gruppen.ToList();
+        var seiteGruppen = alle.Skip((seite - 1) * proSeite).Take(proSeite).ToList();
+
+        // Wie viele Verträge die Partei insgesamt hat — für „+ n weitere, vom Filter ausgeblendet“
+        var kunden = seiteGruppen.Where(g => g.Key.KundeId is not null).Select(g => g.Key.KundeId!.Value).ToList();
+        var partner = seiteGruppen.Where(g => g.Key.PartnerId is not null).Select(g => g.Key.PartnerId!.Value).ToList();
+        var jeKunde = await db.Vertraege.AsNoTracking()
+            .Where(v => v.HauptvertragId == null && v.KundeId != null && kunden.Contains(v.KundeId.Value))
+            .GroupBy(v => v.KundeId!.Value).Select(g => new { g.Key, Anzahl = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Anzahl, ct);
+        var jePartner = await db.Vertraege.AsNoTracking()
+            .Where(v => v.HauptvertragId == null && v.KundeId == null && v.PartnerId != null && partner.Contains(v.PartnerId.Value))
+            .GroupBy(v => v.PartnerId!.Value).Select(g => new { g.Key, Anzahl = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Anzahl, ct);
+
+        var eintraege = seiteGruppen.Select(g => new VertragKundenGruppe(
+            g.Key.KundeId, g.Key.PartnerId, g.Erster.KundeName, g.Erster.Kundennummer,
+            Math.Max(g.Vertraege.Count,
+                g.Key.KundeId is { } k ? jeKunde.GetValueOrDefault(k)
+                : g.Key.PartnerId is { } p ? jePartner.GetValueOrDefault(p) : 0),
+            g.Vertraege)).ToList();
+        return Ok(new SeitenErgebnis<VertragKundenGruppe>(eintraege, alle.Count, seite, proSeite));
+    }
+
+    /// <summary>Alle Verträge, die zu Suche und Filtern passen, in Listenreihenfolge — Anhänge unter ihrem Hauptvertrag.</summary>
+    private async Task<List<VertragListenEintrag>> GefiltertAsync(
+        string? suche, string? status, string? bestandteil, int? kundeId, int? partnerId, string? filter, CancellationToken ct)
+    {
         var query = db.Vertraege.AsNoTracking();
 
         if (kundeId is not null)
@@ -92,18 +144,13 @@ public class VertraegeController(
             _ => berechnet,
         };
 
-        var gefiltert = (filter == "ende90"
+        return (filter == "ende90"
                 ? berechnet.OrderBy(v => v.Ende)
                 : berechnet.OrderBy(v => v.Vertragsnummer, StringComparer.OrdinalIgnoreCase))
-            .ToList();
-
-        var eintraege = gefiltert
-            .Skip((seite - 1) * proSeite)
-            .Take(proSeite)
             .Select(v => new VertragListenEintrag(
                 v.Id, v.Vertragsnummer, v.KundeId, v.KundeName, v.Kundennummer,
                 StatusText(v.Status), v.Beginn, v.Ende,
-                BestandteilZusammenfassung(v.Teile.Select(t => t.Typ).ToList()), AktuellerStand(Raenge(v.Teile)),
+                BestandteilZusammenfassung(v.Teile), AktuellerStand(Raenge(v.Teile)),
                 v.PartnerId, v.Kurzinfos, v.Bezeichnung,
                 DokumenteKurz(v.Teile, darfVertrauliche),
                 anhaengeVon[v.Id]
@@ -111,8 +158,6 @@ public class VertraegeController(
                     .Select(a => NachAnhang(a, darfVertrauliche))
                     .ToList()))
             .ToList();
-
-        return Ok(new SeitenErgebnis<VertragListenEintrag>(eintraege, gefiltert.Count, seite, proSeite));
     }
 
     // --- Zeilen für Liste, Anhänge und Auswahl ---------------------------------
@@ -182,7 +227,7 @@ public class VertraegeController(
 
     private static VertragAnhangEintrag NachAnhang(VertragZeile a, bool darfVertrauliche) => new(
         a.Id, a.Vertragsnummer, a.Bezeichnung,
-        BestandteilZusammenfassung(a.Teile.Select(t => t.Typ).ToList()), AktuellerStand(Raenge(a.Teile)),
+        BestandteilZusammenfassung(a.Teile), AktuellerStand(Raenge(a.Teile)),
         a.Kurzinfos, DokumenteKurz(a.Teile, darfVertrauliche));
 
     private static VertragVerweis NachVerweis(VertragZeile v, DateOnly heute) => new(
@@ -229,15 +274,24 @@ public class VertraegeController(
             roh.Count(v => v.Status == VertragsStatus.Gekuendigt)));
     }
 
-    /// <summary>Kompakte Zusammenfassung als Kürzel-Pills: „WV · NT ×2 · BE ×5" (Tooltip = voller Name).</summary>
-    private static List<BestandteilKurz> BestandteilZusammenfassung(List<BestandteilTyp> typen) =>
-        typen.GroupBy(t => t)
-            .OrderBy(g => Dienste.Dokumentarten.Rang(g.Key))
+    /// <summary>
+    /// Kompakte Zusammenfassung als Kürzel-Pills: „WV · NT ×2 · BE ×5" (Tooltip = voller Name).
+    /// Erst die Hauptdokumente, dann die Arten, die nur als Anlage vorkommen (MP 04.12.2026:
+    /// „erst der Hauptvertrag, dann die Anhänge“) — sonst stünde „AVV“ vor „NDA“.
+    /// </summary>
+    private static List<BestandteilKurz> BestandteilZusammenfassung(List<BestandteilZeile> teile)
+    {
+        var ids = teile.Select(t => t.Id).ToHashSet();
+        var hauptArten = teile.Where(t => t.GehoertZuId is not { } h || !ids.Contains(h)).Select(t => t.Typ).ToHashSet();
+        return teile.Select(t => t.Typ).GroupBy(t => t)
+            .OrderBy(g => hauptArten.Contains(g.Key) ? 0 : 1)
+            .ThenBy(g => Dienste.Dokumentarten.Rang(g.Key))
             .Select(g => new BestandteilKurz(
                 Dienste.Dokumentarten.Kuerzel(g.Key),
                 g.Count() == 1 ? Dienste.Dokumentarten.Name(g.Key) : $"{g.Count()} {Dienste.Dokumentarten.Mehrzahl(g.Key)}",
                 g.Count()))
             .ToList();
+    }
 
     // --- Reihenfolge der Dokumente (FEEDBACK Nr. 18) ---------------------------
 
@@ -277,10 +331,25 @@ public class VertraegeController(
             .SelectMany(g => Chronologisch(g).Select((t, i) => (t.Id, Nummer: i + 1)))
             .ToDictionary(x => x.Id, x => x.Nummer);
 
+    /// <summary>
+    /// Das jüngste datierte Dokument der Akte. Eine Anlage vom selben Tag wie ihr Hauptdokument
+    /// zählt dabei nicht für sich (MP 03.12.2026): Lizenzvertrag und AVV gehen zusammen zum Kunden —
+    /// der Stand der Akte ist dann der Lizenzvertrag, nicht „AVV“. Eine später nachgereichte Anlage
+    /// (z. B. ein neues Preisblatt) bleibt der jüngste Stand.
+    /// </summary>
+    private static BestandteilRang? Juengster(List<BestandteilRang> teile)
+    {
+        var juengster = Chronologisch(teile.Where(t => t.Stand is not null)).LastOrDefault();
+        return juengster?.GehoertZuId is { } hauptId
+               && teile.FirstOrDefault(t => t.Id == hauptId) is { } haupt && haupt.Stand == juengster.Stand
+            ? haupt
+            : juengster;
+    }
+
     /// <summary>Jüngstes datiertes Dokument der Akte, z. B. „Bestellung 3 · 08.09.2026".</summary>
     private static StandEintrag? AktuellerStand(List<BestandteilRang> teile)
     {
-        var juengster = Chronologisch(teile.Where(t => t.Stand is not null)).LastOrDefault();
+        var juengster = Juengster(teile);
         if (juengster is null)
             return null;
         var nummer = LaufendeNummern(teile).TryGetValue(juengster.Id, out var n) ? $" {n}" : "";
@@ -781,7 +850,8 @@ public class VertraegeController(
         return Ok(vorlagen
             .Where(v => v.Gueltig is not null && v.Vorlage.ErlaubtFuer(rollen))
             .Select(v => new VorlageAuswahl(v.Gueltig!.Id, v.Vorlage.Name, v.Gueltig.Nummer,
-                Dienste.Dokumentarten.Kuerzel(v.Vorlage.Typ), v.Gueltig.GueltigAb))
+                Dienste.Dokumentarten.Kuerzel(v.Vorlage.Typ), v.Gueltig.GueltigAb,
+                v.Vorlage.Id, v.Vorlage.Regel.ToString(), v.Vorlage.ProduktStichwort, v.Vorlage.AnlageZuVorlageId, v.Gueltig.IstPdf))
             .ToList());
     }
 
@@ -798,24 +868,39 @@ public class VertraegeController(
             return fehler;
         var v = vorbereitung!;
 
-        using var speicher = new MemoryStream();
-        await using (var quelle = System.IO.File.OpenRead(v.VorlagenPfad))
-            await quelle.CopyToAsync(speicher, ct);
-        var offene = Dienste.VorlagenDienst.Fuellen(speicher, v.Werte);
+        var offene = await OffenePlatzhalterAsync(v, ct);
+        var werte = VorschauWerte(v);
+        werte.Insert(0, new("Vorlage", v.VorlagenStand));
+        return Ok(new VorlagenVorschau(werte, v.Warnungen, offene));
+    }
 
+    private static List<VorschauWert> VorschauWerte(Vorbereitung v)
+    {
         var hauptsitz = v.Kunde.Adressen.FirstOrDefault(a => a.Typ == AdressTyp.Hauptsitz && a.Aktiv);
-        var werte = new List<VorschauWert>
-        {
-            new("Vorlage", v.VorlagenStand),
+        return
+        [
             new("Firma", v.Kunde.Firmenname),
             new("Kundennummer", v.Kunde.Kundennummer),
             new("Anschrift", hauptsitz is null ? "—" : $"{hauptsitz.Strasse}, {hauptsitz.Plz} {hauptsitz.Ort}".Trim(' ', ',')),
-            new("Angebot", v.AngebotsNummer ?? "—"),
+            new("Angebot", (v.AngebotsNummer ?? "—")
+                + (v.AngebotsDatum is { } tag
+                    ? $" vom {tag:dd.MM.yyyy}{(v.DatumVonHand ? " (Datum von Hand)" : "")}"
+                    : v.AngebotsNummer is null ? "" : " (ohne Datum)")),
             new("Ansprechpartner", v.Ansprechpartner?.Anzeigename() ?? "—"),
             new("Briefanrede", v.Werte["{{Briefanrede}}"]),
             new("Datum", v.Werte["{{Datum}}"]),
-        };
-        return Ok(new VorlagenVorschau(werte, v.Warnungen, offene));
+        ];
+    }
+
+    /// <summary>Platzhalter, die nach dem Füllen im Dokument stehen blieben; ein fertiges PDF hat keine.</summary>
+    private static async Task<List<string>> OffenePlatzhalterAsync(Vorbereitung v, CancellationToken ct)
+    {
+        if (v.Version.IstPdf)
+            return [];
+        using var speicher = new MemoryStream();
+        await using (var quelle = System.IO.File.OpenRead(v.VorlagenPfad))
+            await quelle.CopyToAsync(speicher, ct);
+        return Dienste.VorlagenDienst.Fuellen(speicher, v.Werte);
     }
 
     /// <summary>
@@ -827,117 +912,265 @@ public class VertraegeController(
     [HttpPost("aus-vorlage")]
     public async Task<ActionResult<VorlagenErgebnis>> AusVorlage(VertragAusVorlage anlage, CancellationToken ct)
     {
+        var (ergebnis, fehler) = await PaketErzeugenAsync(
+            new VertragspaketAnlage(anlage.KundeId, [anlage.VorlagenVersionId], anlage.AboId, anlage.AnsprechpartnerId, anlage.AngebotsDatum), ct);
+        return fehler ?? Ok(ergebnis!.Vertraege[0]);
+    }
+
+    // --- Vertragspaket: mehrere Vorlagen in einem Schritt (MP 03.12.2026) -----------------
+
+    private const int MaxPaket = 10;
+
+    /// <summary>
+    /// Vorschau für „Das bekommt der Kunde“: die eingesetzten Werte, je Vorlage wohin sie kommt
+    /// (eigene Vertragsakte oder Anlage) und was offen bliebe — ohne etwas abzulegen.
+    /// </summary>
+    [HttpPost("aus-vorlagen/vorschau")]
+    public async Task<ActionResult<VertragspaketVorschau>> PaketVorschau(VertragspaketAnlage anlage, CancellationToken ct)
+    {
+        var (teile, fehler) = await PaketVorbereitenAsync(anlage, ct);
+        if (fehler is not null)
+            return fehler;
+        var warnungen = teile!.SelectMany(t => t.Warnungen).Distinct().ToList();
+        var zeilen = new List<VertragspaketTeil>();
+        foreach (var t in teile!)
+        {
+            var haupt = HauptIm(t, teile);
+            // Als Anlage gedacht, der Hauptvertrag ist aber nicht dabei: dann eigene Akte — das soll man vorher sehen
+            if (haupt is null && t.Version.Vorlage!.Regel == VorlagenRegel.AnlageZu)
+                warnungen.Add($"„{t.Version.Vorlage.Name}“ ist als Anlage gedacht, der zugehörige Vertrag ist aber nicht angehakt — sie bekommt eine eigene Vertragsakte.");
+            zeilen.Add(new VertragspaketTeil(t.Version.Id, t.VorlagenStand,
+                haupt is null ? "eigene Vertragsakte" : $"Anlage zu „{haupt.Version.Vorlage!.Name}“ — in dessen Vertragsakte",
+                t.Version.IstPdf, await OffenePlatzhalterAsync(t, ct),
+                MailAnhangName.Fuer(t.Version.Vorlage!.Name, "Vertrag.pdf")));
+        }
+        return Ok(new VertragspaketVorschau(VorschauWerte(teile[0]), warnungen, zeilen));
+    }
+
+    /// <summary>
+    /// Das Dokument, wie es der Kunde bekäme — zum Ansehen vor dem Erstellen (MP 03.12.2026). Es wird
+    /// nichts abgelegt, keine Vertragsnummer vergeben und nichts signiert; ein fertiges PDF kommt so,
+    /// wie es freigegeben ist.
+    /// </summary>
+    [HttpPost("aus-vorlagen/vorschau-pdf")]
+    public async Task<IActionResult> PaketVorschauPdf(VertragAusVorlage anlage, CancellationToken ct)
+    {
         var (vorbereitung, fehler) = await VorbereitenAsync(anlage, ct);
         if (fehler is not null)
             return fehler;
-        var v = vorbereitung!;
-        var kunde = v.Kunde;
+        var (dokument, dokumentFehler) = await DokumentErzeugenAsync(vorbereitung!, "Vorschau", anlage.AboId, ct, vorschau: true);
+        if (dokument is null)
+            return BadRequest(dokumentFehler);
+        Response.Headers.CacheControl = "no-store";
+        return File(dokument.Pdf, "application/pdf");
+    }
 
-        // Vorlage füllen
+    /// <summary>
+    /// Erzeugt alle angehakten Vorlagen in einem Schritt: je Vertrag eine Vertragsakte (Entwurf),
+    /// Anlagen (z. B. der AVV) als Bestandteil in der Akte ihres Hauptvertrags. Alles oder nichts.
+    /// </summary>
+    [HttpPost("aus-vorlagen")]
+    public async Task<ActionResult<VertragspaketErgebnis>> Paket(VertragspaketAnlage anlage, CancellationToken ct)
+    {
+        var (ergebnis, fehler) = await PaketErzeugenAsync(anlage, ct);
+        return fehler ?? Ok(ergebnis!);
+    }
+
+    /// <summary>Die Hauptvorlage im Paket, zu der <paramref name="teil"/> als Anlage gehört; <c>null</c> = eigene Vertragsakte.</summary>
+    private static Vorbereitung? HauptIm(Vorbereitung teil, List<Vorbereitung> teile) =>
+        teil.Version.Vorlage!.Regel == VorlagenRegel.AnlageZu && teil.Version.Vorlage.AnlageZuVorlageId is { } hauptId
+            ? teile.FirstOrDefault(h => h.Version.VorlageId == hauptId && !ReferenceEquals(h, teil))
+            : null;
+
+    private async Task<(List<Vorbereitung>? Teile, ActionResult? Fehler)> PaketVorbereitenAsync(
+        VertragspaketAnlage anlage, CancellationToken ct)
+    {
+        var ids = (anlage.VorlagenVersionIds ?? []).Distinct().ToList();
+        if (ids.Count == 0)
+            return (null, BadRequest("Bitte mindestens eine Vorlage anhaken."));
+        if (ids.Count > MaxPaket)
+            return (null, BadRequest($"Höchstens {MaxPaket} Vorlagen in einem Schritt."));
+        var teile = new List<Vorbereitung>();
+        foreach (var id in ids)
+        {
+            var (vorbereitung, fehler) = await VorbereitenAsync(
+                new VertragAusVorlage(anlage.KundeId, id, anlage.AboId, anlage.AnsprechpartnerId, anlage.AngebotsDatum), ct);
+            if (fehler is not null)
+                return (null, fehler);
+            teile.Add(vorbereitung!);
+        }
+        return (teile, null);
+    }
+
+    /// <summary>Das fertige Dokument einer Vorlage: PDF, bei Word-Vorlagen dazu die gefüllte Quelle.</summary>
+    private sealed record Dokument(byte[] Pdf, byte[]? Docx, List<string> Offene);
+
+    private async Task<(Dokument? Dokument, string? Fehler)> DokumentErzeugenAsync(
+        Vorbereitung v, string nummer, int? aboId, CancellationToken ct, bool vorschau = false)
+    {
+        if (v.Version.IstPdf)
+        {
+            // Fertiges PDF (z. B. AVV): unverändert beilegen — aber nur, wenn es noch der freigegebene Stand ist
+            var pdf = await System.IO.File.ReadAllBytesAsync(v.VorlagenPfad, ct);
+            var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pdf)).ToLowerInvariant();
+            return sha == v.Version.Sha256
+                ? (new Dokument(pdf, null, []), null)
+                : (null, $"Die eingefrorene Datei von „{v.VorlagenStand}“ wurde nach der Freigabe verändert — bitte unter „Vorlagen“ prüfen und neu freigeben.");
+        }
+
         using var speicher = new MemoryStream();
         await using (var quelle = System.IO.File.OpenRead(v.VorlagenPfad))
             await quelle.CopyToAsync(speicher, ct);
         var offene = Dienste.VorlagenDienst.Fuellen(speicher, v.Werte);
-        if (v.AngebotsNummer is null && anlage.AboId != 0)
+        if (v.AngebotsNummer is null && aboId != 0)
             offene.Add("Angebotsnummer (kein Angebot/Abo beim Kunden)");
-
-        // Nummer, Datenbank und Dateien gehören zusammen (SICHERHEIT.md N3): Die Transaktion
-        // umfasst Nummernvergabe und Vertragsakte; die Dateien werden erst geschrieben, wenn
-        // die Datenbank sie annimmt, und bei einem Fehler vor dem Commit wieder entfernt.
-        // So bleiben weder verwaiste PDFs noch verbrauchte Vertragsnummern zurück.
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-        // Vertragsnummer vorab — sie steht in den PDF-Metadaten/der Signatur
-        var nummer = await nummernkreis.NaechsteNummerAsync("Vertrag", ct);
-
-        // Word → PDF (mit Metadaten, optional digital signiert — Stufe 1b)
-        byte[] pdfBytes;
         try
         {
-            pdfBytes = await pdfDienst.DocxZuPdfAsync(
-                speicher.ToArray(), nummer, v.VorlagenStand, kunde.Firmenname, ct);
+            // Word → PDF (mit Metadaten, optional digital signiert — Stufe 1b); die Vertragsnummer steht in den Metadaten
+            var pdf = await pdfDienst.DocxZuPdfAsync(speicher.ToArray(), nummer, v.VorlagenStand, v.Kunde.Firmenname, ct, vorschau);
+            return (new Dokument(pdf, speicher.ToArray(), offene), null);
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(ex.Message);
+            return (null, ex.Message);
+        }
+    }
+
+    private async Task<(VertragspaketErgebnis? Ergebnis, ActionResult? Fehler)> PaketErzeugenAsync(
+        VertragspaketAnlage anlage, CancellationToken ct)
+    {
+        var (teile, fehler) = await PaketVorbereitenAsync(anlage, ct);
+        if (fehler is not null)
+            return (null, fehler);
+        var kunde = teile![0].Kunde;
+
+        // Nummer, Datenbank und Dateien gehören zusammen (SICHERHEIT.md N3): Die Transaktion
+        // umfasst Nummernvergabe und alle Vertragsakten des Pakets; die Dateien werden erst
+        // geschrieben, wenn die Datenbank sie annimmt, und bei einem Fehler vor dem Commit wieder
+        // entfernt. So bleiben weder verwaiste PDFs noch verbrauchte Vertragsnummern zurück —
+        // und nie ein halbes Paket.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var dateien = new List<(string Pfad, byte[] Inhalt)>();
+        var vergeben = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Ablegen — Dateiname nach dem gewachsenen Ablage-Prinzip: <KundenNr>.pdf, bei Bestehen
+        // <KundenNr>-1.pdf usw.; die gefüllte .docx liegt als bearbeitbare Quelle gleichnamig daneben
+        // (registriert wird das PDF). Kundennummer kommt aus Odoo (ref) — vor dem Pfad bereinigen (SICHERHEIT.md N5)
+        var dateiBasis = Dateinamen.Sicher(kunde.Kundennummer, ersatz: $"kunde-{kunde.Id}");
+        string FreierPfad(string ordner)
+        {
+            var pfad = Path.Combine(ordner, dateiBasis + ".pdf");
+            for (var n = 1; vergeben.Contains(pfad) || System.IO.File.Exists(pfad)
+                 || System.IO.File.Exists(Path.ChangeExtension(pfad, ".docx")); n++)
+                pfad = Path.Combine(ordner, $"{dateiBasis}-{n}.pdf");
+            vergeben.Add(pfad);
+            return pfad;
         }
 
-        // Ablegen — Dateiname nach dem gewachsenen Ablage-Prinzip: <KundenNr>.pdf,
-        // bei Bestehen <KundenNr>-1.pdf usw.; die gefüllte .docx liegt als
-        // bearbeitbare Quelle gleichnamig daneben (registriert wird das PDF).
-        // Kundennummer kommt aus Odoo (ref) — vor dem Pfad bereinigen (SICHERHEIT.md N5)
-        var dateiBasis = Dateinamen.Sicher(kunde.Kundennummer, ersatz: $"kunde-{kunde.Id}");
-        var zielPfad = Path.Combine(v.ZielVoll, dateiBasis + ".pdf");
-        for (var n = 1; System.IO.File.Exists(zielPfad)
-             || System.IO.File.Exists(Path.ChangeExtension(zielPfad, ".docx")); n++)
-            zielPfad = Path.Combine(v.ZielVoll, $"{dateiBasis}-{n}.pdf");
-        var docxPfad = Path.ChangeExtension(zielPfad, ".docx");
-        var pruefsumme = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pdfBytes)).ToLowerInvariant();
-
-        // Vertragsakte (Entwurf) + Bestandteil + Dokumentversion
-        var vertrag = new Vertrag
+        Vertragsbestandteil Bestandteil(Vorbereitung v, Vertrag vertrag, Dokument dokument, string zielPfad)
         {
-            Vertragsnummer = nummer,
-            KundeId = kunde.Id,
-            // Neue Akte: Vorlagenname als Bezeichnung vorbelegen — danach frei änderbar
-            Bezeichnung = VertragsGruppe.BezeichnungBereinigen(v.Version.Vorlage!.Name),
-            Status = VertragsStatus.Entwurf,
-            Beginn = DateOnly.FromDateTime(DateTime.Today),
-            Notiz = $"Aus Vorlage „{v.VorlagenStand}“ erstellt"
-                + (v.AngebotsNummer is null ? "" : $" zu Angebot {v.AngebotsNummer}")
-                + " — nach Unterschrift Status und Laufzeit pflegen.",
-        };
-        vertrag.Bestandteile.Add(new Vertragsbestandteil
-        {
-            Typ = v.Version.Vorlage!.Typ,
-            Titel = v.Version.Vorlage.Name,
-            Vertrag = vertrag,
-            Dokumentdatum = DateOnly.FromDateTime(DateTime.Today),
-            DokumentdatumQuelle = DokumentdatumQuelle.Erzeugt,
-            Folge = DokumentdatumErkennung.Folge(zielPfad),
-            Dokumente =
+            dateien.Add((zielPfad, dokument.Pdf));
+            if (dokument.Docx is not null)
+                dateien.Add((Path.ChangeExtension(zielPfad, ".docx"), dokument.Docx));
+            return new Vertragsbestandteil
             {
-                new Vertragsdokument
+                Typ = v.Version.Vorlage!.Typ,
+                Titel = v.Version.Vorlage.Name,
+                Vertrag = vertrag,
+                Dokumentdatum = DateOnly.FromDateTime(DateTime.Today),
+                DokumentdatumQuelle = DokumentdatumQuelle.Erzeugt,
+                Folge = DokumentdatumErkennung.Folge(zielPfad),
+                Dokumente =
                 {
-                    Version = 1,
-                    Dateipfad = zielPfad,
-                    DateinameOriginal = Path.GetFileName(zielPfad),
-                    Sha256 = pruefsumme,
-                    ErstelltAm = DateTime.UtcNow,
-                    ErstelltVonId = v.MitarbeiterId,
-                    // Vorlagen-Stand am Dokument: welcher Kunde hat welche Version bekommen
-                    VorlagenVersionId = v.Version.Id,
+                    new Vertragsdokument
+                    {
+                        Version = 1,
+                        Dateipfad = zielPfad,
+                        DateinameOriginal = Path.GetFileName(zielPfad),
+                        Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(dokument.Pdf)).ToLowerInvariant(),
+                        ErstelltAm = DateTime.UtcNow,
+                        ErstelltVonId = v.MitarbeiterId,
+                        // Vorlagen-Stand am Dokument: welcher Kunde hat welche Version bekommen
+                        VorlagenVersionId = v.Version.Id,
+                    },
                 },
-            },
-        });
-        db.Vertraege.Add(vertrag);
-        await db.SaveChangesAsync(ct);
+            };
+        }
 
-        await VerlaufAsync(kunde.Id,
-            $"Vertrag {nummer} aus Vorlage „{v.VorlagenStand}“ erstellt", null, vertrag.Id, ct);
-        await db.SaveChangesAsync(ct);
+        var ergebnisse = new List<VorlagenErgebnis>();
+        var anlagenTexte = new List<string>();
+        foreach (var v in teile.Where(t => HauptIm(t, teile) is null))
+        {
+            // Vertragsnummer vorab — sie steht in den PDF-Metadaten/der Signatur
+            var nummer = await nummernkreis.NaechsteNummerAsync("Vertrag", ct);
+            var (dokument, dokumentFehler) = await DokumentErzeugenAsync(v, nummer, anlage.AboId, ct);
+            if (dokument is null)
+                return (null, BadRequest(dokumentFehler));
+            var zielPfad = FreierPfad(v.ZielVoll);
+            var offene = dokument.Offene.ToList();
+
+            // Vertragsakte (Entwurf) + Bestandteil + Dokumentversion
+            var vertrag = new Vertrag
+            {
+                Vertragsnummer = nummer,
+                KundeId = kunde.Id,
+                // Neue Akte: Vorlagenname als Bezeichnung vorbelegen — danach frei änderbar
+                Bezeichnung = VertragsGruppe.BezeichnungBereinigen(v.Version.Vorlage!.Name),
+                Status = VertragsStatus.Entwurf,
+                Beginn = DateOnly.FromDateTime(DateTime.Today),
+                Notiz = $"Aus Vorlage „{v.VorlagenStand}“ erstellt"
+                    + (v.AngebotsNummer is null ? "" : $" zu Angebot {v.AngebotsNummer}")
+                    + (v.AngebotsDatum is { } tag ? $" vom {tag:dd.MM.yyyy}{(v.DatumVonHand ? " (Datum von Hand eingetragen)" : "")}" : "")
+                    + " — nach Unterschrift Status und Laufzeit pflegen.",
+            };
+            var hauptTeil = Bestandteil(v, vertrag, dokument, zielPfad);
+            vertrag.Bestandteile.Add(hauptTeil);
+
+            // Anlagen (z. B. der AVV): eigener Bestandteil in derselben Akte, am Hauptbestandteil hängend
+            var anlagen = teile.Where(t => ReferenceEquals(HauptIm(t, teile), v)).ToList();
+            foreach (var a in anlagen)
+            {
+                var (anlageDokument, anlageFehler) = await DokumentErzeugenAsync(a, nummer, anlage.AboId, ct);
+                if (anlageDokument is null)
+                    return (null, BadRequest(anlageFehler));
+                var teil = Bestandteil(a, vertrag, anlageDokument, FreierPfad(a.ZielVoll));
+                teil.GehoertZu = hauptTeil;
+                vertrag.Bestandteile.Add(teil);
+                offene.AddRange(anlageDokument.Offene.Select(o => $"{a.Version.Vorlage!.Name}: {o}"));
+                anlagenTexte.Add($"{a.VorlagenStand} → Anlage in {nummer}");
+            }
+            db.Vertraege.Add(vertrag);
+            await db.SaveChangesAsync(ct);
+
+            await VerlaufAsync(kunde.Id,
+                $"Vertrag {nummer} aus Vorlage „{v.VorlagenStand}“ erstellt"
+                + (anlagen.Count == 0 ? "" : $", mit Anlage {string.Join(", ", anlagen.Select(a => $"„{a.VorlagenStand}“"))}"),
+                null, vertrag.Id, ct);
+            await db.SaveChangesAsync(ct);
+            ergebnisse.Add(new VorlagenErgebnis(vertrag.Id, nummer, Path.GetFileName(zielPfad), offene));
+        }
 
         try
         {
-            await System.IO.File.WriteAllBytesAsync(zielPfad, pdfBytes, ct);
-            await System.IO.File.WriteAllBytesAsync(docxPfad, speicher.ToArray(), ct);
+            foreach (var (pfad, inhalt) in dateien)
+                await System.IO.File.WriteAllBytesAsync(pfad, inhalt, ct);
             await tx.CommitAsync(ct);
         }
         catch
         {
             // Datenbank rollt beim Dispose der Transaktion zurück — die Dateien müssen wir selbst entfernen
-            foreach (var pfad in new[] { zielPfad, docxPfad })
+            foreach (var (pfad, _) in dateien)
                 try { if (System.IO.File.Exists(pfad)) System.IO.File.Delete(pfad); } catch (IOException) { }
             throw;
         }
 
-        return Ok(new VorlagenErgebnis(vertrag.Id, nummer, Path.GetFileName(zielPfad), offene));
+        return (new VertragspaketErgebnis(ergebnisse, anlagenTexte), null);
     }
 
     private sealed record Vorbereitung(
         VorlagenVersion Version, string VorlagenStand, Kunde Kunde, string VorlagenPfad, string ZielVoll,
         int MitarbeiterId, string? AngebotsNummer, Ansprechpartner? Ansprechpartner,
-        Dictionary<string, string> Werte, List<string> Warnungen);
+        Dictionary<string, string> Werte, List<string> Warnungen, DateOnly? AngebotsDatum = null, bool DatumVonHand = false);
 
     /// <summary>
     /// Gemeinsame Prüfungen und Werte für Vorschau und Erzeugung — so zeigt die
@@ -1000,23 +1233,37 @@ public class VertraegeController(
         // (Odoo-Abo im Entwurf), sonst laufendes Abo; 0 = bewusst ohne
         var angebote = db.Abos.Where(a => a.KundeId == kunde.Id);
         string? angebotsNummer;
+        // Angebotsdatum aus Odoo (date_order) — für {{Angebotsdatum}} (MP 03.12.2026)
+        DateOnly? angebotsDatum = null;
         if (anlage.AboId == 0)
             angebotsNummer = null;
         else if (anlage.AboId is { } aboId)
         {
-            angebotsNummer = await angebote.Where(a => a.Id == aboId).Select(a => a.Nummer).FirstOrDefaultAsync(ct);
-            if (angebotsNummer is null)
+            var gewaehlt = await angebote.Where(a => a.Id == aboId)
+                .Select(a => new { a.Nummer, a.Auftragsdatum }).FirstOrDefaultAsync(ct);
+            if (gewaehlt is null)
                 return (null, BadRequest("Das gewählte Angebot gehört nicht zu diesem Kunden."));
+            (angebotsNummer, angebotsDatum) = (gewaehlt.Nummer, gewaehlt.Auftragsdatum);
         }
         else
         {
-            angebotsNummer = await angebote
+            var neuestes = await angebote
                 .Where(a => a.Status == Domain.Subscriptions.AboStatus.Entwurf
                     || a.Status == Domain.Subscriptions.AboStatus.Laufend)
                 .OrderBy(a => a.Status)          // Entwurf (= Angebot) vor Laufend
                 .ThenByDescending(a => a.Id)     // neuestes zuerst
-                .Select(a => a.Nummer)
+                .Select(a => new { a.Nummer, a.Auftragsdatum })
                 .FirstOrDefaultAsync(ct);
+            (angebotsNummer, angebotsDatum) = (neuestes?.Nummer, neuestes?.Auftragsdatum);
+        }
+        // Von Hand gesetzt (MP 03.12.2026): hat Vorrang — etwa solange der Import das Datum noch nicht geholt hat
+        var datumVonHand = false;
+        if (anlage.AngebotsDatum is { } vonHand)
+        {
+            if (vonHand.Year < 2000 || vonHand > DateOnly.FromDateTime(DateTime.Today).AddDays(31))
+                return (null, BadRequest("Das Angebotsdatum ist nicht plausibel — bitte prüfen."));
+            datumVonHand = vonHand != angebotsDatum;
+            angebotsDatum = vonHand;
         }
 
         // Ansprechpartner für Anrede/Name: gewählter, sonst Hauptansprechpartner
@@ -1043,17 +1290,39 @@ public class VertraegeController(
             warnungen.Add("Kein Angebot und kein laufendes Abo — im Vertrag steht „S0____“.");
         if (ansprechpartner is null)
             warnungen.Add("Kein Ansprechpartner — Anrede „Sehr geehrte Damen und Herren“.");
+        if (angebotsNummer is not null && angebotsDatum is null)
+            warnungen.Add($"Zum Angebot {angebotsNummer} ist kein Datum bekannt — „{{{{Angebotsdatum}}}}“ bliebe leer. "
+                          + "Oben bei „Angebotsdatum“ lässt es sich von Hand eintragen.");
 
         return (new Vorbereitung(version, vorlagenStand, kunde, vorlagenPfad, zielVoll, mitarbeiterId.Value,
-            angebotsNummer, ansprechpartner, PlatzhalterWerte(kunde, angebotsNummer, ansprechpartner), warnungen), null);
+            angebotsNummer, ansprechpartner, PlatzhalterWerte(kunde, angebotsNummer, ansprechpartner, angebotsDatum), warnungen,
+            angebotsDatum, datumVonHand), null);
     }
+
+    /// <summary>
+    /// Erfundene Werte für die Vorschau einer Vorlage vor der Freigabe (Seite „Vorlagen“): So sieht
+    /// Compliance, ob jeder Platzhalter erkannt und an der richtigen Stelle ersetzt wird. Bewusst
+    /// keine echten Kundendaten — und andere Werte als die Muster-Texte der alten Vorlage.
+    /// </summary>
+    internal static Dictionary<string, string> BeispielWerte() => PlatzhalterWerte(
+        new Kunde
+        {
+            Kundennummer = "12345",
+            Firmenname = "Beispielfirma AG",
+            UStIdNr = "DE123456789",
+            Adressen = { new Adresse { Typ = AdressTyp.Hauptsitz, Aktiv = true, Strasse = "Beispielweg 1", Plz = "70173", Ort = "Stuttgart" } },
+        },
+        "S01234",
+        new Ansprechpartner { Anrede = Anrede.Frau, Vorname = "Erika", Nachname = "Beispiel", Email = "erika.beispiel@beispielfirma.example" },
+        new DateOnly(DateTime.Today.Year, 1, 15));
 
     /// <summary>Alle Platzhalter, die die Vertragserzeugung kennt — für die Prüfung von Vorlagen vor der Freigabe.</summary>
     internal static IReadOnlyCollection<string> BekanntePlatzhalter { get; } =
-        PlatzhalterWerte(new Kunde { Kundennummer = "", Firmenname = "" }, null, null)
+        PlatzhalterWerte(new Kunde { Kundennummer = "", Firmenname = "" }, null, null, null)
             .Keys.Where(k => k.StartsWith("{{")).ToList();
 
-    private static Dictionary<string, string> PlatzhalterWerte(Kunde kunde, string? aboNummer, Ansprechpartner? ansprechpartner)
+    private static Dictionary<string, string> PlatzhalterWerte(Kunde kunde, string? aboNummer, Ansprechpartner? ansprechpartner,
+        DateOnly? angebotsDatum)
     {
         var hauptsitz = kunde.Adressen.FirstOrDefault(a => a.Typ == AdressTyp.Hauptsitz && a.Aktiv);
         return new Dictionary<string, string>
@@ -1070,6 +1339,8 @@ public class VertraegeController(
             ["{{Email}}"] = ansprechpartner?.Email ?? "",
             ["{{UStIdNr}}"] = kunde.UStIdNr ?? "",
             ["{{AboNummer}}"] = aboNummer ?? "",
+            // Datum des Angebots in Odoo (date_order); leer, wenn es keines gibt
+            ["{{Angebotsdatum}}"] = angebotsDatum?.ToString("dd.MM.yyyy") ?? "",
             ["{{Datum}}"] = DateTime.Today.ToString("dd.MM.yyyy"),
             // Muster-Texte der bestehenden Lizenzbedingungen-Vorlage
             ["Muster Straße 70"] = hauptsitz?.Strasse ?? "",
@@ -1196,7 +1467,7 @@ public class VertraegeController(
             .Select(b => new BestandteilRang(b.Id, b.Typ, b.Stand, b.Folge, b.GehoertZuId)).ToList();
         var nummern = LaufendeNummern(raenge);
         var stand = AktuellerStand(raenge);
-        var juengsterId = Chronologisch(raenge.Where(r => r.Stand is not null)).LastOrDefault()?.Id;
+        var juengsterId = Juengster(raenge)?.Id;
         var reihenfolge = Anzeigereihenfolge(raenge)
             .Select((r, i) => (r.Id, Position: i))
             .ToDictionary(x => x.Id, x => x.Position);

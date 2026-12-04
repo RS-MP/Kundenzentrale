@@ -17,10 +17,19 @@ public record VorlageEintrag(
     // Bereits freigegebene, aber erst künftig gültige Version (Stichtag)
     int? KommendeVersion,
     DateOnly? KommendeGueltigAb,
-    int Verwendungen);
+    int Verwendungen,
+    // Vertragspaket: wann die Vorlage vorbelegt ist (VertragsPaket.Regeln) und ob die gültige Version ein fertiges PDF ist
+    string Regel = VertragsPaket.Einzeln,
+    string? ProduktStichwort = null,
+    int? AnlageZuVorlageId = null,
+    bool IstPdf = false);
 
 /// <summary>Auswahlliste in der Kundenakte: aktuell gültige Version je aktiver, für die eigene Rolle freigegebener Vorlage.</summary>
-public record VorlageAuswahl(int VorlagenVersionId, string Name, int Version, string Kuerzel, DateOnly GueltigAb);
+/// <param name="Regel">Wann die Vorlage im Fenster schon angehakt ist (<see cref="VertragsPaket"/>).</param>
+/// <param name="IstPdf">Fertiges PDF — wird unverändert beigelegt.</param>
+public record VorlageAuswahl(int VorlagenVersionId, string Name, int Version, string Kuerzel, DateOnly GueltigAb,
+    int VorlageId = 0, string Regel = VertragsPaket.Einzeln, string? ProduktStichwort = null, int? AnlageZuVorlageId = null,
+    bool IstPdf = false);
 
 /// <summary>Entwurfsdatei im Vorlagen-Verzeichnis (Root, noch nicht freigegebener Stand).</summary>
 public record VorlagenEntwurf(string Dateiname, DateTime GeaendertAm);
@@ -37,7 +46,9 @@ public record VorlageFreigeben(
 public record VorlageAktivAenderung(bool Aktiv);
 
 /// <summary>Dokumentart und Nutzungsfreigabe einer Vorlage ändern (Compliance).</summary>
-public record VorlageEinstellungen(string Typ, List<string> ErlaubteRollen);
+/// <param name="Regel">Vertragspaket: „Einzeln“, „Immer“, „BeiProdukt“ (mit <paramref name="ProduktStichwort"/>) oder „AnlageZu“ (mit <paramref name="AnlageZuVorlageId"/>).</param>
+public record VorlageEinstellungen(string Typ, List<string> ErlaubteRollen,
+    string Regel = VertragsPaket.Einzeln, string? ProduktStichwort = null, int? AnlageZuVorlageId = null);
 
 /// <summary>Wer hat welchen Vorlagen-Stand bekommen (Auswertung je Vorlage).</summary>
 public record VorlagenVerwendung(

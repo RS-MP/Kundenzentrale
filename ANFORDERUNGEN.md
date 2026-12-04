@@ -120,6 +120,205 @@ aus mehreren Zeilen zusammensuchen.
 - **Offen:** nur mit erfundenen Daten geprüft. Rechnungen stehen nur drin, soweit der
   Chatter-Import sie als „gestellt/bezahlt“ liefert — das ist kein Offene-Posten-Stand aus der
   Buchhaltung. Die Vorgänge der Kundenzentrale (Bestellung → Teilaufgaben) sind noch nicht dabei.
+- **Seit 03.12.2026** steht der Kasten nicht mehr für sich: Offene Vorgänge sind Teil der Liste
+  „Offen bei diesem Kunden“, abgeschlossene lassen sich dort einblenden (nächster Abschnitt).
+
+### Kundenakte als Lagebild (Entscheidungen MP 03.12.2026)
+
+Die Akte war lang und verschachtelt geworden. Sie wird von **Vertrieb, Technik und Buchhaltung**
+genutzt — jeder Bereich soll sehen, was die anderen gerade mit dem Kunden tun (Beispiel MP: Die
+Technik erkennt in der Support-Sitzung, dass der Wartungsvertrag nicht bezahlt ist). Mockup
+`mockup/akte-lagebild.html`; MP hat alle zehn Punkte der Entscheidungsliste mit Ja entschieden.
+
+Aufbau von oben nach unten:
+
+1. **Kopf** — Name, Nummer, Merkmale, Server (unverändert).
+2. **Feste Leiste** — Sprungmarken mit Zahlen (Offen, Verlauf, Verträge, Ansprechpartner) und
+   **alle** Knöpfe zum Anlegen (E-Mail, Notiz/Telefonat, Aufgabe, Vereinbarung, Vorgang, Vertrag
+   aus Vorlage, Hinweis für alle). In den Blöcken stehen diese Knöpfe nicht mehr. Die Leiste
+   bleibt beim Scrollen oben stehen; dann zeigt sie rechts den Kunden und kurze Marken
+   („Zahlung offen“, „Sperre“, „Hinweis“), weil die Warnungen aus dem Blick sind. Im schmalen
+   Fenster steht schon die Navigation oben fest — dort scrollt die Leiste mit.
+3. **Warnungen** — fest oben, für alle gleich: Zahlung offen, Sperren, Hinweise für alle.
+4. **Lage** — eine Zeile je Bereich: was dort offen ist (Aufgaben; beim Vertrieb offene Angebote,
+   bei der Buchhaltung Rechnungen im Verzug) und der letzte Kontakt. Bereiche ohne Offenes und
+   ohne Kontakt in zwei Jahren erscheinen nicht. Ein Klick filtert den Verlauf auf den Bereich.
+   Welcher Bereich „Vertrieb“ bzw. „Buchhaltung“ ist, ergibt sich aus den Rollen seiner
+   Mitarbeiter, bei Gleichstand aus dem Namen (`BereichsAufgabe`).
+5. **Links:** „Offen bei diesem Kunden“ (Aufgaben, offene Vorgänge, Vereinbarungen in einer
+   Liste mit Filter; höchstens fünf Zeilen, Rest per Klick; Abgeschlossenes einblendbar; leer =
+   eine Zeile) und **Verlauf** (Zeitraum, Filter je Bereich, Kategorien, „Wer mit wem“ als
+   Filter). **Rechts** der Steckbrief wie bisher (Abo, Verträge, alle Ansprechpartner,
+   Stammdaten, Merkmale).
+
+**Ansicht je Benutzer:** Blöcke zuklappen und in ihrer Spalte umsortieren („Ansicht anpassen“),
+gespeichert am Mitarbeiter (`Mitarbeiter.AkteAnsicht`, Regeln `AkteAnsicht`), gilt für alle
+Kunden. Warnungen und Lage gehören bewusst **nicht** dazu — sonst schöbe ein Bereich die Sicht
+auf die anderen weg.
+
+**Zahlungswarnung** (MP: „ohne Betrag und wir warnen frühestens nach 30 Tagen Verzug bzw. wenn
+der Kunde in der Mahnung ist“):
+
+- Regel `ZahlungsWarnRegel`: älteste offene Rechnung mindestens 30 Tage über der Fälligkeit
+  **oder** gemahnt. Angezeigt werden Rechnungsnummer, Tage und Stand der Daten — nie ein Betrag.
+- Odoo führt die Rechnungen. Der **Abgleich** liest die offenen Rechnungen (nur lesend) und merkt
+  je Kunde die älteste Fälligkeit (Tabelle `Zahlungslagen`); die Akte wartet nie auf Odoo.
+  Produktiv stündlich im Takt der Kontoauszüge, sonst per Knopf „Jetzt abgleichen“ unter
+  „Zahlungen“ (Buchhaltung/Admin). Im Testsystem läuft nichts von selbst.
+- **Aussetzen:** Buchhaltung oder Admin können die Warnung für einen Kunden mit Grund und
+  Datum aussetzen (Ratenzahlung, strittige Rechnung). Für alle steht dann „Zahlungswarnung
+  ausgesetzt“ mit Grund; Aussetzen und Wiedereinschalten stehen im Verlauf. Hat der Kunde
+  bezahlt, entfällt die Aussetzung beim nächsten Abgleich von selbst.
+- **Gemahnt:** Odoo schreibt den Tag der letzten Mahnung an die Rechnung (`account.move`, Feld
+  `last_reminder`, „Last Reminder“ — per „Mahnstatus prüfen“ am 03.12.2026 gefunden). Der
+  Abgleich liest es mit; kennt eine Odoo-Datenbank das Feld nicht, zählt nur der Verzug, und
+  lässt es sich nicht lesen, sagt die Meldung des Abgleichs das.
+- **Geprüft im Testsystem gegen die Odoo-Testdatenbank vom 03.12.2026:** 68 offene Rechnungen,
+  9 Kunden mit Warnung; 8 davon gemahnt (Mahntage 14.10., 05.11., 24.11.2026), alle mit mehr
+  als 30 Tagen Verzug. **Offen:** Die Buchhaltung sollte an einem Fall bestätigen, dass „Last
+  Reminder“ wirklich der Tag ihrer Mahnung ist.
+
+**Testsystem liest aus der Odoo-Testdatenbank** (MP 03.12.2026: „Ja, umstellen“): Ein Testsystem
+der Kundenzentrale liest Odoo nur noch aus der Odoo-Testdatenbank — Importe, offene Rechnungen,
+Abgleiche, Analysen (`OdooImportDienst.VerbindenAsync`, Regel
+`OdooSchreibRegeln.LeseSperreTestsystem`). Es berührt das echte Odoo nicht, und der Live-Key
+wird dort nicht hinterlegt. Ohne eingerichtete oder mit abgelaufener Testdatenbank (14 Tage)
+liest es nichts; einen Rückfall auf das echte Odoo gibt es bewusst nicht. Das Produktivsystem
+liest unverändert über die Odoo-Anbindung.
+
+Auch die **Verweise „in Odoo ↗“** zeigen im Testsystem in die Odoo-Testdatenbank (MP: „So kann
+man nach dem Bearbeiten den Kunden in Odoo Test öffnen und sieht, was sich dort geändert hat“):
+Verlauf, Anhänge, Aufträge und Projekte unter „Angebote“ — und neu im Kopf der Akte ein Verweis
+auf den Kontakt („in Odoo ↗“, im Testsystem „in Odoo-Test ↗“). Regel
+`OdooSchreibRegeln.VerweisBasis`. Mit jeder neuen Odoo-Testdatenbank (alle 14 Tage) fängt das
+Testsystem neu an — Ablauf in DEPLOYMENT.md, „Alle 14 Tage“.
+
+Code: `AkteLageController` (`lage`, `zahlungswarnung`), `ZahlungslageDienst`, `IchController`
+(`akte-ansicht`), `KundeAkte.razor`, `AkteVerlauf.razor`; Migration `AkteLagebild`.
+
+### Vertragspaket: mehrere Verträge und PDF-Anlagen mit einem Klick (MP 03.12.2026)
+
+MP: Der AVV liegt als fertiges PDF vor und muss nicht verändert werden; Lizenzbedingungen und
+World-Check-Datenvertrag sollen sich kombinieren lassen. „Der Kunde soll dann mit einem Klick
+den Lizenzvertrag, den AVV und den World-Check-Datenvertrag bekommen — den Datenvertrag aber
+nur, wenn er auch World-Check im Angebot hat.“ Von MP bestätigt: Der AVV braucht keine eigene
+Unterschrift (er gilt mit dem Lizenzvertrag); die PDFs gehen als einzelne Anhänge in einer
+Mail; „World-Check im Angebot“ wird am Produktnamen der Angebotsposition erkannt.
+
+- **PDF als Vorlage:** Im Vorlagen-Verzeichnis dürfen neben Word-Dateien fertige PDFs liegen.
+  Freigabe und Versionen wie bisher (eingefrorene Kopie, Prüfsumme). Beim Erzeugen wird das
+  PDF **unverändert** beigelegt — keine Platzhalter, keine Umwandlung, keine Signatur. Weicht
+  die eingefrorene Datei von ihrer Prüfsumme ab, wird nichts erzeugt.
+- **Regel je Vorlage** (Seite „Vorlagen“, Compliance): „nur von Hand anhaken“ (Vorgabe),
+  „gehört immer dazu“, „nur wenn im Angebot ein Produkt vorkommt mit …“ (Stichwörter mit
+  Semikolon; Groß-/Kleinschreibung, Bindestriche und Leerzeichen sind egal) oder „ist Anlage
+  zu …“ (eine Ebene). Regeln in `VertragsPaket` (Dtos).
+- **Fenster „Verträge für den Kunden“** (bisher „Vertrag aus Vorlage“): 1 · Angebot und
+  Ansprechpartner, 2 · „Das bekommt der Kunde“ als Häkchenliste, nach den Regeln zum
+  gewählten Angebot vorbelegt und änderbar (was von Hand geändert wurde, bleibt beim Wechsel
+  des Angebots), 3 · Prüfen. „Erstellen und per E-Mail senden“ erzeugt alles und öffnet das
+  Mail-Fenster mit allen PDFs; bleibt ein Platzhalter offen, zeigt das Fenster erst das
+  Ergebnis. „Nur erstellen“ gibt es weiter.
+- **Ablage:** Je Vertrag eine Vertragsakte (Entwurf). Eine Anlage wird Bestandteil in der Akte
+  ihres Vertrags („gehört zu“) — der AVV am Lizenzvertrag. Der World-Check-Datenvertrag
+  bekommt eine eigene Akte: An seiner Unterschrift hängt die Sperre der Freischaltung. Ist
+  eine Anlage ohne ihren Vertrag angehakt, bekommt sie eine eigene Akte (die Vorschau sagt es).
+  Alles oder nichts: Scheitert ein Dokument, entsteht keines.
+- **Anhänge der Mail** heißen nach dem Titel des Dokuments („AVV.pdf“), nicht mehr nach dem
+  Ablagenamen („25774-1.pdf“) — sonst kann der Kunde drei PDFs nicht unterscheiden. Gilt für
+  alle Vertrags-PDFs im Mail-Fenster; in der Ablage ändert sich nichts.
+- **Platzhalter `{{Angebotsdatum}}`** (MP 03.12.2026): Datum des gewählten Angebots aus Odoo
+  (`date_order`, beim Import als `Abo.Auftragsdatum` gespeichert). Ohne Angebot oder ohne Datum
+  bleibt er leer; die Vorschau warnt dann. In „Prüfen“ steht „Angebot S… vom TT.MM.JJJJ“.
+  **Von Hand setzbar** (MP 03.12.2026): Im Fenster steht unter den Angeboten das Feld
+  „Angebotsdatum“, aus Odoo vorbelegt und änderbar; die Handeingabe gilt nur für dieses
+  Erzeugen (sie wird nicht am Angebot gespeichert — der nächste Import überschriebe sie) und
+  steht in der Notiz der Vertragsakte. **Achtung nach dem Einspielen:** Das Datum gibt es erst
+  seit der Migration `AboHistorie` (02.12.2026) — bis zum nächsten Odoo-Import („Import jetzt
+  ausführen“) ist es bei allen Angeboten leer. Im Testsystem am 03.12.2026 nachgeholt.
+  Odoo führt in `date_order` bei einem Angebot das Angebotsdatum, bei einem bestätigten
+  Auftrag das Datum der Bestätigung — für ein laufendes Abo ist es also nicht der Tag, an dem
+  das Angebot einmal angelegt wurde.
+- **Vorschau vor der Freigabe** (Seite „Vorlagen“, Knopf „Vorschau“ an jeder Datei): die Datei
+  als PDF, gefüllt mit **erfundenen Beispielwerten**, daneben was erkannt und ersetzt wurde
+  (Platzhalter und die Muster-Texte der alten Vorlage, je mit Beispielwert), was **nicht
+  erkannt** wurde und welche bekannten Platzhalter die Datei nicht verwendet. Ein fertiges PDF
+  wird unverändert gezeigt. Nichts wird abgelegt.
+- **Vorschau vor dem Erstellen** (Fenster, Schritt „Prüfen“): je Dokument steht, wohin es kommt
+  und unter welchem Namen es an der Mail hängt; „Ansehen“ zeigt genau das Dokument, das der
+  Kunde bekäme — mit den echten Werten des Kunden. Vorschauen sind **nie signiert** und
+  verbrauchen keine Vertragsnummer (`PdfDienst`, `vorschau: true`). Wie es zum Kunden geht
+  (Empfänger, Text, Anhänge), zeigt danach das Mail-Fenster; verschickt wird erst dort.
+- Code: `VertraegeController` (`aus-vorlagen`, `aus-vorlagen/vorschau`, `aus-vorlagen/vorschau-pdf`;
+  `aus-vorlage` nutzt denselben Weg), `VorlagenController` (`vorschau`),
+  `VertragAusVorlageFenster.razor`, `PdfVorschau.razor`, Migration `Vertragspaket`.
+- **Geprüft:** lokal mit erfundenen Probe-PDFs (Freigabe, Regeln, ohne und mit World-Check im
+  Angebot, zwei Akten, AVV byteidentisch als Anlage). **Nicht geprüft:** der Versand selbst
+  (lokal ist Outlook nicht eingerichtet) und die echten Vorlagen im Testsystem — Freigabe und
+  Regeln setzt Compliance.
+
+### Entwürfe: neu erzeugen und verwerfen (Entscheidungen MP 03.12.2026)
+
+Es kommt vor, dass man im erzeugten Dokument einen Fehler entdeckt oder einen Vertrag doppelt
+bzw. zum falschen Angebot erzeugt hat. Solange der Vertrag **Entwurf** ist und **keine
+Unterschrift** erfasst ist, gibt es dafür zwei Wege — beide als Knopf am Vertrag in der
+Kundenakte (FEEDBACK.md Nr. 29):
+
+- **Neu erzeugen** (Fehler im Dokument): dieselben Dokumente noch einmal aus dem aktuell
+  gültigen Stand der Vorlage, mit dem heutigen Stand der Kundendaten und frei wählbarem
+  Angebot, Angebotsdatum und Ansprechpartner. Ergebnis ist die **nächste Fassung in derselben
+  Vertragsakte**, die **Vertragsnummer bleibt**. Die bisherige Fassung bleibt als frühere
+  Version in der Akte (Dokumente sind unveränderlich). Das Fenster ist dasselbe wie beim
+  Erstellen, mit Vorschau je Dokument; es warnt, wenn die Vorlage inzwischen einen neueren
+  Stand hat. Darf jeder, der Verträge erstellen darf.
+- **Verwerfen** (Vertrag ganz falsch): verlangt einen **Grund**. Die Vertragsakte verschwindet
+  samt Anlagen; im Verlauf des Kunden bleibt eine Zeile mit Grund, Dokumenten und dem Hinweis,
+  ob der Entwurf schon gesendet war. Die **Dateien werden nicht gelöscht**, sondern in den
+  Unterordner `Verworfen` neben der Datei verschoben (`<Vertragsnummer>_<Dateiname>`). Die
+  **Vertragsnummer wird nicht neu vergeben**. Darf, **wer den Entwurf erstellt hat, oder ein
+  Admin**.
+- **Schon gesendet?** Verwerfen bleibt möglich; Meldung und Verlauf nennen dann „wurde am … an
+  … gesendet“. Dafür merkt sich jede Ausgangsmail, welche Vertragsdokumente an ihr hingen
+  (`Ausgangsmail.VertragsdokumentIds`) — also erst für Mails ab diesem Stand.
+- **Was nicht geht:** Ein aktiver, gekündigter oder beendeter Vertrag und jeder Vertrag mit
+  erfasster Unterschrift ist ein Beleg und bleibt — auch für Admins. Verworfen wird nur, was die
+  Kundenzentrale **vollständig aus Vorlagen** erzeugt hat; liegt eine von Hand registrierte
+  Datei aus dem Kunden Archiv in der Akte, bleibt nur das Löschen durch den Admin (sonst
+  wanderten Archiv-Dateien nach „Verworfen“). An solchen Verträgen stehen die Knöpfe gar nicht.
+- **Aufräumen beim Verwerfen:** Einträge im Verlauf bleiben stehen, nur ihr Verweis auf die
+  Akte entfällt; Aufgaben verlieren den Vertragsbezug; Anhänge anderer Verträge werden gelöst
+  (mit Zeile im Verlauf). Lässt sich eine Datei nicht verschieben, steht das in der Meldung —
+  die Akte ist dann trotzdem verworfen.
+- **Kürzere Auswahl im Mail-Fenster:** Unter „Verträge anhängen“ stehen nur noch die Entwürfe
+  ohne Unterschrift; kommt das Fenster aus „Verträge für den Kunden“, nur die eben erzeugten
+  Dokumente. Angehaktes bleibt immer sichtbar, alles Übrige zeigt „n weitere Vertragsdokumente
+  anzeigen“. Von jedem Dokument steht nur die neueste Fassung zur Wahl.
+- Code: `VertragsEntwurf` (Regeln), `VertraegeController.Entwurf.cs` (`entwurf-rechte`,
+  `{id}/verwerfen`, `{id}/neu-erzeugen`, `{id}/neu-erzeugen/vorschau`), `KundeAkte.razor`,
+  `VertragAusVorlageFenster.razor` (Modus „neu erzeugen“), `EmailFenster.razor`, Migration
+  `AusgangsmailVertragsdokumente`.
+- **Fertige PDFs bleiben beim Neu-Erzeugen, wie sie sind** (`VertragsEntwurf.BleibtWieEsIst`):
+  Ist die Vorlage eines PDFs (z. B. AVV) unverändert, entsteht keine neue Fassung — sie wäre
+  dieselbe Datei noch einmal. Besteht ein Vertrag nur aus solchen PDFs, gibt es nichts neu zu
+  erzeugen (Meldung im Fenster).
+- **Nur in der Vertragsakte** (Seite des Vertrags, Kopf von „Bestandteile & Dokumente“; seit
+  04.12.2026 nicht mehr in der Kundenakte): die beiden Knöpfe. „… und per E-Mail senden“ führt in die Kundenakte
+  (`kunden/{id}?mailVertrag={vertragId}`), dort geht das Mail-Fenster mit dem Vertrag auf.
+- **Dokumentliste der Vertragsakte** (MP 03.12.2026: „zu unübersichtlich“): je Dokument ist
+  nur die aktuelle Fassung zu sehen — eine Zeile mit Name, Herkunft („erzeugt … · wer ·
+  Vorlage vN“ bzw. „abgelegt … · Ordner“) und den Knöpfen Ansehen/Ordner/Pfad. Frühere
+  Fassungen sind eingeklappt („n frühere Fassungen“); Pfad und SHA-256 stehen im Hinweis am
+  Dateinamen.
+- **Anlagen sehen aus wie Anlagen** (MP 03.12.2026: „sieht nach einem weiteren Vertrag aus,
+  aber beides gehört zusammen“): In der Vertragsakte steht eine Anlage als eine Zeile unter
+  ihrem Hauptdokument („📎 Anlage — gehört zum Dokument darüber“), ohne eigene Überschrift;
+  Umbenennen, Zuordnen, frühere Fassungen und „Version hinzufügen“ hinter „ändern“. In
+  Kundenakte und Vertragsliste: „📎 Anlage: …“ eingerückt unter dem Dokument, ohne eigenes
+  Schild, Datum nur bei späterem Datum. **Stand der Akte:** Eine Anlage vom selben Tag wie ihr
+  Hauptdokument zählt nicht für sich (`VertraegeController.Juengster`) — der Stand ist dann das
+  Hauptdokument; eine später nachgereichte Anlage bleibt der Stand.
+- **Offen:** Einen Blick in den Ordner „Verworfen“ aus der Kundenzentrale heraus gibt es nicht
+  (er liegt in der Vertragsablage).
 
 ### Mail-Unterhaltungen: Überschrift (MP 02.12.2026)
 
@@ -387,6 +586,21 @@ Reihenfolge. **Erledigt im ersten Block:**
   Anhänge. Dateien bleiben im bestehenden Ablageverzeichnis; System speichert
   Pfad + SHA-256-Prüfsumme.
 - Laufzeiten, Kündigungsfristen, automatische Erinnerungen.
+
+### Übersicht und Details nebeneinander (Entscheidungen 04.12.2026, MP)
+
+- **Vertragsseite:** links alle Verträge der Vertragspartei (Anhänge eingerückt unter ihrem
+  Hauptvertrag, der geöffnete markiert, Link zur Kundenakte), rechts die Details. Ein Klick
+  links wechselt den Vertrag, ohne Umweg über die Kundenakte. Oben der Pfad „Verträge › Kunde ›
+  Vertrag“. Komponente `KundenVertragsliste.razor` (lädt nur neu, wenn sich hier etwas ändert).
+- **Vertragsliste:** standardmäßig **je Kunde** (`api/vertraege/je-kunde`, geblättert nach
+  Kunden, nach Namen sortiert, bei „Ende in 90 Tagen“ nach dem frühesten Ende); Umschalter auf
+  **einzeln** (bisherige Liste, `?ansicht=einzeln`). Blendet ein Filter Verträge eines Kunden
+  aus, steht das in seiner Kopfzeile.
+- **Erst der Hauptvertrag, dann die Anhänge** — in Listen, Kürzel-Schildern, Mail-Auswahl und
+  im Kasten „Hauptvertrag & Anhänge“.
+- „Neu erzeugen“ und „Verwerfen“ nur in der Vertragsverwaltung, nicht in der Kundenakte (die
+  ist die Übersicht).
 
 ### Verträge umbenennen und zusammenfassen (Entscheidungen 24.11.2026, MP)
 
@@ -1033,9 +1247,12 @@ Erkennen des Sendens). Daraus entschieden und gebaut:
   Verlauf) holt die wirklich gesendete Fassung; ein gelöschter Entwurf
   verschwindet aus dem Verlauf. Die Prüfung läuft im Browser des Mitarbeiters
   (das Token liegt nur dort), also nicht von selbst im Hintergrund.
-- **Testsystem:** jede Mail geht an die Umleitungsadresse (`MailUmleitung`),
-  Cc entfällt; ohne Umleitung wird nichts angelegt. Der Server lehnt es ab,
-  dort eine Mail an eine andere Adresse festzuhalten.
+- **Testsystem:** jede Mail geht an den Mitarbeiter, der sie auslöst (MP
+  03.12.2026: mehrere testen, jeder bekommt seine eigenen Mails und nicht einer
+  alle). Nur wer keine eigene Adresse am Benutzer hat, bekommt die feste
+  Umleitungsadresse (`MailUmleitung`); fehlt auch die, wird nichts angelegt.
+  Cc entfällt. Der Server lehnt es ab, dort eine Mail an eine andere Adresse
+  festzuhalten.
 - **Probebetrieb auf dem Produktivsystem** (MP 26.11.2026 — getestet wird
   dort, und die Tester sollen Add-in und App-Registrierung später nicht
   umstellen müssen): Schalter **„Kundenmails freigegeben“**

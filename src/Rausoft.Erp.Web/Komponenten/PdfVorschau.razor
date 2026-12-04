@@ -1,0 +1,59 @@
+@* PDF ansehen, bevor etwas erzeugt, freigegeben oder verschickt wird (MP 03.12.2026). Die Datei
+   kommt als Bytes von der API und wird nur im Browser gehalten; links daneben ist Platz für
+   Angaben zum Dokument (z. B. welche Platzhalter erkannt wurden). Liegt über anderen Fenstern. *@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@if (_url is not null)
+{
+    <div class="vorschau-overlay" style="z-index:250" @onclick="SchliessenAsync">
+        <div class="vorschau-fenster" @onclick:stopPropagation="true">
+            <div class="vorschau-kopf">
+                <span class="titel">@_titel</span>
+                <a class="knopf sekundaer" href="@_url" target="_blank">In neuem Tab öffnen</a>
+                <button class="knopf" @onclick="SchliessenAsync">Schließen</button>
+            </div>
+            <div class="vorschau-inhalt">
+                @if (Neben is not null)
+                {
+                    <aside class="vorschau-neben">@Neben</aside>
+                }
+                <iframe src="@_url" title="Dokumentvorschau"></iframe>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Angaben zum Dokument links neben der Vorschau.</summary>
+    [Parameter] public RenderFragment? Neben { get; set; }
+
+    private string? _url;
+    private string _titel = "";
+
+    public bool Offen => _url is not null;
+
+    public async Task ZeigenAsync(string titel, byte[] pdf)
+    {
+        await FreigebenAsync();
+        _titel = titel;
+        _url = await JS.InvokeAsync<string>("dateiVorschau.erzeugeUrl", Convert.ToBase64String(pdf), "application/pdf");
+        StateHasChanged();
+    }
+
+    public async Task SchliessenAsync()
+    {
+        await FreigebenAsync();
+        StateHasChanged();
+    }
+
+    private async Task FreigebenAsync()
+    {
+        if (_url is null)
+            return;
+        try { await JS.InvokeVoidAsync("dateiVorschau.freigeben", _url); } catch { /* Seite wird gerade verlassen */ }
+        _url = null;
+    }
+
+    public async ValueTask DisposeAsync() => await FreigebenAsync();
+}

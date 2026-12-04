@@ -616,8 +616,9 @@ else
         var folge = pflicht && betroffen.Count > 0
             ? $" {string.Join(" und ", betroffen)} müssen das Lesen bestätigen."
             : "";
-        if (!await JS.InvokeAsync<bool>("confirm",
-                $"„{LeitlinienTexte.Kurz(r.Aussage)}“ freigeben? Die Regel gilt dann und lässt sich nicht mehr ändern, nur neu fassen.{folge}"))
+        if (!await Rueckfrage.FragenAsync(
+                $"„{LeitlinienTexte.Kurz(r.Aussage)}“ freigeben?\n\nDie Regel gilt dann und lässt sich nicht mehr ändern, nur neu fassen.{folge}",
+                "Freigeben"))
             return;
         await AktionAsync(() => Http.PutAsJsonAsync($"api/wiki/leitlinien/{r.Id}/status", new LeitlinieStatusSetzen("Freigegeben", r.Version)));
         WikiHinweisSignal.Melden();
@@ -625,8 +626,9 @@ else
 
     private async Task ZurueckziehenAsync(LeitlinieDto r)
     {
-        if (!await JS.InvokeAsync<bool>("confirm",
-                $"„{LeitlinienTexte.Kurz(r.Aussage)}“ zurückziehen? Die Regel gilt dann nicht mehr; zum Ändern stattdessen „Neu fassen“ wählen."))
+        if (!await Rueckfrage.FragenAsync(
+                $"„{LeitlinienTexte.Kurz(r.Aussage)}“ zurückziehen?\n\nDie Regel gilt dann nicht mehr; zum Ändern stattdessen „Neu fassen“ wählen.",
+                "Zurückziehen"))
             return;
         await AktionAsync(() => Http.PutAsJsonAsync($"api/wiki/leitlinien/{r.Id}/status", new LeitlinieStatusSetzen("Zurueckgezogen", r.Version)));
         WikiHinweisSignal.Melden();
@@ -655,7 +657,7 @@ else
 
     private async Task LoeschenAsync(LeitlinieDto r)
     {
-        if (!await JS.InvokeAsync<bool>("confirm", $"„{LeitlinienTexte.Kurz(r.Aussage)}“ endgültig löschen?"))
+        if (!await Rueckfrage.FragenAsync($"„{LeitlinienTexte.Kurz(r.Aussage)}“ endgültig löschen?", "Endgültig löschen"))
             return;
         await AktionAsync(() => Http.DeleteAsync($"api/wiki/leitlinien/{r.Id}"));
         if (Id == r.Id && _fehler is null)

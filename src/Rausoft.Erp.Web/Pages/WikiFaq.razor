@@ -542,7 +542,7 @@ else
     private async Task LoeschenAsync()
     {
         if (_gewaehlt is null) return;
-        if (!await JS.InvokeAsync<bool>("confirm", $"„{_gewaehlt.Titel}“ endgültig löschen? Erledigte Fälle besser auf „Veraltet“ setzen."))
+        if (!await Rueckfrage.FragenAsync($"„{_gewaehlt.Titel}“ endgültig löschen?\n\nErledigte Fälle besser auf „Veraltet“ setzen.", "Endgültig löschen"))
             return;
         _fehler = null;
         _speichert = true;

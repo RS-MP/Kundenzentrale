@@ -25,13 +25,33 @@
     private const int DirektBis = 5;
 
     private RenderFragment Zeilen => @<text>
+        @{ DateOnly? hauptStand = null; }
         @foreach (var dokument in Dokumente!)
         {
-            <div class="vdok-zeile @(dokument.IstAnlage ? "vdok-anlage" : "")">
-                @if (dokument.IstAnlage)
-                {
-                    <span class="vanhang-pfeil" title="Anlage zum Dokument darüber">↳</span>
-                }
+            @* Eine Anlage (z. B. der AVV zum Lizenzvertrag) ist kein weiteres Dokument neben dem Vertrag, sondern
+               gehört zu ihm (MP 03.12.2026): ohne eigenes Kürzel-Schild, als „Anlage: …“ unter dem Hauptdokument;
+               das Datum nur, wenn sie später dazukam. *@
+            if (dokument.IstAnlage)
+            {
+                <div class="vdok-zeile vdok-anlage">
+                    <span class="vdok-text" title="Anlage zum Dokument darüber">
+                        <span class="vdok-anlage-wort">📎 Anlage:</span>
+                        @dokument.Art
+                        @if (TitelZeigen(dokument))
+                        {
+                            <span class="vdok-titel">@dokument.Titel</span>
+                        }
+                        @if (dokument.Vertraulich)
+                        {
+                            <span class="vdok-schloss" title="Vertraulich — vollständig nur für die Rolle „Vertrauliche Verträge“">🔒</span>
+                        }
+                    </span>
+                    <span class="vdok-datum">@(dokument.Stand is { } tag && tag != hauptStand ? tag.ToString("dd.MM.yyyy") : "")</span>
+                </div>
+                continue;
+            }
+            hauptStand = dokument.Stand;
+            <div class="vdok-zeile">
                 <span class="typ" title="@dokument.Art">@dokument.Kuerzel</span>
                 <span class="vdok-text">
                     @dokument.Art

@@ -20,7 +20,11 @@ public class InstanzOptionen
     /// <summary>Nur Testsystem, Pflicht: alle Ablage-Verzeichnisse müssen unterhalb dieses Ordners liegen.</summary>
     public string AblageWurzel { get; set; } = "";
 
-    /// <summary>Nur Testsystem: alle E-Mails gehen ausschließlich an diese Adresse; leer = es wird nichts versendet.</summary>
+    /// <summary>
+    /// Nur Testsystem: feste Umleitungsadresse. Kundenmails aus der Akte gehen an den Mitarbeiter, der sie
+    /// auslöst, und nur ohne eigene Adresse hierhin; Mails, die die Kundenzentrale selbst versendet
+    /// (Erinnerungen, Übersichten), gehen immer hierhin — leer = sie werden nicht versendet.
+    /// </summary>
     public string MailUmleitung { get; set; } = "";
 
     /// <summary>Bricht den Start ab, wenn ein Testsystem nicht vollständig abgegrenzt ist (lieber gar nicht starten).</summary>

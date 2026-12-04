@@ -567,8 +567,8 @@
     private async Task LoeschenAsync(AnfrageEintrag e)
     {
         var ausOdoo = e.OdooLeadId is not null;
-        if (!await JS.InvokeAsync<bool>("confirm", $"Anfrage von {Oder(e.Firma)} vom {e.Eingang:dd.MM.yyyy} endgültig löschen?"
-                + (ausOdoo ? " Sie wird bei der nächsten Übernahme aus Odoo nicht wieder angelegt." : "")))
+        if (!await Rueckfrage.FragenAsync($"Anfrage von {Oder(e.Firma)} vom {e.Eingang:dd.MM.yyyy} endgültig löschen?"
+                + (ausOdoo ? "\n\nSie wird bei der nächsten Übernahme aus Odoo nicht wieder angelegt." : ""), "Anfrage löschen"))
             return;
         await AusfuehrenAsync(
             () => Http.DeleteAsync($"api/anfragen/{e.Id}"),

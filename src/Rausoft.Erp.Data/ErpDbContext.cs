@@ -44,6 +44,8 @@ public class ErpDbContext(
     public DbSet<Ausgangsmail> Ausgangsmails => Set<Ausgangsmail>();
     public DbSet<Bankumsatz> Bankumsaetze => Set<Bankumsatz>();
     public DbSet<AusgeblendeterZahler> AusgeblendeteZahler => Set<AusgeblendeterZahler>();
+    public DbSet<Zahlungslage> Zahlungslagen => Set<Zahlungslage>();
+    public DbSet<ZahlungswarnungAussetzung> ZahlungswarnungAussetzungen => Set<ZahlungswarnungAussetzung>();
 
     // Kontakte
     public DbSet<Kunde> Kunden => Set<Kunde>();
@@ -103,6 +105,7 @@ public class ErpDbContext(
             e.HasIndex(m => m.Email).IsUnique();
             e.Property(m => m.Anzeigename).HasMaxLength(100);
             e.Property(m => m.WikiThemen).HasMaxLength(500);
+            e.Property(m => m.AkteAnsicht).HasMaxLength(300);
             // Formatierter Text — ohne diese Angabe gälte die Standardlänge von 200 Zeichen
             e.Property(m => m.MailSignaturHtml).HasColumnType("nvarchar(max)");
             e.HasOne(m => m.Bereich).WithMany().OnDelete(DeleteBehavior.Restrict);
@@ -277,6 +280,7 @@ public class ErpDbContext(
             e.Property(m => m.Betreff).HasMaxLength(500);
             e.Property(m => m.InhaltHtml).HasColumnType("nvarchar(max)");
             e.Property(m => m.Anhaenge).HasMaxLength(2000);
+            e.Property(m => m.VertragsdokumentIds).HasMaxLength(400);
             e.Property(m => m.GraphId).HasMaxLength(1000);
             e.Property(m => m.NachrichtenKennung).HasMaxLength(1000);
             e.HasIndex(m => new { m.MitarbeiterId, m.Status });
@@ -325,6 +329,23 @@ public class ErpDbContext(
             e.HasIndex(z => z.Schluessel).IsUnique();
             e.Property(z => z.Name).HasMaxLength(200);
             e.HasOne(z => z.ErstelltVon).WithMany().HasForeignKey(z => z.ErstelltVonId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<Zahlungslage>(e =>
+        {
+            e.ToTable("Zahlungslagen");
+            e.HasIndex(z => z.KundeId).IsUnique();
+            e.Property(z => z.AeltesteRechnung).HasMaxLength(60);
+            e.HasOne(z => z.Kunde).WithMany().HasForeignKey(z => z.KundeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ZahlungswarnungAussetzung>(e =>
+        {
+            e.ToTable("ZahlungswarnungAussetzungen");
+            e.HasIndex(a => a.KundeId).IsUnique();
+            e.Property(a => a.Grund).HasMaxLength(ZahlungsWarnRegel.MaxGrund);
+            e.HasOne(a => a.Kunde).WithMany().HasForeignKey(a => a.KundeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.ErstelltVon).WithMany().HasForeignKey(a => a.ErstelltVonId).OnDelete(DeleteBehavior.NoAction);
         });
 
         modelBuilder.Entity<AktivitaetAnhang>(e =>
@@ -610,6 +631,8 @@ public class ErpDbContext(
         {
             e.HasIndex(v => v.Name).IsUnique();
             e.Property(v => v.Name).HasMaxLength(200);
+            e.Property(v => v.ProduktStichwort).HasMaxLength(200);
+            e.HasOne(v => v.AnlageZuVorlage).WithMany().HasForeignKey(v => v.AnlageZuVorlageId).OnDelete(DeleteBehavior.NoAction);
         });
         // --- Wiki: Sanktionslisten ------------------------------------------
         modelBuilder.Entity<Sanktionsliste>(e =>
@@ -809,9 +832,11 @@ public class ErpDbContext(
     }
 
     /// <summary>
-    /// Einziger legitimer Weg an der Dokument-Unveränderlichkeit vorbei:
-    /// die explizite Admin-Löschung einer kompletten Vertragsakte
-    /// (z. B. Testdaten). Muss unmittelbar vor dem Löschvorgang gesetzt werden.
+    /// Die beiden legitimen Wege an der Dokument-Unveränderlichkeit vorbei:
+    /// die explizite Admin-Löschung einer kompletten Vertragsakte (z. B. Testdaten)
+    /// und das Verwerfen eines nicht unterschriebenen Entwurfs, den die Kundenzentrale
+    /// selbst aus Vorlagen erzeugt hat (MP 03.12.2026, Regeln in VertragsEntwurf).
+    /// Muss unmittelbar vor dem Löschvorgang gesetzt werden.
     /// </summary>
     public bool ErlaubeVertragsdokumentLoeschung { get; set; }
 

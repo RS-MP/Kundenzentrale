@@ -59,6 +59,8 @@
     [Parameter] public string? Vorsatz { get; set; }
     /// <summary>Ein Hinweis wurde gesetzt oder entfernt (der Verlauf der Akte hat einen neuen Eintrag).</summary>
     [Parameter] public EventCallback Geaendert { get; set; }
+    /// <summary>Nach jedem Laden: wie viele Hinweise und Sperren stehen — für die Marken in der festen Leiste der Akte.</summary>
+    [Parameter] public EventCallback<(int Hinweise, int Sperren)> Geladen { get; set; }
 
     /// <summary>Steht das Band auf der Seite eines Vorgangs, braucht dessen eigene Sperre keinen Verweis dorthin.</summary>
     [Parameter] public int? VorgangId { get; set; }
@@ -109,6 +111,7 @@
             // Ein Fehler hier darf die Seite nicht stören; in der Akte fällt er beim Setzen auf
             _hinweise = [];
         }
+        await Geladen.InvokeAsync((_hinweise.Count(h => h.SperreVorgangId is null), _hinweise.Count(h => h.SperreVorgangId is not null)));
     }
 
     private async Task SpeichernAsync()

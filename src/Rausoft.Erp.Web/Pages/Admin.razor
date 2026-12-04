@@ -36,6 +36,9 @@
             </a>
         }
     </div>
+    <p style="color:var(--muted); font-size:12.5px; margin:14px 2px 0">
+        Eingespielter Programmstand: @(_programmstand ?? "unbekannt (nicht über veroeffentlichen.ps1 eingespielt)")
+    </p>
 }
 
 @if (Aktiv == "server")
@@ -281,6 +284,15 @@
             Zugangsdaten für den Odoo-Import (nächtliche Aufgabe auf dem Server).
             Der API-Key wird verschlüsselt gespeichert und nie wieder angezeigt.
         </div>
+        @if (_testsystem)
+        {
+            @* MP 03.12.2026: Das Testsystem berührt das echte Odoo nicht — der Live-Key gehört nicht hierher *@
+            <div class="zert-hinweis" style="margin-bottom:10px">
+                <b>Testsystem:</b> Gelesen wird hier nicht über diese Anbindung, sondern aus der <b>Odoo-Testdatenbank</b> (weiter unten);
+                auch die Verweise „in Odoo ↗“ zeigen dorthin. Den API-Key des echten Odoo bitte <b>nicht</b> eintragen —
+                er wird im Testsystem nicht benutzt.
+            </div>
+        }
         @foreach (var einstellung in OdooEinstellungen())
         {
             <div class="zeile2">
@@ -491,6 +503,37 @@
 
 }
 
+@if (Aktiv == "anfragen")
+{
+@* ---------- Website-Anfragen (standen früher unter „Verzeichnisse“, FEEDBACK.md Nr. 26) ---------- *@
+<details class="gruppe" open>
+    <summary>Website-Anfragen<span class="zahl">@AnfragenEinstellungen().Count()</span></summary>
+    <div class="gruppe-inhalt">
+        @if (_einstellungen is null)
+        {
+            <div style="color:var(--muted)">Lade Einstellungen …</div>
+        }
+        @foreach (var einstellung in AnfragenEinstellungen())
+        {
+            <div style="padding:8px 0; border-bottom:1px dashed var(--border)">
+                <div style="font-weight:600; font-size:13px">@KurzName(einstellung.Schluessel)</div>
+                <div style="color:var(--muted); font-size:12.5px; margin:2px 0 6px">@einstellung.Beschreibung</div>
+                <div style="display:flex; gap:8px">
+                    <input type="text" style="flex:1" @bind="_werte[einstellung.Schluessel]" />
+                    <button class="knopf sekundaer" @onclick="() => SpeichernAsync(einstellung.Schluessel)">
+                        @(_gespeichert == einstellung.Schluessel ? "✓ gespeichert" : "Speichern")
+                    </button>
+                </div>
+            </div>
+        }
+        @if (_einstellungen is not null && !AnfragenEinstellungen().Any())
+        {
+            <div style="color:var(--muted)">Noch keine Einstellungen — sie entstehen, sobald die Website-Anfragen genutzt werden.</div>
+        }
+    </div>
+</details>
+}
+
 @if (Aktiv == "verzeichnisse")
 {
 @* ---------- Verzeichnisse ---------- *@
@@ -562,6 +605,7 @@
         new("odoo", "Odoo", "Verbindung zu Odoo, Daten übernehmen, Kundennummern, Testdatenbank und Schreibziel"),
         new("mail", "E-Mail-Versand", "SMTP-Zugang für Benachrichtigungen und Zertifikats-Erinnerungen"),
         new("angebote-zahlungen", "Offene Angebote & Kontoauszüge", "Fristen, Empfänger der Übersichten, Eingangsordner"),
+        new("anfragen", "Website-Anfragen", "Kampagnennamen, Übernahme aus Odoo und Vorbelegung beim Anlegen in Odoo"),
         new("verzeichnisse", "Verzeichnisse", "Ablage für Verträge, Vorlagen und Dokumente"),
     ];
 
@@ -569,6 +613,10 @@
     private string? Aktiv => AktiverBereich?.Schluessel;
 
     private string? EinstellungsWert(string schluessel) => _einstellungen?.FirstOrDefault(e => e.Schluessel == schluessel)?.Wert;
+
+    /// <summary>Welcher Stand eingespielt ist (Commit, Bauzeit) — damit Test- und Produktivsystem vergleichbar sind.</summary>
+    private string? _programmstand;
+    private bool _testsystem;
 
     /// <summary>Kacheln der Übersicht: Thema, kurze Erklärung und — wo es einen gibt — der Stand auf einen Blick.</summary>
     private IEnumerable<Kachel> Kacheln()
@@ -675,10 +723,16 @@
     private IEnumerable<EinstellungEintrag> MailEinstellungen() =>
         (_einstellungen ?? []).Where(e => e.Schluessel.StartsWith("Mail.") || e.Schluessel.StartsWith("Zertifikate."));
 
+    // Unter „Verzeichnisse“ stehen nur Ablagen; was sonst übrig bleibt (z. B. künftige Einstellungen ohne eigenen
+    // Bereich), fällt weiter hierher — nichts verschwindet. Die Einstellungen der Website-Anfragen haben einen eigenen Bereich.
     private IEnumerable<EinstellungEintrag> VerzeichnisEinstellungen() =>
         (_einstellungen ?? []).Where(e => !e.Schluessel.StartsWith("ServicePortal.")
             && !e.Schluessel.StartsWith("Odoo.") && !e.Schluessel.StartsWith("OdooTest.") && !e.Schluessel.StartsWith("Mail.") && !e.Schluessel.StartsWith("Zertifikate.")
-            && !e.Schluessel.StartsWith("Verkauf.") && !e.Schluessel.StartsWith("Zahlungen.") && !e.Schluessel.StartsWith("Outlook."));
+            && !e.Schluessel.StartsWith("Verkauf.") && !e.Schluessel.StartsWith("Zahlungen.") && !e.Schluessel.StartsWith("Outlook.")
+            && !e.Schluessel.StartsWith("Anfragen."));
+
+    private IEnumerable<EinstellungEintrag> AnfragenEinstellungen() =>
+        (_einstellungen ?? []).Where(e => e.Schluessel.StartsWith("Anfragen."));
 
     /// <summary>Ohne die automatisch gepflegten Zeitstempel (letzter Bericht, letzter Lauf).</summary>
     private IEnumerable<EinstellungEintrag> VerkaufZahlungEinstellungen() =>
@@ -722,8 +776,12 @@
         "Odoo.Url" => "Odoo-URL",
         "Odoo.Datenbank" => "Datenbank",
         "Odoo.Benutzer" => "API-Benutzer (Login)",
+        "Odoo.LetzterImport" => "Letzter Import (trägt die Kundenzentrale selbst ein)",
         "Anfragen.Kampagnen" => "Kampagnennamen für Website-Anfragen (Nummer = Name; …)",
         "Anfragen.OdooUebersprungen" => "Odoo-Verkaufschancen, die nicht als Anfrage übernommen werden (Nummern)",
+        "Anfragen.OdooVorbelegung" => "Vorbelegung beim Anlegen einer Anfrage in Odoo",
+        "Preisliste.Verzeichnis" => "Preisliste (Ablage der eingelesenen Dateien)",
+        "VertraulicheAblage.Verzeichnis" => "Vertrauliche Ablage (vertrauliche Vertragsbestandteile)",
         "Vertragsablage.Verzeichnis" => "Vertragsablage",
         "Dokumentablage.Verzeichnis" => "Dokumentablage",
         "Vorlagen.Verzeichnis" => "Word-Vorlagen",
@@ -801,6 +859,9 @@
             _einstellungen = await Http.GetFromJsonAsync<List<EinstellungEintrag>>("api/einstellungen");
             foreach (var einstellung in _einstellungen ?? [])
                 _werte[einstellung.Schluessel] = einstellung.Wert;
+            var instanz = await Http.GetFromJsonAsync<InstanzInfo>("api/instanz");
+            _programmstand = instanz?.Stand;
+            _testsystem = instanz?.Testsystem == true;
             await ServerLadenAsync();
             _mitarbeiter = await Http.GetFromJsonAsync<List<MitarbeiterEintrag>>("api/mitarbeiter") ?? [];
             _bereiche = await Http.GetFromJsonAsync<List<string>>("api/mitarbeiter/bereiche") ?? [];

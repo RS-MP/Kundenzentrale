@@ -66,9 +66,10 @@ public class OdooImportDienst(
     }
 
     /// <summary>
-    /// Odoo-Client aus den Einstellungen + verschlüsseltem API-Key sowie der
-    /// Connection String der Kundenzentrale — gemeinsam für Kontakt-/Abo-Import
-    /// und Chatter-Import aus der Administration.
+    /// Odoo-Client zum Lesen sowie der Connection String der Kundenzentrale — gemeinsam für
+    /// Importe, offene Rechnungen, Abgleiche und Analysen. Im Produktivsystem ist das die
+    /// Odoo-Anbindung (Einstellungen + verschlüsselter API-Key). Ein Testsystem liest nur aus der
+    /// Odoo-Testdatenbank (<see cref="OdooSchreibRegeln"/>) — ohne Rückfall auf das echte Odoo.
     /// </summary>
     internal static async Task<(OdooClient Odoo, string Verbindung)> VerbindenAsync(
         IServiceScopeFactory scopeFactory, IConfiguration konfiguration)
@@ -77,6 +78,18 @@ public class OdooImportDienst(
         string? apiKey;
         using (var scope = scopeFactory.CreateScope())
         {
+            if (scope.ServiceProvider.GetRequiredService<InstanzOptionen>().Testsystem)
+            {
+                var zugang = scope.ServiceProvider.GetRequiredService<OdooSchreibZugang>();
+                var stand = await zugang.StandAsync();
+                // Der Anfang der Meldung ist derselbe wie ohne Zugangsdaten — daran erkennen die Aufrufer „nicht eingerichtet“
+                if (OdooSchreibRegeln.LeseSperreTestsystem(stand.TestVollstaendig, stand.TestGueltigBis, OdooSchreibZugang.Heute()) is { } sperre)
+                    throw new InvalidOperationException(
+                        $"Odoo-Zugangsdaten unvollständig — ein Testsystem liest nur aus der Odoo-Testdatenbank. {sperre}");
+                return (await zugang.TestClientAsync(),
+                    konfiguration.GetConnectionString("Kundenzentrale")
+                    ?? throw new InvalidOperationException("Connection String 'Kundenzentrale' fehlt."));
+            }
             var db = scope.ServiceProvider.GetRequiredService<ErpDbContext>();
             var einstellungen = await db.Einstellungen.AsNoTracking()
                 .Where(e => e.Schluessel.StartsWith("Odoo."))

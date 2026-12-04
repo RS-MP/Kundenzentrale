@@ -49,6 +49,38 @@ public static class OffenePosten
             .ToList();
     }
 
+    /// <summary>Feld der Rechnung, in das Odoo den Tag der letzten Mahnung schreibt („Last Reminder“, per „Mahnstatus prüfen“ am 03.12.2026 ermittelt).</summary>
+    public const string MahnFeld = "last_reminder";
+
+    /// <summary>
+    /// Tag der letzten Mahnung je offener Rechnung (Rechnungsnummer → Tag) — für die Zahlungswarnung
+    /// der Kundenakte („oder wenn gemahnt wurde“). Kennt die Odoo-Datenbank das Feld nicht, ist das
+    /// Ergebnis leer: Dann zählt nur der Verzug. Nur lesend.
+    /// </summary>
+    public static async Task<Dictionary<string, DateOnly>> MahnungenLadenAsync(IOdooAufruf odoo)
+    {
+        var felder = await odoo.AusfuehrenAsync("account.move", "fields_get", [new[] { MahnFeld }],
+            new Dictionary<string, object> { ["attributes"] = new[] { "type" } });
+        if (felder.ValueKind != JsonValueKind.Object || !felder.TryGetProperty(MahnFeld, out var feld)
+            || OdooJson.Text(feld, "type") is not ("date" or "datetime"))
+            return [];
+
+        object[] bedingungen = [.. Filter(), new object[] { MahnFeld, "!=", false }];
+        var rechnungen = await odoo.AusfuehrenAsync("account.move", "search_read", [bedingungen],
+            new Dictionary<string, object> { ["fields"] = new[] { "name", MahnFeld }, ["limit"] = MaxRechnungen });
+        var mahnungen = new Dictionary<string, DateOnly>();
+        if (rechnungen.ValueKind != JsonValueKind.Array)
+            return mahnungen;
+        foreach (var r in rechnungen.EnumerateArray())
+        {
+            // Ein Zeitstempel („2026-11-24 09:30:00“) zählt mit seinem Tag
+            var text = OdooJson.Text(r, MahnFeld);
+            if (OdooJson.Text(r, "name") is { } nummer && OffeneVerkaeufe.Tag(text is { Length: > 10 } ? text[..10] : text) is { } tag)
+                mahnungen[nummer] = tag;
+        }
+        return mahnungen;
+    }
+
     /// <summary>Odoo nennt die Währung „EUR"; fehlt sie, gilt die Firmenwährung Euro.</summary>
     internal static string Waehrung(string? label) =>
         label?.Trim().ToUpperInvariant() is { Length: 3 } w ? w : "EUR";

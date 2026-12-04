@@ -118,6 +118,21 @@ public class MailRegelnTests
         Assert.Empty(MailRegeln.Empfaenger([], umleiten: true, umleitung: "test@firma.example"));
     }
 
+    /// <summary>
+    /// Mehrere testen im Testsystem (MP 03.12.2026): Jeder bekommt seine eigenen Mails. Die feste
+    /// Umleitungsadresse gilt nur für Konten ohne echte Adresse.
+    /// </summary>
+    [Theory]
+    [InlineData("daniel@firma.example", "leitung@firma.example", "daniel@firma.example")]
+    [InlineData(" Daniel@Firma.example ", "", "daniel@firma.example")]
+    [InlineData("rs.daniel@ad.lokal", "leitung@firma.example", "leitung@firma.example")]   // Platzhalter des automatisch angelegten Kontos
+    [InlineData(null, "leitung@firma.example", "leitung@firma.example")]
+    [InlineData("rs.daniel@ad.lokal", "", null)]
+    [InlineData(null, null, null)]
+    [InlineData("keine-adresse", "auch keine", null)]
+    public void TestsystemMailGehtAnDenDerSieAusloest(string? eigene, string? fest, string? erwartet) =>
+        Assert.Equal(erwartet, MailRegeln.TestsystemUmleitung(eigene, fest));
+
     [Theory]
     [InlineData("Ja", true)]
     [InlineData(" ja ", true)]

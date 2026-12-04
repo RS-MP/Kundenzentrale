@@ -47,6 +47,14 @@ public record VertragAnhangEintrag(
     List<string> Kurzinfos,
     List<VertragDokumentKurz> Dokumente);
 
+/// <summary>
+/// Vertragsliste je Kunde (MP 04.12.2026): ein Block je Vertragspartei statt einer Zeile je Vertrag.
+/// </summary>
+/// <param name="Vertraege">Die Verträge, die zu Suche und Filter passen — Anhänge hängen wie gewohnt darunter.</param>
+/// <param name="VertraegeGesamt">Alle Verträge der Partei (ohne Anhänge) — mehr als <paramref name="Vertraege"/>, wenn ein Filter welche ausblendet.</param>
+public record VertragKundenGruppe(
+    int? KundeId, int? PartnerId, string Name, string Kundennummer, int VertraegeGesamt, List<VertragListenEintrag> Vertraege);
+
 /// <summary>Verweis auf einen anderen Vertrag derselben Vertragspartei (Hauptvertrag, Auswahl beim Zuordnen).</summary>
 public record VertragVerweis(
     int Id,
@@ -175,7 +183,9 @@ public record VertragAusVorlage(
     // Angebot bzw. Abo für „Angebot S0…" im Vertrag; leer = neuestes offenes Angebot, sonst laufendes Abo; 0 = ohne
     int? AboId = null,
     // Ansprechpartner für Anrede/Name; leer = Hauptansprechpartner
-    int? AnsprechpartnerId = null);
+    int? AnsprechpartnerId = null,
+    // Angebotsdatum von Hand (MP 03.12.2026) — hat Vorrang vor dem Datum aus Odoo; leer = Datum aus Odoo
+    DateOnly? AngebotsDatum = null);
 
 /// <summary>Vorschau der Vertragserzeugung: eingesetzte Werte, Warnungen, offene Platzhalter.</summary>
 public record VorlagenVorschau(List<VorschauWert> Werte, List<string> Warnungen, List<string> OffenePlatzhalter);
@@ -274,7 +284,9 @@ public record AboEintrag(
     int IntervallMonate,
     DateOnly? LaufzeitBeginn,
     DateOnly? NaechsteVerlaengerung,
-    List<AboPositionEintrag> Positionen);
+    List<AboPositionEintrag> Positionen,
+    // Angebots- bzw. Auftragsdatum aus Odoo (date_order); leer, solange der Import es noch nicht geholt hat
+    DateOnly? Auftragsdatum = null);
 
 public record AboPositionEintrag(string Produkt, decimal Menge);
 

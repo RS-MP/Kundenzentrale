@@ -1,7 +1,7 @@
-@* Linke Spalte der Kundenakte (Entscheidung 23.10.2026, Mockup mockup/akte-ueberblick.html):
-   „Was lief zuletzt?" mit Wer-mit-wem, offene Aufgaben, Vereinbarungen und der Verlauf —
-   einzeilig, Details per Klick. Notizen, Telefonate, Termine, Vereinbarungen und Aufgaben
-   lassen sich direkt hier erfassen. *@
+@* Linke Spalte der Kundenakte (Umbau 03.12.2026, Mockup mockup/akte-lagebild.html):
+   „Offen bei diesem Kunden“ — Aufgaben, offene Vorgänge und Vereinbarungen in einer Liste — und
+   der Verlauf mit Filter je Bereich. Angelegt wird über die feste Leiste oben in der Akte; die
+   Formulare dazu stehen hier, im Block, zu dem sie gehören. *@
 @implements IAsyncDisposable
 @inject HttpClient Http
 @inject IJSRuntime JS
@@ -9,361 +9,256 @@
 
 @if (_fehler is not null)
 {
-    <div class="fehlerbox" style="margin-bottom:10px">@_fehler</div>
+    <div class="fehlerbox" style="order:-1">@_fehler</div>
 }
 
-@* ---------- Was lief zuletzt? ---------- *@
-<div class="karte akte-block">
+@* ---------- Offen bei diesem Kunden ---------- *@
+@{
+    var offeneAufgaben = _aufgaben?.Where(a => !a.Erledigt).ToList() ?? [];
+    var offeneVorgaenge = _status?.Where(v => v.Offen).ToList() ?? [];
+    var offeneVereinbarungen = _vereinbarungen?.Where(v => !v.Erledigt).ToList() ?? [];
+    var offenGesamt = offeneAufgaben.Count + offeneVorgaenge.Count + offeneVereinbarungen.Count;
+    var ueberfaellig = offeneAufgaben.Count(a => a.Faellig is { } f && f < Heute);
+    var erledigtGesamt = (_aufgaben?.Count(a => a.Erledigt) ?? 0) + (_status?.Count(v => !v.Offen) ?? 0) + (_vereinbarungen?.Count(v => v.Erledigt) ?? 0);
+    var offenZu = IstZu("offen");
+}
+<div class="karte akte-block @(offenZu ? "zu" : "")" id="akte-offen" style="order:@Platz("offen")">
     <div class="karte-kopf">
-        <h2>Was lief zuletzt?</h2>
-        <div class="seg">
-            @foreach (var (tage, text) in Zeitraeume)
+        <h2>Offen bei diesem Kunden</h2>
+        <span class="zahl">
+            @(offenGesamt == 0 ? "nichts offen" : $"{offenGesamt} offen")@if (ueberfaellig > 0)
+            {<text>, </text><b class="krit">@ueberfaellig überfällig</b>}
+        </span>
+        <span class="rechts kopf-aktionen">
+            @* Leerer Block: Das Abgeschlossene bleibt einen Klick entfernt, ohne dass der Block Platz braucht *@
+            @if (offenGesamt == 0 && erledigtGesamt > 0 && !offenZu)
             {
-                <button type="button" class="@(_tage == tage ? "an" : "")" @onclick="() => ZeitraumAsync(tage)">@text</button>
-            }
-        </div>
-    </div>
-    @if (_ueberblick is { } u)
-    {
-        @* Kurz: wie viele Gespräche mit wie vielen Leuten, wann zuletzt; Nullwerte und die
-           offenen Aufgaben (stehen direkt darunter) bleiben weg — nur Überfälliges warnt *@
-        <div class="kurzfassung">
-            @if (u.Letzter is { } l)
-            {
-                <span class="gross">@u.Kontakte Gespräch@(u.Kontakte == 1 ? "" : "e")</span>
-                <span class="klein">mit @u.Kunde.Count @(u.Kunde.Count == 1 ? "Person" : "Personen") beim Kunden · letztes @Wann(l.Zeitpunkt)</span>
-            }
-            else
-            {
-                <span class="klein">Keine Gespräche in diesem Zeitraum.</span>
-            }
-            @if (u.AufgabenUeberfaellig > 0)
-            {
-                <b class="krit klein">@u.AufgabenUeberfaellig Aufgabe@(u.AufgabenUeberfaellig == 1 ? "" : "n") überfällig</b>
-            }
-            @if (u.VereinbarungenOffen > 0)
-            {
-                <button type="button" class="link klein" @onclick='() => JS.InvokeVoidAsync("akte.zeige", "akte-vereinbarungen", "start")'>
-                    @u.VereinbarungenOffen offene Vereinbarung@(u.VereinbarungenOffen == 1 ? "" : "en")
+                <button type="button" class="link" @onclick="() => _erledigteZeigen = !_erledigteZeigen">
+                    @(_erledigteZeigen ? "Abgeschlossenes ausblenden" : $"{erledigtGesamt} abgeschlossen — anzeigen")
                 </button>
             }
-        </div>
-
-        @if (u.Letzte is { Count: > 0 } letzte)
+            @BlockSteuer("offen")
+        </span>
+    </div>
+    @if (!offenZu)
+    {
+        @if (_formular == "aufgabe")
         {
-            <div class="wl-abschnitt">
-                <div class="wl-titel">Zuletzt</div>
-                @foreach (var g in letzte)
+            <AufgabeFormular KundeId="KundeId" Fertig="AufgabeFertigAsync" />
+        }
+        @if (_formular == "vereinbarung")
+        {
+            <div class="erfassen">
+                @if (_vbQuelle is { } q)
                 {
-                    <button type="button" class="wl-gespraech" title="Im Verlauf zeigen" @onclick="() => ImVerlaufZeigenAsync(g.AktivitaetId)">
-                        <span class="wann">@Wann(g.Zeitpunkt)</span>
-                        <span class="betreff">@g.Betreff</span>
-                        <span class="wer">@g.Art · @PersonenText(g.Rausoft, true) ↔ @PersonenText(g.Kunde, false)</span>
+                    <div class="hinweis-klein">aus: @Art(q).Text @q.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy") · @q.Betreff</div>
+                }
+                <label>Was wurde vereinbart?<input type="text" @bind="_vText" placeholder="z. B. Start der Einrichtung in KW 46" maxlength="500" /></label>
+                <div class="reihe knoepfe">
+                    <button type="button" class="knopf sekundaer" @onclick="() => { _formular = null; _vbQuelle = null; }">Abbrechen</button>
+                    <button type="button" class="knopf" disabled="@_speichert" @onclick="VereinbarungSpeichernAsync">Speichern</button>
+                </div>
+            </div>
+        }
+        @if (offenGesamt > 0 || _erledigteZeigen)
+        {
+            var zeilen = OffenZeilen();
+            var sicht = _offenGanz || _erledigteZeigen ? zeilen : zeilen.Take(OffenKurz).ToList();
+            <div class="verlauf-filter">
+                @foreach (var (art, name, anzahl) in new[]
+                          {
+                              ("", "Alle", offenGesamt), ("aufgabe", "Aufgaben", offeneAufgaben.Count),
+                              ("vorgang", "Vorgänge", offeneVorgaenge.Count), ("vereinbarung", "Vereinbart", offeneVereinbarungen.Count),
+                          })
+                {
+                    <button type="button" class="kat @(_offenArt == art ? "an" : "")" aria-pressed="@(_offenArt == art ? "true" : "false")"
+                            @onclick="() => { _offenArt = art; _offenGanz = false; }">
+                        @name <span class="anz">@anzahl</span>
                     </button>
                 }
             </div>
-        }
-
-        @if (u.JePerson is { Count: > 0 } personen)
-        {
-            <div class="wl-abschnitt">
-                <div class="wl-titel">
-                    Ansprechpartner
-                    @if (u.Rausoft.Count > 1 && u.Kunde.Count > 1)
-                    {
-                        <button type="button" class="link" @onclick="() => _matrix = !_matrix">@(_matrix ? "Liste" : "Wer mit wem als Tabelle")</button>
-                    }
-                </div>
-                @if (!_matrix)
+            <div class="liste-eng st-liste">
+                @foreach (var z in sicht)
                 {
-                    @foreach (var pk in personen)
+                    @if (z.Aufgabe is { } a)
                     {
-                        var an = _paar is { R: "" } gewaehlt && gewaehlt.K == pk.Person.Schluessel;
-                        <button type="button" class="wl-person @(an ? "an" : "")" title="Klick zeigt im Verlauf nur Gespräche mit @pk.Person.Name"
-                                @onclick="() => PersonAsync(pk.Person)">
-                            <span class="name">@pk.Person.Name@if (pk.Person.Zusatz is not null) {<small> · @pk.Person.Zusatz</small>}</span>
-                            <span class="zuletzt">
-                                zuletzt @Wann(pk.Zuletzt)@if (pk.Mit.Count > 0) {<text> mit @string.Join(", ", pk.Mit.Select(m => m.Name))</text>}
-                                <span class="anz">@($" · {pk.Anzahl}×")</span>
-                            </span>
-                        </button>
-                    }
-                }
-            </div>
-        }
-        @if (_matrix && u.Rausoft.Count > 0 && u.Kunde.Count > 0)
-        {
-            <div class="wmw-wrap">
-                <table class="wer-mit-wem">
-                    <thead>
-                        <tr>
-                            <th>rausoft ↓ · Kunde →</th>
-                            @foreach (var k in u.Kunde)
+                        var ueber = !a.Erledigt && a.Faellig is { } f && f < Heute;
+                        @* @key: Verschwindet eine abgehakte Zeile, darf die nächste nicht deren Kästchen (noch angehakt) erben *@
+                        <div class="auf-zeile @(a.Erledigt ? "erledigt" : "")" @key="@($"a{a.Id}")">
+                            @if (a.VorgangId is { } vid)
                             {
-                                <th>@k.Name<small>@k.Zusatz</small></th>
-                            }
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var r in u.Rausoft)
-                        {
-                            <tr>
-                                <th>@r.Name<small>@r.Zusatz</small></th>
-                                @foreach (var k in u.Kunde)
-                                {
-                                    var zelle = Zelle(r.Schluessel, k.Schluessel);
-                                    if (zelle is null)
-                                    {
-                                        <td class="leer">–</td>
-                                    }
-                                    else
-                                    {
-                                        var an = _paar is { } gewaehlt && gewaehlt.R == r.Schluessel && gewaehlt.K == k.Schluessel;
-                                        <td class="@(TageHer(zelle.Zuletzt) <= 7 ? "heiss" : "") @(an ? "an" : "")"
-                                            title="@zelle.Anzahl Kontakte, zuletzt @Wann(zelle.Zuletzt) — Klick zeigt nur diese Gespräche"
-                                            @onclick="() => PaarAsync(r, k)">
-                                            <span class="anz">@zelle.Anzahl×</span><span class="wann">@Wann(zelle.Zuletzt)</span>
-                                        </td>
-                                    }
-                                }
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
-    }
-</div>
-
-@* ---------- Offene Aufgaben ---------- *@
-<div class="karte akte-block" id="akte-aufgaben">
-    <div class="karte-kopf">
-        <h2>Offene Aufgaben</h2>
-        <span class="zahl">@(_aufgaben?.Count(a => !a.Erledigt) ?? 0) offen</span>
-        <button type="button" class="knopf sekundaer klein rechts" @onclick='() => FormularAsync("aufgabe")'>+ Aufgabe</button>
-    </div>
-    @if (_formular == "aufgabe")
-    {
-        <AufgabeFormular KundeId="KundeId" Fertig="AufgabeFertigAsync" />
-    }
-    <div class="liste-eng">
-        @* Erledigte bleiben ausgeblendet (Entscheidung MP 24.11.2026) — durchgestrichene Zeilen zwischen den
-           offenen verwirren. Über die Zeile am Ende lassen sich die kürzlich erledigten einblenden, etwa um
-           ein versehentliches Abhaken zurückzunehmen. *@
-        @{ var erledigte = _aufgaben?.Count(a => a.Erledigt) ?? 0; }
-        @if (_aufgaben is not null && _aufgaben.Any(a => _erledigteZeigen || !a.Erledigt))
-        {
-            @foreach (var a in _aufgaben.Where(a => _erledigteZeigen || !a.Erledigt))
-            {
-                var ueber = !a.Erledigt && a.Faellig is { } f && f < Heute;
-                @* @key: Verschwindet eine abgehakte Zeile, darf die nächste nicht deren Kästchen (noch angehakt) erben *@
-                <div class="auf-zeile @(a.Erledigt ? "erledigt" : "")" @key="a.Id">
-                    @if (a.VorgangId is { } vid)
-                    {
-                        @* Vorgangsschritte werden im Vorgang erledigt (Pflichtfeld, Weitergabe an den nächsten Bereich) *@
-                        <a href="vorgaenge/@vid" title="Schritt eines Vorgangs — im Vorgang bearbeiten" style="text-align:center">↗</a>
-                    }
-                    else
-                    {
-                        <input type="checkbox" checked="@a.Erledigt" title="erledigt" @onchange="e => AufgabeErledigtAsync(a, e.Value is true)" />
-                    }
-                    <span class="faellig @(ueber ? "ueber" : "")">@(a.WartetAufKunden && !ueber ? "Wiedervorlage " : ueber ? "überfällig " : "")@(a.Faellig?.ToString("dd.MM.") ?? "ohne Datum")</span>
-                    <div>
-                        <div class="titel">@a.Titel</div>
-                        <div class="woher">
-                            @a.Art · @if (a.IstPool)
-                            {<span class="pool" title="Bereichs-Pool: ein freier Mitarbeiter übernimmt">@a.Zustaendig</span>}
-                            else if (a.Zustaendig is not null)
-                            {<span class="nm">@a.Zustaendig</span>@BereichTag(a.ZustaendigBereich)}
-                            else {<span>niemand zugeordnet</span>}
-                            @if (a.WartetAufKunden) {<text> · wartet auf Kunden</text>}
-                            @if (a.VorgangId is { } v) {<text> · </text><a href="vorgaenge/@v">@(a.Bezug ?? "Vorgang")</a>}
-                            else if (a.Bezug is not null) {<text> · @a.Bezug</text>}
-                            · aus @a.Quelle
-                        </div>
-                        @if (a.Beschreibung is not null)
-                        {
-                            <div class="beschreibung">@a.Beschreibung</div>
-                        }
-                        @if (a.VorgangHinweis is not null)
-                        {
-                            <a class="auf-hinweis" href="vorgaenge/@a.VorgangId" title="Hinweis zum Vorgang">⚠ @a.VorgangHinweis</a>
-                        }
-                        @if (a.Nachricht is { } n)
-                        {
-                            <a class="auf-nachricht" href="vorgaenge/@a.VorgangId" title="@n.Betreff">
-                                <span class="kopf">@(n.Von ?? "Unbekannt") · @Wann(n.Zeitpunkt) · @NachrichtArt(n.Betreff)</span>
-                                <span class="text">@n.Text</span>
-                            </a>
-                        }
-                    </div>
-                    @if (a.DarfBearbeiten)
-                    {
-                        <div class="auf-akt">
-                            @if (!a.Erledigt)
-                            {
-                                <button type="button" class="link" title="Aufgabe bearbeiten" @onclick="() => AufgabeBearbeiten(a.Id)">Bearbeiten</button>
-                            }
-                            @if (a.DarfLoeschen)
-                            {
-                                <button type="button" class="link leise" title="Aufgabe löschen" @onclick="() => AufgabeLoeschenAsync(a)">Löschen</button>
-                            }
-                        </div>
-                    }
-                </div>
-                @if (_bearbeiteAufgabe == a.Id)
-                {
-                    <AufgabeFormular @key="a.Id" KundeId="KundeId" AufgabeId="a.Id" Fertig="AufgabeFertigAsync" />
-                }
-            }
-        }
-        else
-        {
-            <div class="leer-hinweis">Keine offenen Aufgaben.</div>
-        }
-        @if (erledigte > 0)
-        {
-            <div class="auf-erledigte">
-                <button type="button" class="link" @onclick="() => _erledigteZeigen = !_erledigteZeigen">
-                    @(_erledigteZeigen ? "Erledigte ausblenden" : $"{erledigte} in den letzten 7 Tagen erledigt — anzeigen")
-                </button>
-            </div>
-        }
-    </div>
-</div>
-
-@* ---------- Vereinbart & offen ---------- *@
-<div class="karte akte-block" id="akte-vereinbarungen">
-    <div class="karte-kopf">
-        <h2>Vereinbart &amp; offen</h2>
-        <span class="zahl">@(_vereinbarungen?.Count(v => !v.Erledigt) ?? 0) offen</span>
-        <button type="button" class="knopf sekundaer klein rechts" @onclick='() => VereinbarungFormularAsync(null)'>+ Vereinbarung</button>
-    </div>
-    @if (_formular == "vereinbarung")
-    {
-        <div class="erfassen">
-            @if (_vbQuelle is { } q)
-            {
-                <div class="hinweis-klein">aus: @Art(q).Text @q.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy") · @q.Betreff</div>
-            }
-            <label>Was wurde vereinbart?<input type="text" @bind="_vText" placeholder="z. B. Start der Einrichtung in KW 46" maxlength="500" /></label>
-            <div class="reihe knoepfe">
-                <button type="button" class="knopf sekundaer" @onclick="() => { _formular = null; _vbQuelle = null; }">Abbrechen</button>
-                <button type="button" class="knopf" disabled="@_speichert" @onclick="VereinbarungSpeichernAsync">Speichern</button>
-            </div>
-        </div>
-    }
-    <div class="liste-eng">
-        @if (_vereinbarungen is { Count: > 0 })
-        {
-            @foreach (var v in _vereinbarungen)
-            {
-                <div class="vb-zeile @(v.Erledigt ? "erledigt" : "")">
-                    <span class="fl">⚑</span>
-                    <div>
-                        <div class="txt">@v.Text</div>
-                        <div class="woher">
-                            @if (v.QuelleArt is not null)
-                            {
-                                @($"{v.QuelleArt} {v.QuelleZeitpunkt?.ToLocalTime():dd.MM.}")
-                                @if (v.QuelleRausoft.Count > 0 || v.QuelleKunde.Count > 0)
-                                {
-                                    <text> · @string.Join(", ", v.QuelleRausoft.Select(p => p.Name))@(v.QuelleKunde.Count > 0 ? " ↔ " + string.Join(", ", v.QuelleKunde.Select(p => p.Name)) : "")</text>
-                                }
-                                <text> · </text><button type="button" class="link" @onclick="() => ImVerlaufZeigenAsync(v.AktivitaetId!.Value)">im Verlauf zeigen</button>
+                                @* Vorgangsschritte werden im Vorgang erledigt (Pflichtfeld, Weitergabe an den nächsten Bereich) *@
+                                <a href="vorgaenge/@vid" title="Schritt eines Vorgangs — im Vorgang bearbeiten" style="text-align:center">↗</a>
                             }
                             else
                             {
-                                <text>festgehalten @v.ErstelltAm.ToLocalTime().ToString("dd.MM.yyyy")@(v.ErstelltVon is not null ? " · " + v.ErstelltVon : "")</text>
+                                <input type="checkbox" checked="@a.Erledigt" title="erledigt" @onchange="e => AufgabeErledigtAsync(a, e.Value is true)" />
+                            }
+                            <span class="faellig @(ueber ? "ueber" : "")">@(a.WartetAufKunden && !ueber ? "Wiedervorlage " : ueber ? "überfällig " : "")@(a.Faellig?.ToString("dd.MM.") ?? "ohne Datum")</span>
+                            <div>
+                                <div class="titel">@a.Titel</div>
+                                <div class="woher">
+                                    @a.Art · @if (a.IstPool)
+                                    {<span class="pool" title="Bereichs-Pool: ein freier Mitarbeiter übernimmt">@a.Zustaendig</span>}
+                                    else if (a.Zustaendig is not null)
+                                    {<span class="nm">@a.Zustaendig</span>@BereichTag(a.ZustaendigBereich)}
+                                    else {<span>niemand zugeordnet</span>}
+                                    @if (a.WartetAufKunden) {<text> · wartet auf Kunden</text>}
+                                    @if (a.VorgangId is { } v) {<text> · </text><a href="vorgaenge/@v">@(a.Bezug ?? "Vorgang")</a>}
+                                    else if (a.Bezug is not null) {<text> · @a.Bezug</text>}
+                                    · aus @a.Quelle
+                                </div>
+                                @if (a.Beschreibung is not null)
+                                {
+                                    <div class="beschreibung">@a.Beschreibung</div>
+                                }
+                                @if (a.VorgangHinweis is not null)
+                                {
+                                    <a class="auf-hinweis" href="vorgaenge/@a.VorgangId" title="Hinweis zum Vorgang">⚠ @a.VorgangHinweis</a>
+                                }
+                                @if (a.Nachricht is { } n)
+                                {
+                                    <a class="auf-nachricht" href="vorgaenge/@a.VorgangId" title="@n.Betreff">
+                                        <span class="kopf">@(n.Von ?? "Unbekannt") · @Wann(n.Zeitpunkt) · @NachrichtArt(n.Betreff)</span>
+                                        <span class="text">@n.Text</span>
+                                    </a>
+                                }
+                            </div>
+                            @if (a.DarfBearbeiten)
+                            {
+                                <div class="auf-akt">
+                                    @if (!a.Erledigt)
+                                    {
+                                        <button type="button" class="link" title="Aufgabe bearbeiten" @onclick="() => AufgabeBearbeiten(a.Id)">Bearbeiten</button>
+                                    }
+                                    @if (a.DarfLoeschen)
+                                    {
+                                        <button type="button" class="link leise" title="Aufgabe löschen" @onclick="() => AufgabeLoeschenAsync(a)">Löschen</button>
+                                    }
+                                </div>
                             }
                         </div>
-                    </div>
-                    <button type="button" class="vb-status @(v.Erledigt ? "erl" : "offen")" title="Status umschalten"
-                            @onclick="() => VereinbarungErledigtAsync(v)">@(v.Erledigt ? "erledigt" : "offen")</button>
-                </div>
-            }
-        }
-        else
-        {
-            <div class="leer-hinweis">Noch keine Vereinbarungen. Zusagen aus Gesprächen hier festhalten — oder im Verlauf an einem Eintrag „⚑ Vereinbarung festhalten".</div>
-        }
-    </div>
-</div>
-
-@* ---------- Status ---------- *@
-@* Eigener Bereich für Statusänderungen (MP 02.12.2026): je Vorgang der aktuelle Stand, Schritte zum Aufklappen *@
-<div class="karte akte-block" id="akte-status">
-    <div class="karte-kopf">
-        <h2>Status</h2>
-        <span class="zahl">@(_status?.Count(v => v.Offen) ?? 0) offen</span>
-    </div>
-    <div class="liste-eng st-liste">
-        @if (_status is { Count: > 0 })
-        {
-            @foreach (var v in _statusGanz ? _status : _status.Take(StatusKurz))
-            {
-                var auf = _statusAuf.Contains(v.Schluessel);
-                var alleSchritte = v.Schritte.Count <= SchritteKurz + 1 || _statusSchritteGanz.Contains(v.Schluessel);
-                <div class="st-vorgang @(v.Offen ? "offen" : "") @(auf ? "auf" : "")">
-                    <button type="button" class="st-zeile" aria-expanded="@(auf ? "true" : "false")" @onclick="() => StatusUmschalten(v.Schluessel)">
-                        <span class="st-art">@v.Art</span>
-                        <span class="st-name">@StatusName(v)</span>
-                        <span class="st-stand">@v.Stand</span>
-                        @if (v.Offen)
+                        @if (_bearbeiteAufgabe == a.Id)
                         {
-                            <span class="st-offen">offen</span>
+                            <AufgabeFormular @key="a.Id" KundeId="KundeId" AufgabeId="a.Id" Fertig="AufgabeFertigAsync" />
                         }
-                        <span class="st-zeit">@v.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy")</span>
-                        <span class="st-pfeil" aria-hidden="true">▸</span>
-                    </button>
-                    @if (auf)
+                    }
+                    else if (z.Vorgang is { } v)
                     {
-                        <div class="st-schritte">
-                            @foreach (var s in alleSchritte ? v.Schritte : v.Schritte.Take(SchritteKurz))
+                        @* Angebot, Auftrag, Rechnung oder Vertrag: der aktuelle Stand, die Schritte dahin zum Aufklappen *@
+                        var auf = _statusAuf.Contains(v.Schluessel);
+                        var alleSchritte = v.Schritte.Count <= SchritteKurz + 1 || _statusSchritteGanz.Contains(v.Schluessel);
+                        <div class="st-vorgang @(v.Offen ? "offen" : "") @(auf ? "auf" : "")" @key="@($"v{v.Schluessel}")">
+                            <button type="button" class="st-zeile" aria-expanded="@(auf ? "true" : "false")" @onclick="() => StatusUmschalten(v.Schluessel)">
+                                <span class="st-art">@v.Art</span>
+                                <span class="st-name">@StatusName(v)</span>
+                                <span class="st-stand">@v.Stand</span>
+                                @if (v.Offen)
+                                {
+                                    <span class="st-offen">offen</span>
+                                }
+                                <span class="st-zeit">@v.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy")</span>
+                                <span class="st-pfeil" aria-hidden="true">▸</span>
+                            </button>
+                            @if (auf)
                             {
-                                <button type="button" class="st-schritt" title="Im Verlauf zeigen" @onclick="() => ImVerlaufZeigenAsync(s.Id)">
-                                    <span class="dat">@s.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy")</span>
-                                    <span class="txt">@s.Text</span>
-                                    <span class="wer">@s.Wer</span>
-                                </button>
-                            }
-                            @if (!alleSchritte)
-                            {
-                                <button type="button" class="st-mehr" @onclick="() => _statusSchritteGanz.Add(v.Schluessel)">
-                                    ▸ @(v.Schritte.Count - SchritteKurz) ältere Schritte zeigen
-                                </button>
+                                <div class="st-schritte">
+                                    @foreach (var s in alleSchritte ? v.Schritte : v.Schritte.Take(SchritteKurz))
+                                    {
+                                        <button type="button" class="st-schritt" title="Im Verlauf zeigen" @onclick="() => ImVerlaufZeigenAsync(s.Id)">
+                                            <span class="dat">@s.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy")</span>
+                                            <span class="txt">@s.Text</span>
+                                            <span class="wer">@s.Wer</span>
+                                        </button>
+                                    }
+                                    @if (!alleSchritte)
+                                    {
+                                        <button type="button" class="st-mehr" @onclick="() => _statusSchritteGanz.Add(v.Schluessel)">
+                                            ▸ @(v.Schritte.Count - SchritteKurz) ältere Schritte zeigen
+                                        </button>
+                                    }
+                                </div>
                             }
                         </div>
                     }
-                </div>
-            }
-            @if (!_statusGanz && _status.Count > StatusKurz)
-            {
-                <button type="button" class="st-mehr" @onclick="() => _statusGanz = true">
-                    ▸ @(_status.Count - StatusKurz == 1 ? "1 weiteren Vorgang zeigen" : $"{_status.Count - StatusKurz} weitere Vorgänge zeigen")
-                </button>
-            }
+                    else if (z.Vereinbarung is { } vb)
+                    {
+                        <div class="vb-zeile @(vb.Erledigt ? "erledigt" : "")" @key="@($"e{vb.Id}")">
+                            <span class="fl" title="Vereinbarung">⚑</span>
+                            <div>
+                                <div class="txt">@vb.Text</div>
+                                <div class="woher">
+                                    @if (vb.QuelleArt is not null)
+                                    {
+                                        @($"Vereinbart · {vb.QuelleArt} {vb.QuelleZeitpunkt?.ToLocalTime():dd.MM.}")
+                                        @if (vb.QuelleRausoft.Count > 0 || vb.QuelleKunde.Count > 0)
+                                        {
+                                            <text> · @string.Join(", ", vb.QuelleRausoft.Select(p => p.Name))@(vb.QuelleKunde.Count > 0 ? " ↔ " + string.Join(", ", vb.QuelleKunde.Select(p => p.Name)) : "")</text>
+                                        }
+                                        <text> · </text><button type="button" class="link" @onclick="() => ImVerlaufZeigenAsync(vb.AktivitaetId!.Value)">im Verlauf zeigen</button>
+                                    }
+                                    else
+                                    {
+                                        <text>Vereinbart · festgehalten @vb.ErstelltAm.ToLocalTime().ToString("dd.MM.yyyy")@(vb.ErstelltVon is not null ? " · " + vb.ErstelltVon : "")</text>
+                                    }
+                                </div>
+                            </div>
+                            <button type="button" class="vb-status @(vb.Erledigt ? "erl" : "offen")" title="Status umschalten"
+                                    @onclick="() => VereinbarungErledigtAsync(vb)">@(vb.Erledigt ? "erledigt" : "offen")</button>
+                        </div>
+                    }
+                }
+                @if (zeilen.Count == 0)
+                {
+                    <div class="leer-hinweis">Nichts in dieser Auswahl.</div>
+                }
+                @if (sicht.Count < zeilen.Count)
+                {
+                    <button type="button" class="st-mehr" @onclick="() => _offenGanz = true">
+                        ▸ @(zeilen.Count - sicht.Count == 1 ? "1 weiteren Eintrag zeigen" : $"{zeilen.Count - sicht.Count} weitere Einträge zeigen")
+                    </button>
+                }
+                @* Erledigte Aufgaben (7 Tage), erledigte Vereinbarungen und abgeschlossene Vorgänge bleiben ausgeblendet
+                   (Entscheidung MP 24.11.2026 für die Aufgaben) — über diese Zeile lassen sie sich einblenden,
+                   etwa um ein versehentliches Abhaken zurückzunehmen. *@
+                @if (erledigtGesamt > 0 && offenGesamt > 0)
+                {
+                    <div class="auf-erledigte">
+                        <button type="button" class="link" @onclick="() => _erledigteZeigen = !_erledigteZeigen">
+                            @(_erledigteZeigen ? "Abgeschlossenes ausblenden" : $"{erledigtGesamt} abgeschlossen — anzeigen")
+                        </button>
+                    </div>
+                }
+            </div>
         }
-        else
-        {
-            <div class="leer-hinweis">Noch keine Angebote, Aufträge, Rechnungen oder Verträge.</div>
-        }
-    </div>
+    }
 </div>
 
 @* ---------- Verlauf ---------- *@
-<div class="karte akte-block" id="akte-verlauf">
+@{ var verlaufZu = IstZu("verlauf"); }
+<div class="karte akte-block @(verlaufZu ? "zu" : "")" id="akte-verlauf" style="order:@Platz("verlauf")">
     <div class="karte-kopf">
         <h2>Verlauf</h2>
         <span class="zahl">@(_verlauf?.Count ?? 0) Einträge</span>
         <span class="rechts kopf-aktionen">
-            <label class="umschalter" title="Aus Odoo übernommene Einträge ein- oder ausblenden">
-                <input type="checkbox" checked="@_mitOdoo" @onchange="OdooUmschaltenAsync" /> Odoo
-            </label>
-            <button type="button" class="link" @onclick="AlleAufklappen">@(_alleAuf ? "alle zuklappen" : "alle aufklappen")</button>
-            <button type="button" class="knopf sekundaer klein" @onclick='() => FormularAsync("eintrag")'>+ Eintrag</button>
+            @if (!verlaufZu)
+            {
+                <div class="seg" role="group" aria-label="Zeitraum">
+                    @foreach (var (tage, text) in Zeitraeume)
+                    {
+                        <button type="button" class="@(_tage == tage ? "an" : "")" aria-pressed="@(_tage == tage ? "true" : "false")" @onclick="() => ZeitraumAsync(tage)">@text</button>
+                    }
+                </div>
+                <label class="umschalter" title="Aus Odoo übernommene Einträge ein- oder ausblenden">
+                    <input type="checkbox" checked="@_mitOdoo" @onchange="OdooUmschaltenAsync" /> Odoo
+                </label>
+                <button type="button" class="link" @onclick="AlleAufklappen">@(_alleAuf ? "alle zuklappen" : "alle aufklappen")</button>
+            }
+            @BlockSteuer("verlauf")
         </span>
     </div>
+    @if (!verlaufZu)
+    {
     @* Vorbereitete Mails: Die Kundenzentrale sieht von selbst im Postfach nach, sobald sie dort angemeldet ist
        (auch beim Zurückkommen aus Outlook). Sonst steht hier eine deutliche Zeile mit einem Knopf — kein Textverweis. *@
     @if (_mailEntwuerfe > 0)
@@ -416,7 +311,7 @@
             <label>Betreff<input type="text" @bind="_fBetreff" placeholder="z. B. Abstimmung Schnittstelle mit der IT" maxlength="300" /></label>
             <label>Inhalt<textarea @bind="_fInhalt" rows="4" placeholder="Was wurde besprochen?"></textarea></label>
             <label class="faq-haken" title="Nach dem Speichern öffnet sich die FAQ-Erfassung im Wiki, vorbelegt mit Kunde, Betreff und Inhalt"><input type="checkbox" @bind="_fAlsFaq" /> als FAQ-Fall übernehmen (Supportfall fürs Wiki)</label>
-            <div class="feld">Vereinbart <span class="hinweis-klein">(optional — erscheint unter „Vereinbart &amp; offen")</span>
+            <div class="feld">Vereinbart <span class="hinweis-klein">(optional — erscheint unter „Offen bei diesem Kunden“)</span>
                 @for (var i = 0; i < _fVereinbarungen.Count; i++)
                 {
                     var index = i;
@@ -433,6 +328,20 @@
             </div>
         </div>
     }
+    @* Filter je Bereich (MP 03.12.2026): Wer hat mit dem Kunden gesprochen — Vertrieb, Technik, Buchhaltung? *@
+    @if (Bereiche.Count > 0)
+    {
+        <div class="verlauf-filter">
+            <span class="filter-titel">Bereich</span>
+            <button type="button" class="kat @(_bereich is null ? "an" : "")" aria-pressed="@(_bereich is null ? "true" : "false")"
+                    @onclick="() => BereichAsync(null)">Alle</button>
+            @foreach (var b in Bereiche)
+            {
+                <button type="button" class="kat @(_bereich == b ? "an" : "")" aria-pressed="@(_bereich == b ? "true" : "false")"
+                        @onclick="() => BereichAsync(b)">@b</button>
+            }
+        </div>
+    }
     <div class="verlauf-filter">
         @foreach (var (schluessel, name) in Kategorien)
         {
@@ -441,6 +350,13 @@
                     @onclick="() => KategorieUmschaltenAsync(schluessel)">
                 @name <span class="anz">@(_zaehler?.GetValueOrDefault(schluessel) ?? 0)</span>
             </button>
+        }
+        @if (_ueberblick?.JePerson is { Count: > 0 })
+        {
+            <span class="chip-trenner"></span>
+            <button type="button" class="kat @(_werMitWem ? "an" : "")" aria-pressed="@(_werMitWem ? "true" : "false")"
+                    title="Wer hat mit wem gesprochen — ein Klick auf eine Person zeigt nur deren Gespräche"
+                    @onclick="() => _werMitWem = !_werMitWem">Wer mit wem</button>
         }
         <span class="filter-rechts">
             @if (_paar is { } p)
@@ -453,6 +369,75 @@
             }
         </span>
     </div>
+    @* Wer mit wem (Entscheidung 23.10.2026) — stand früher im Block „Was lief zuletzt?“, jetzt als Filter am Verlauf *@
+    @if (_werMitWem && _ueberblick is { JePerson: { Count: > 0 } personen } u)
+    {
+        <div class="wl-abschnitt wer-mit-wem-feld">
+            <div class="wl-titel">
+                Ansprechpartner im gewählten Zeitraum
+                @if (u.Rausoft.Count > 1 && u.Kunde.Count > 1)
+                {
+                    <button type="button" class="link" @onclick="() => _matrix = !_matrix">@(_matrix ? "Liste" : "als Tabelle")</button>
+                }
+            </div>
+            @if (!_matrix)
+            {
+                @foreach (var pk in personen)
+                {
+                    var an = _paar is { R: "" } gewaehlt && gewaehlt.K == pk.Person.Schluessel;
+                    <button type="button" class="wl-person @(an ? "an" : "")" title="Klick zeigt im Verlauf nur Gespräche mit @pk.Person.Name"
+                            @onclick="() => PersonAsync(pk.Person)">
+                        <span class="name">@pk.Person.Name@if (pk.Person.Zusatz is not null) {<small> · @pk.Person.Zusatz</small>}</span>
+                        <span class="zuletzt">
+                            zuletzt @Wann(pk.Zuletzt)@if (pk.Mit.Count > 0) {<text> mit @string.Join(", ", pk.Mit.Select(m => m.Name))</text>}
+                            <span class="anz">@($" · {pk.Anzahl}×")</span>
+                        </span>
+                    </button>
+                }
+            }
+            else
+            {
+                <div class="wmw-wrap">
+                    <table class="wer-mit-wem">
+                        <thead>
+                            <tr>
+                                <th>rausoft ↓ · Kunde →</th>
+                                @foreach (var k in u.Kunde)
+                                {
+                                    <th>@k.Name<small>@k.Zusatz</small></th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in u.Rausoft)
+                            {
+                                <tr>
+                                    <th>@r.Name<small>@r.Zusatz</small></th>
+                                    @foreach (var k in u.Kunde)
+                                    {
+                                        var zelle = Zelle(r.Schluessel, k.Schluessel);
+                                        if (zelle is null)
+                                        {
+                                            <td class="leer">–</td>
+                                        }
+                                        else
+                                        {
+                                            var an = _paar is { } gewaehlt && gewaehlt.R == r.Schluessel && gewaehlt.K == k.Schluessel;
+                                            <td class="@(TageHer(zelle.Zuletzt) <= 7 ? "heiss" : "") @(an ? "an" : "")"
+                                                title="@zelle.Anzahl Kontakte, zuletzt @Wann(zelle.Zuletzt) — Klick zeigt nur diese Gespräche"
+                                                @onclick="() => PaarAsync(r, k)">
+                                                <span class="anz">@zelle.Anzahl×</span><span class="wann">@Wann(zelle.Zuletzt)</span>
+                                            </td>
+                                        }
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
     @if (_verlauf is null)
     {
         <div class="leer-hinweis">Lade Verlauf …</div>
@@ -515,6 +500,7 @@
         {
             <div class="leer-hinweis">Ältere Einträge: <button type="button" class="link" @onclick="() => ZeitraumAsync(AlleTage)">Zeitraum auf „Alles" stellen</button></div>
         }
+    }
     }
 </div>
 
@@ -721,6 +707,109 @@
     [Parameter] public int KundeId { get; set; }
     /// <summary>Wird von der Akte erhöht, wenn sich etwas geändert hat (z. B. neuer Vertrag) — dann neu laden.</summary>
     [Parameter] public int Aktualisierung { get; set; }
+    /// <summary>Eigene Ansicht des Benutzers: Reihenfolge der Blöcke und was zugeklappt ist.</summary>
+    [Parameter] public AkteAnsichtDto? Ansicht { get; set; }
+    /// <summary>„Ansicht anpassen“ ist eingeschaltet: Die Blöcke zeigen ▲▼.</summary>
+    [Parameter] public bool Anpassen { get; set; }
+    /// <summary>Block und Aktion („klappen“, „hoch“, „runter“) — die Akte speichert die Ansicht.</summary>
+    [Parameter] public EventCallback<(string Block, string Aktion)> AnsichtGeaendert { get; set; }
+    /// <summary>Bereiche, die mit dem Kunden zu tun haben (aus der „Lage“) — Auswahl des Bereichsfilters.</summary>
+    [Parameter] public IReadOnlyList<string> Bereiche { get; set; } = [];
+    /// <summary>Nach jedem Laden: Zahlen für die Sprungmarken der festen Leiste.</summary>
+    [Parameter] public EventCallback<AkteZahlen> Geladen { get; set; }
+
+    // --- Ansicht: zuklappen und Reihenfolge ---------------------------------------------
+
+    /// <summary>Blöcke, die trotz „zugeklappt“ gerade offen sein müssen (Formular geöffnet, Sprung in den Verlauf).</summary>
+    private readonly HashSet<string> _aufErzwungen = [];
+
+    private bool IstZu(string block) => Ansicht?.Zu.Contains(block) == true && !_aufErzwungen.Contains(block);
+    private int Platz(string block) => Math.Max(0, Ansicht?.Links.IndexOf(block) ?? (block == "offen" ? 0 : 1));
+
+    private async Task KlappenAsync(string block)
+    {
+        // Nur vorübergehend geöffnet: wieder zu, ohne die gespeicherte Ansicht anzufassen
+        if (_aufErzwungen.Remove(block))
+            return;
+        await AnsichtGeaendert.InvokeAsync((block, "klappen"));
+    }
+
+    private RenderFragment BlockSteuer(string block) => __builder =>
+    {
+        var zu = IstZu(block);
+        if (Anpassen)
+        {
+            <span class="ansicht-steuer">
+                <button type="button" title="Block nach oben" aria-label="Block nach oben" disabled="@(Platz(block) == 0)"
+                        @onclick='() => AnsichtGeaendert.InvokeAsync((block, "hoch"))'>▲</button>
+                <button type="button" title="Block nach unten" aria-label="Block nach unten" disabled="@(Platz(block) >= 1)"
+                        @onclick='() => AnsichtGeaendert.InvokeAsync((block, "runter"))'>▼</button>
+            </span>
+        }
+        <button type="button" class="link" aria-expanded="@(zu ? "false" : "true")" @onclick="() => KlappenAsync(block)">@(zu ? "aufklappen" : "zuklappen")</button>
+    };
+
+    // --- Offen bei diesem Kunden --------------------------------------------------------
+
+    /// <summary>Eine Zeile der Liste „Offen“: Aufgabe, Vorgang (Angebot, Auftrag, Rechnung, Vertrag) oder Vereinbarung.</summary>
+    private sealed record OffenZeile(AufgabeEintrag? Aufgabe = null, AkteStatusVorgang? Vorgang = null, VereinbarungEintrag? Vereinbarung = null);
+
+    /// <summary>Jeder Block zeigt höchstens so viele Zeilen (MP 03.12.2026); der Rest ist einen Klick entfernt.</summary>
+    private const int OffenKurz = 5;
+    private string _offenArt = "";
+    private bool _offenGanz;
+
+    /// <summary>Offenes zuerst — Aufgaben nach Fälligkeit, dann Vorgänge, dann Vereinbarungen; auf Wunsch dahinter das Abgeschlossene.</summary>
+    private List<OffenZeile> OffenZeilen()
+    {
+        var zeilen = new List<OffenZeile>();
+        void Hinzu(bool erledigte)
+        {
+            if (_offenArt is "" or "aufgabe")
+                zeilen.AddRange((_aufgaben ?? []).Where(a => a.Erledigt == erledigte).Select(a => new OffenZeile(Aufgabe: a)));
+            if (_offenArt is "" or "vorgang")
+                zeilen.AddRange((_status ?? []).Where(v => v.Offen != erledigte).Select(v => new OffenZeile(Vorgang: v)));
+            if (_offenArt is "" or "vereinbarung")
+                zeilen.AddRange((_vereinbarungen ?? []).Where(v => v.Erledigt == erledigte).Select(v => new OffenZeile(Vereinbarung: v)));
+        }
+        Hinzu(false);
+        if (_erledigteZeigen)
+            Hinzu(true);
+        return zeilen;
+    }
+
+    // --- Verlauf: Bereich ---------------------------------------------------------------
+
+    private string? _bereich;
+    private bool _werMitWem;
+
+    private async Task BereichAsync(string? bereich)
+    {
+        _bereich = bereich;
+        await VerlaufLadenAsync();
+    }
+
+    /// <summary>
+    /// Klick auf eine Zeile der „Lage“: Der Verlauf zeigt nur diesen Bereich. Liegt dessen letzter
+    /// Kontakt vor dem gewählten Zeitraum, wird der Zeitraum geöffnet — sonst stünde dort nichts.
+    /// </summary>
+    public async Task BereichZeigenAsync(string bereich, DateTime? zuletztAm)
+    {
+        _bereich = bereich;
+        _paar = null; _vorgang = null;
+        _kategorien.UnionWith(["Notizen", "EMails"]);
+        _aufErzwungen.Add("verlauf");
+        if (_tage != AlleTage && (zuletztAm is null || TageHer(zuletztAm.Value) > _tage))
+        {
+            _tage = AlleTage;
+            await AllesLadenAsync();
+        }
+        else
+            await VerlaufLadenAsync();
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("akte.zeige", "akte-verlauf", "start");
+    }
 
     private const int AlleTage = 9999;
     private static readonly (int Tage, string Text)[] Zeitraeume = [(14, "14 Tage"), (30, "30 Tage"), (90, "90 Tage"), (AlleTage, "Alles")];
@@ -752,8 +841,7 @@
     private readonly HashSet<int> _zitatOffen = [];
     // Kasten „Status“: je Vorgang der aktuelle Stand; Offenes steht oben
     private List<AkteStatusVorgang>? _status;
-    private const int StatusKurz = 5, SchritteKurz = 6;
-    private bool _statusGanz;
+    private const int SchritteKurz = 6;
     private readonly HashSet<string> _statusAuf = [];
     private readonly HashSet<string> _statusSchritteGanz = [];
 
@@ -802,7 +890,8 @@
         {
             _tage = 30; _paar = null; _vorgang = null; _formular = null; _auswahl = null;
             _aufgeklappt.Clear(); _alleAuf = false; _bearbeiteAufgabe = null; _zitatOffen.Clear(); _unterhaltungGanz.Clear();
-            _statusAuf.Clear(); _statusSchritteGanz.Clear(); _statusGanz = false;
+            _statusAuf.Clear(); _statusSchritteGanz.Clear();
+            _bereich = null; _werMitWem = false; _offenArt = ""; _offenGanz = false; _erledigteZeigen = false; _aufErzwungen.Clear();
         }
         await AllesLadenAsync();
         // Kein Gespräch in 30 Tagen: gleich alles zeigen, statt eine leere Akte
@@ -827,8 +916,21 @@
         {
             _fehler = $"Überblick konnte nicht geladen werden: {ex.Message}";
         }
+        _stand++;
         await VerlaufLadenAsync();
         await MailEntwuerfeLadenAsync();
+    }
+
+    /// <summary>Zählt mit jedem vollständigen Laden hoch — daran erkennt die Akte, dass sich auch die „Lage“ geändert haben kann.</summary>
+    private int _stand;
+
+    private Task ZahlenMeldenAsync()
+    {
+        var offeneAufgaben = _aufgaben?.Where(a => !a.Erledigt).ToList() ?? [];
+        return Geladen.InvokeAsync(new AkteZahlen(
+            offeneAufgaben.Count + (_status?.Count(v => v.Offen) ?? 0) + (_vereinbarungen?.Count(v => !v.Erledigt) ?? 0),
+            offeneAufgaben.Count(a => a.Faellig is { } f && f < Heute),
+            _verlauf?.Count ?? 0, _stand));
     }
 
     // --- E-Mail aus der Akte -----------------------------------------------------------
@@ -985,7 +1087,8 @@
         var basis = $"mitOdoo={(_mitOdoo ? "true" : "false")}"
                     + (_tage < AlleTage ? $"&tage={_tage}" : "")
                     + (_vorgang is { } v ? $"&vorgang={Uri.EscapeDataString(v.Schluessel)}" : "")
-                    + (_paar is { } p ? $"&paar={Uri.EscapeDataString(p.R + "|" + p.K)}" : "");
+                    + (_paar is { } p ? $"&paar={Uri.EscapeDataString(p.R + "|" + p.K)}" : "")
+                    + (_bereich is { } b ? $"&bereich={Uri.EscapeDataString(b)}" : "");
         var kategorien = _kategorien.Count == 0 ? "keine" : string.Join(',', _kategorien);
         try
         {
@@ -997,6 +1100,7 @@
         {
             _fehler = $"Verlauf konnte nicht geladen werden: {ex.Message}";
         }
+        await ZahlenMeldenAsync();
     }
 
     // --- Filter ------------------------------------------------------------------------
@@ -1066,7 +1170,8 @@
 
     private async Task ImVerlaufZeigenAsync(int aktivitaetId)
     {
-        _paar = null; _vorgang = null;
+        _paar = null; _vorgang = null; _bereich = null;
+        _aufErzwungen.Add("verlauf");
         _kategorien.UnionWith(Kategorien.Select(k => k.Schluessel));
         if (_tage != AlleTage)
         {
@@ -1099,17 +1204,30 @@
     private IReadOnlyCollection<int>? _mailVertraege;
 
     /// <summary>Öffnet das Formular für Notiz, Telefonat oder Termin und springt zum Verlauf.</summary>
-    public Task EintragOeffnenAsync() => FormularZeigenAsync("eintrag", "akte-verlauf");
+    public Task EintragOeffnenAsync() => FormularZeigenAsync("eintrag", "verlauf");
 
-    public Task AufgabeOeffnenAsync() => FormularZeigenAsync("aufgabe", "akte-aufgaben");
+    public Task AufgabeOeffnenAsync() => FormularZeigenAsync("aufgabe", "offen");
 
+    /// <summary>Öffnet das Formular für eine Vereinbarung ohne Bezug auf einen Verlaufseintrag.</summary>
+    public async Task VereinbarungOeffnenAsync()
+    {
+        if (_formular != "vereinbarung" || _vbQuelle is not null)
+            await VereinbarungFormularAsync(null);
+        StateHasChanged();
+        await Task.Yield();
+        await JS.InvokeVoidAsync("akte.zeige", "akte-offen", "start");
+    }
+
+    /// <param name="block">„offen“ oder „verlauf“ — der Block, in dem das Formular steht; er klappt dafür auf.</param>
     private async Task FormularZeigenAsync(string art, string block)
     {
+        _aufErzwungen.Add(block);
         // FormularAsync schaltet um — ein schon offenes Formular bleibt offen
         if (_formular != art)
             await FormularAsync(art);
         StateHasChanged();
-        await JS.InvokeVoidAsync("akte.zeige", block, "start");
+        await Task.Yield();
+        await JS.InvokeVoidAsync("akte.zeige", $"akte-{block}", "start");
     }
 
     private async Task FormularAsync(string art)
@@ -1142,8 +1260,13 @@
         _vbQuelle = quelle;
         _vText = "";
         _formular = "vereinbarung";
+        _aufErzwungen.Add("offen");
         if (quelle is not null)
-            await JS.InvokeVoidAsync("akte.zeige", "akte-vereinbarungen", "center");
+        {
+            StateHasChanged();
+            await Task.Yield();
+            await JS.InvokeVoidAsync("akte.zeige", "akte-offen", "start");
+        }
     }
 
     private void VereinbarungFeld(int index, object? wert) => _fVereinbarungen[index] = wert?.ToString() ?? "";
@@ -1199,7 +1322,7 @@
 
     private async Task AufgabeLoeschenAsync(AufgabeEintrag aufgabe)
     {
-        if (!await JS.InvokeAsync<bool>("confirm", $"Aufgabe „{aufgabe.Titel}“ löschen?"))
+        if (!await Rueckfrage.FragenAsync($"Aufgabe „{aufgabe.Titel}“ löschen?", "Aufgabe löschen"))
             return;
         _fehler = null;
         var antwort = await Http.DeleteAsync($"api/kunden/aufgaben/{aufgabe.Id}");

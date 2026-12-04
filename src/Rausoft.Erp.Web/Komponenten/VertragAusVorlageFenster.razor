@@ -1,11 +1,13 @@
-@* Fenster „Vertrag aus Vorlage": Vorlage → Angebot & Ansprechpartner → Prüfen → Erstellen.
-   Die Vorschau kommt vom Server (gleiche Logik wie die Erzeugung) — was hier steht, steht im Vertrag. *@
+@* Fenster „Verträge für den Kunden“ (MP 03.12.2026): Angebot & Ansprechpartner → Das bekommt der Kunde
+   (Häkchenliste, nach den Regeln der Vorlagen vorbelegt) → Prüfen → Erstellen und senden. Lizenzvertrag,
+   AVV und World-Check-Datenvertrag entstehen in einem Schritt; ein fertiges PDF (AVV) wird unverändert
+   beigelegt. Die Vorschau kommt vom Server (gleiche Logik wie die Erzeugung) — was hier steht, steht im Vertrag. *@
 @inject HttpClient Http
 
 <div class="vorschau-overlay" @onclick="SchliessenAsync">
     <div class="fenster" @onclick:stopPropagation="true">
         <div class="fenster-kopf">
-            <h2>Vertrag aus Vorlage</h2>
+            <h2>@(Ersetzen ? $"Vertrag {NeuErzeugenNummer} neu erzeugen" : "Verträge für den Kunden")</h2>
             <button class="mehr" @onclick="SchliessenAsync">Schließen</button>
         </div>
 
@@ -13,55 +15,75 @@
             @if (_ergebnis is not null)
             {
                 <div style="color:var(--good); font-size:15px; margin-bottom:8px">
-                    ✓ Vertrag <b>@_ergebnis.Vertragsnummer</b> erstellt
+                    ✓ @(Ersetzen ? "Vertrag neu erzeugt — die bisherige Fassung bleibt in der Akte" : _ergebnis.Vertraege.Count == 1 ? "Vertrag erstellt" : $"{_ergebnis.Vertraege.Count} Verträge erstellt")
                 </div>
-                <div style="color:var(--ink2); font-size:13.5px">
-                    Abgelegt als <code>@_ergebnis.Datei</code> (PDF, Word-Quelle gleichnamig daneben).
-                    Die Vertragsakte steht im Status <b>Entwurf</b> — nach Unterschrift Status und Laufzeit pflegen.
-                </div>
-                @if (_ergebnis.OffenePlatzhalter.Count > 0)
+                @foreach (var vertrag in _ergebnis.Vertraege)
                 {
-                    <div class="warntext" style="font-size:13px; margin-top:8px">
-                        Nicht gefüllt: @string.Join(", ", _ergebnis.OffenePlatzhalter)
+                    <div style="font-size:13.5px; padding:3px 0">
+                        <a href="vertraege/@vertrag.VertragId"><b>@vertrag.Vertragsnummer</b></a>
+                        <span style="color:var(--ink2)"> · abgelegt als <code>@vertrag.Datei</code></span>
+                        @if (vertrag.OffenePlatzhalter.Count > 0)
+                        {
+                            <div class="warntext" style="font-size:13px">Nicht gefüllt: @string.Join(", ", vertrag.OffenePlatzhalter)</div>
+                        }
                     </div>
                 }
+                @foreach (var anlage in _ergebnis.Anlagen)
+                {
+                    <div style="font-size:13.5px; padding:3px 0; color:var(--ink2)">📎 @anlage</div>
+                }
+                <div style="color:var(--ink2); font-size:13.5px; margin-top:8px">
+                    @if (Ersetzen)
+                    {
+                        <span>Die Vertragsakte bleibt <b>Entwurf</b>. Hat der Kunde die alte Fassung schon bekommen, die neue bitte noch einmal senden.</span>
+                    }
+                    else
+                    {
+                        <span>Die Vertragsakten stehen im Status <b>Entwurf</b> — nach Unterschrift Status und Laufzeit pflegen.</span>
+                    }
+                </div>
             }
             else
             {
                 <div class="schritt">
-                    <div class="schritt-titel"><b>1</b> · Vorlage</div>
-                    <div class="auswahlliste">
-                        @foreach (var vorlage in Vorlagen)
-                        {
-                            <label class="@(_vorlageId == vorlage.VorlagenVersionId ? "gewaehlt" : "")">
-                                <input type="radio" name="vorlage" checked="@(_vorlageId == vorlage.VorlagenVersionId)"
-                                       @onchange="() => WaehleAsync(() => _vorlageId = vorlage.VorlagenVersionId)" />
-                                <span class="typ">@vorlage.Kuerzel</span>
-                                <span>@vorlage.Name</span>
-                                <span class="neben">v@(vorlage.Version) · gültig seit @vorlage.GueltigAb.ToString("dd.MM.yyyy")</span>
-                            </label>
-                        }
-                    </div>
-                </div>
-
-                <div class="schritt">
-                    <div class="schritt-titel"><b>2</b> · Angebot &amp; Ansprechpartner</div>
+                    <div class="schritt-titel"><b>1</b> · Angebot &amp; Ansprechpartner</div>
                     <div class="auswahlliste" style="margin-bottom:10px">
                         @foreach (var abo in Angebote)
                         {
                             <label class="@(_aboId == abo.Id ? "gewaehlt" : "")">
                                 <input type="radio" name="angebot" checked="@(_aboId == abo.Id)"
-                                       @onchange="() => WaehleAsync(() => _aboId = abo.Id)" />
+                                       @onchange="() => AngebotWaehlenAsync(abo.Id)" />
                                 <span><b>@abo.Nummer</b> · @(abo.Status == "Entwurf" ? "Angebot" : "laufendes Abo")</span>
                                 <span class="neben">@Positionen(abo)</span>
                             </label>
                         }
                         <label class="@(_aboId == 0 ? "gewaehlt" : "")">
                             <input type="radio" name="angebot" checked="@(_aboId == 0)"
-                                   @onchange="() => WaehleAsync(() => _aboId = 0)" />
+                                   @onchange="() => AngebotWaehlenAsync(0)" />
                             <span>ohne Angebotsnummer</span>
                         </label>
                     </div>
+                    @* Angebotsdatum für {{Angebotsdatum}}: aus Odoo vorbelegt, von Hand änderbar (MP 03.12.2026) —
+                       etwa wenn der Import das Datum noch nicht geholt hat *@
+                    <label style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13.5px; color:var(--ink2); margin-bottom:8px">
+                        Angebotsdatum
+                        <input type="date" value="@(Angebotsdatum?.ToString("yyyy-MM-dd") ?? "")" @onchange="AngebotsdatumSetzenAsync" />
+                        <span style="font-size:12.5px; color:var(--muted)">
+                            @if (_datumVonHand is not null)
+                            {
+                                <text>von Hand eingetragen · </text>
+                                <button type="button" class="link" @onclick="() => WaehleAsync(() => _datumVonHand = null)">@(OdooDatum is null ? "wieder leeren" : $"wieder das Datum aus Odoo ({OdooDatum:dd.MM.yyyy})")</button>
+                            }
+                            else if (OdooDatum is not null)
+                            {
+                                <text>aus Odoo</text>
+                            }
+                            else if (_aboId != 0)
+                            {
+                                <span class="warntext">aus Odoo ist keines bekannt — bitte eintragen, wenn die Vorlage das Datum nennt</span>
+                            }
+                        </span>
+                    </label>
                     <label style="display:flex; gap:8px; align-items:center; font-size:13.5px; color:var(--ink2)">
                         Ansprechpartner
                         <select style="flex:1" value="@(_ansprechpartnerId?.ToString() ?? "")"
@@ -77,9 +99,54 @@
                     </label>
                 </div>
 
+                @if (Ersetzen)
+                {
+                    @* Neu erzeugen (MP 03.12.2026): dieselben Dokumente noch einmal — keine neue Akte, keine neue Nummer *@
+                    <div class="schritt">
+                        <div class="schritt-titel"><b>2</b> · Das wird neu erzeugt</div>
+                        <div style="font-size:13.5px; color:var(--ink2)">
+                            Dieselben Dokumente noch einmal, mit den Angaben von oben und dem heutigen Stand der Vorlage und der Kundendaten —
+                            als <b>nächste Fassung in derselben Vertragsakte</b>, mit derselben Vertragsnummer.
+                            Die bisherige Fassung bleibt in der Akte; an eine Mail hängt die Kundenzentrale von selbst die neueste.
+                        </div>
+                    </div>
+                }
+                else
+                {
+                <div class="schritt">
+                    <div class="schritt-titel"><b>2</b> · Das bekommt der Kunde</div>
+                    <div class="auswahlliste">
+                        @foreach (var (vorlage, istAnlage) in Geordnet)
+                        {
+                            var an = _gewaehlt.Contains(vorlage.VorlagenVersionId);
+                            var grund = VertragsPaket.Grund(vorlage, Vorlagen, Produkte);
+                            <label class="@(an ? "gewaehlt" : "")" style="@(istAnlage ? "padding-left:34px" : "")">
+                                <input type="checkbox" checked="@an" @onchange="e => VorlageUmschaltenAsync(vorlage, e.Value is true)" />
+                                <span class="typ">@vorlage.Kuerzel</span>
+                                <span>@vorlage.Name</span>
+                                <span class="neben">
+                                    v@(vorlage.Version)@(vorlage.IstPdf ? " · PDF, unverändert" : "")@(grund.Length > 0 ? $" · {grund}" : "")
+                                </span>
+                            </label>
+                        }
+                    </div>
+                    @if (Vorlagen.All(v => v.Regel == VertragsPaket.Einzeln))
+                    {
+                        <div style="color:var(--muted); font-size:12.5px; margin-top:6px">
+                            Noch ist keine Vorlage vorbelegt. Welche immer dazugehört, welche Anlage ist und welche nur bei einem
+                            bestimmten Produkt, legt Compliance unter <a href="vorlagen">Vorlagen</a> fest.
+                        </div>
+                    }
+                </div>
+                }
+
                 <div class="schritt">
                     <div class="schritt-titel"><b>3</b> · Prüfen — das wird eingesetzt</div>
-                    @if (_vorschau is null)
+                    @if (!Ersetzen && _gewaehlt.Count == 0)
+                    {
+                        <div style="color:var(--muted); font-size:13px">Bitte mindestens eine Vorlage anhaken.</div>
+                    }
+                    else if (_vorschau is null)
                     {
                         <div style="color:var(--muted); font-size:13px">@(_ladeVorschau ? "Lade Vorschau …" : "")</div>
                     }
@@ -92,15 +159,37 @@
                                 <dd>@wert.Wert</dd>
                             }
                         </dl>
+                        @* Was und wie es zum Kunden geht (MP 03.12.2026): je Dokument wohin es kommt, unter welchem Namen es an der
+                           Mail hängt — und ein Knopf, der genau das Dokument zeigt, das der Kunde bekäme. *@
+                        <div style="margin-top:10px; font-size:13px">
+                            @foreach (var teil in _vorschau.Teile)
+                            {
+                                <div style="display:flex; gap:10px; align-items:flex-start; padding:6px 0; border-top:1px dashed var(--border)">
+                                    <div style="flex:1; min-width:0">
+                                        <b>@teil.Name</b>
+                                        <div style="color:var(--ink2)">
+                                            @teil.Art@(teil.IstPdf ? " · PDF, unverändert" : "")@(teil.Anhangname is not null ? $" · an der Mail als „{teil.Anhangname}“" : "")
+                                        </div>
+                                        @if (teil.OffenePlatzhalter.Count > 0)
+                                        {
+                                            <div class="warntext">⚠ Bleibt im Vertrag stehen (unbekannte Platzhalter): @string.Join(", ", teil.OffenePlatzhalter)</div>
+                                        }
+                                    </div>
+                                    <button type="button" class="knopf sekundaer klein" style="flex:none" disabled="@(_ladePdf == teil.VorlagenVersionId)"
+                                            @onclick="() => DokumentAnsehenAsync(teil)"
+                                            title="Zeigt das Dokument so, wie es der Kunde bekäme — mit den eingesetzten Werten. Es wird nichts erstellt.">
+                                        @(_ladePdf == teil.VorlagenVersionId ? "Lädt …" : "Ansehen")
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                        <div style="color:var(--muted); font-size:12.5px; margin-top:6px">
+                            Nach „@(Ersetzen ? "Neu erzeugen" : "Erstellen") und per E-Mail senden“ öffnet sich das Mail-Fenster mit Empfänger, Text und Anhängen —
+                            verschickt wird erst dort mit „Senden“.
+                        </div>
                         @foreach (var warnung in _vorschau.Warnungen)
                         {
                             <div class="warntext" style="font-size:13px; margin-top:6px">⚠ @warnung</div>
-                        }
-                        @if (_vorschau.OffenePlatzhalter.Count > 0)
-                        {
-                            <div class="warntext" style="font-size:13px; margin-top:6px">
-                                ⚠ Bleibt im Vertrag stehen (unbekannte Platzhalter): @string.Join(", ", _vorschau.OffenePlatzhalter)
-                            </div>
                         }
                     }
                 </div>
@@ -114,27 +203,33 @@
         <div class="fenster-fuss">
             @if (_ergebnis is not null)
             {
-                @* Nach dem Erzeugen gleich weiter: senden — oder erst den zweiten Vertrag der Bestellung erzeugen und dann beide senden *@
                 <button class="knopf" @onclick="() => Senden.InvokeAsync(_erzeugt.ToList())"
-                        title="Öffnet das Mail-Fenster; die hier erzeugten Verträge hängen schon an.">
-                    ✉ @(_erzeugt.Count == 1 ? "Per E-Mail senden" : $"{_erzeugt.Count} Verträge per E-Mail senden")
+                        title="Öffnet das Mail-Fenster; die hier erzeugten Verträge und ihre Anlagen hängen schon an.">
+                    ✉ Per E-Mail senden
                 </button>
-                <button class="knopf sekundaer" @onclick="WeitererVertrag"
-                        title="Für Bestellungen mit mehreren Verträgen, z. B. Lizenzvertrag und Vertrag über die World-Check-Daten.">+ Weiteren Vertrag erstellen</button>
-                <a class="knopf sekundaer" href="vertraege/@_ergebnis.VertragId">Zur Vertragsakte</a>
+                @if (!Ersetzen)
+                {
+                    <button class="knopf sekundaer" @onclick="WeitererVertrag"
+                            title="Für einen Nachzügler — die schon erzeugten Verträge bleiben für den Versand vorgemerkt.">+ Weiteren Vertrag erstellen</button>
+                }
                 <button class="knopf sekundaer" @onclick="SchliessenAsync">Schließen</button>
             }
             else
             {
-                <button class="knopf" disabled="@(_erzeuge || _vorschau is null)" @onclick="ErzeugenAsync">
-                    @(_erzeuge ? "Erstelle …" : "Vertrag erstellen")
+                <button class="knopf" disabled="@(!ErstellenMoeglich)" @onclick="() => ErzeugenAsync(senden: true)"
+                        title="Erzeugt alle angehakten Dokumente und öffnet das Mail-Fenster — die PDFs hängen als einzelne Anhänge schon an. Gesendet wird erst dort.">
+                    @(_erzeuge ? "Erstelle …" : Ersetzen ? "✉ Neu erzeugen und per E-Mail senden" : "✉ Erstellen und per E-Mail senden")
                 </button>
+                <button class="knopf sekundaer" disabled="@(!ErstellenMoeglich)" @onclick="() => ErzeugenAsync(senden: false)">@(Ersetzen ? "Nur neu erzeugen" : "Nur erstellen")</button>
                 <button class="knopf sekundaer" @onclick="SchliessenAsync">Abbrechen</button>
-                <span style="color:var(--muted); font-size:12px; margin-left:auto">PDF + Word-Quelle, Vertragsakte als Entwurf</span>
+                <span style="color:var(--muted); font-size:12px; margin-left:auto">@(Ersetzen ? "bleibt Entwurf, gleiche Nummer" : "Vertragsakten als Entwurf")</span>
             }
         </div>
     </div>
 </div>
+
+@* Liegt über dem Fenster; ein Klick daneben schließt nur die Vorschau, nicht das Fenster *@
+<PdfVorschau @ref="_pdf" />
 
 @code {
     [Parameter, EditorRequired] public int KundeId { get; set; }
@@ -146,6 +241,14 @@
     /// <summary>„Per E-Mail senden“: die Ids der in diesem Fenster erzeugten Verträge.</summary>
     [Parameter] public EventCallback<List<int>> Senden { get; set; }
 
+    /// <summary>
+    /// „Neu erzeugen“ (MP 03.12.2026): Ist ein Entwurf angegeben, erzeugt das Fenster dessen Dokumente
+    /// noch einmal — als nächste Fassung in derselben Akte, mit derselben Vertragsnummer.
+    /// </summary>
+    [Parameter] public int? NeuErzeugenVertragId { get; set; }
+    [Parameter] public string? NeuErzeugenNummer { get; set; }
+    private bool Ersetzen => NeuErzeugenVertragId is not null;
+
     /// <summary>In diesem Fenster erzeugte Verträge — bei „weiteren Vertrag erstellen“ sammeln sie sich.</summary>
     private readonly List<int> _erzeugt = [];
 
@@ -153,20 +256,32 @@
     {
         _ergebnis = null;
         _fehler = null;
+        _gewaehlt.Clear();
+        _vonHand.Clear();
+        _vorschau = null;
     }
 
-    private int _vorlageId;
+    /// <summary>Angehakte Vorlagen (VorlagenVersionId).</summary>
+    private readonly HashSet<int> _gewaehlt = [];
+    /// <summary>Von Hand an- oder abgehakt — das bleibt, auch wenn ein anderes Angebot gewählt wird.</summary>
+    private readonly HashSet<int> _vonHand = [];
     private int _aboId;              // 0 = ohne Angebotsnummer
     private int? _ansprechpartnerId; // null = keiner
-    private VorlagenVorschau? _vorschau;
-    private VorlagenErgebnis? _ergebnis;
+    private VertragspaketVorschau? _vorschau;
+    private VertragspaketErgebnis? _ergebnis;
     private bool _ladeVorschau;
     private bool _erzeuge;
     private string? _fehler;
 
+    private bool ErstellenMoeglich => !_erzeuge && !_ladeVorschau && _vorschau is not null && (Ersetzen || _gewaehlt.Count > 0);
+
     // Angebote zuerst (Odoo-Entwürfe), neueste Nummer oben — wie von der API geliefert
     private List<AboEintrag> Angebote =>
         (Abos ?? []).Where(a => a.Status is "Entwurf" or "Laufend").ToList();
+
+    /// <summary>Positionen des gewählten Angebots — daran hängt, ob z. B. der World-Check-Datenvertrag dazugehört.</summary>
+    private List<string> Produkte =>
+        Angebote.FirstOrDefault(a => a.Id == _aboId)?.Positionen.Select(p => p.Produkt).ToList() ?? [];
 
     private List<AnsprechpartnerEintrag> AktiveAnsprechpartner =>
         (Ansprechpartner ?? []).Where(a => a.Aktiv)
@@ -177,11 +292,65 @@
 
     protected override async Task OnInitializedAsync()
     {
-        // Vorbelegung wie auf dem Server: erste Vorlage, neuestes Angebot, Hauptansprechpartner
-        _vorlageId = Vorlagen.FirstOrDefault()?.VorlagenVersionId ?? 0;
+        // Vorbelegung: neuestes Angebot, Hauptansprechpartner, Vorlagen nach ihren Regeln
         _aboId = Angebote.FirstOrDefault()?.Id ?? 0;
         _ansprechpartnerId = AktiveAnsprechpartner.FirstOrDefault()?.Id;
+        Vorbelegen();
         await VorschauLadenAsync();
+    }
+
+    /// <summary>Hakt an, was nach den Regeln zum gewählten Angebot gehört; von Hand Geändertes bleibt.</summary>
+    private void Vorbelegen()
+    {
+        var nachRegel = VertragsPaket.Vorbelegt(Vorlagen, Produkte);
+        foreach (var vorlage in Vorlagen.Where(v => !_vonHand.Contains(v.VorlagenVersionId)))
+        {
+            if (nachRegel.Contains(vorlage.VorlagenVersionId))
+                _gewaehlt.Add(vorlage.VorlagenVersionId);
+            else
+                _gewaehlt.Remove(vorlage.VorlagenVersionId);
+        }
+    }
+
+    private async Task AngebotWaehlenAsync(int aboId)
+    {
+        _aboId = aboId;
+        // Ein von Hand eingetragenes Datum gehört zum Angebot, für das es eingetragen wurde
+        _datumVonHand = null;
+        Vorbelegen();
+        await VorschauLadenAsync();
+    }
+
+    // --- Angebotsdatum: aus Odoo, von Hand überschreibbar ---------------------------------
+
+    private DateOnly? _datumVonHand;
+    private DateOnly? OdooDatum => Angebote.FirstOrDefault(a => a.Id == _aboId)?.Auftragsdatum;
+    private DateOnly? Angebotsdatum => _datumVonHand ?? OdooDatum;
+
+    private async Task AngebotsdatumSetzenAsync(ChangeEventArgs e)
+    {
+        var eingabe = DateOnly.TryParse(e.Value?.ToString(), out var tag) ? tag : (DateOnly?)null;
+        // Wieder genau das Datum aus Odoo: dann ist es keine Handeingabe mehr
+        _datumVonHand = eingabe == OdooDatum ? null : eingabe;
+        await VorschauLadenAsync();
+    }
+
+    private async Task VorlageUmschaltenAsync(VorlageAuswahl vorlage, bool an)
+    {
+        Setzen(vorlage, an);
+        // Anlagen folgen ihrem Vertrag (z. B. der AVV dem Lizenzvertrag) — bleiben aber einzeln abwählbar
+        foreach (var anlage in VertragsPaket.Anlagen(Vorlagen, new HashSet<int> { vorlage.VorlageId }))
+            Setzen(anlage, an);
+        await VorschauLadenAsync();
+    }
+
+    private void Setzen(VorlageAuswahl vorlage, bool an)
+    {
+        _vonHand.Add(vorlage.VorlagenVersionId);
+        if (an)
+            _gewaehlt.Add(vorlage.VorlagenVersionId);
+        else
+            _gewaehlt.Remove(vorlage.VorlagenVersionId);
     }
 
     private async Task WaehleAsync(Action aenderung)
@@ -190,24 +359,54 @@
         await VorschauLadenAsync();
     }
 
-    private VertragAusVorlage Anfrage() => new(KundeId, _vorlageId, _aboId, _ansprechpartnerId);
+    /// <summary>
+    /// Reihenfolge der Liste: erst was immer dazugehört, dann was am Produkt hängt, dann der Rest —
+    /// und jede Anlage direkt unter ihrem Vertrag (eingerückt).
+    /// </summary>
+    private List<(VorlageAuswahl Vorlage, bool IstAnlage)> Geordnet
+    {
+        get
+        {
+            var anlagen = Vorlagen
+                .Where(v => v.Regel == VertragsPaket.AnlageZu && Vorlagen.Any(h => h.VorlageId == v.AnlageZuVorlageId && h.VorlageId != v.VorlageId))
+                .ToList();
+            var liste = new List<(VorlageAuswahl, bool)>();
+            foreach (var vertrag in Vorlagen.Except(anlagen)
+                         .OrderBy(v => v.Regel switch { VertragsPaket.Immer => 0, VertragsPaket.BeiProdukt => 1, _ => 2 })
+                         .ThenBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                liste.Add((vertrag, false));
+                liste.AddRange(anlagen.Where(a => a.AnlageZuVorlageId == vertrag.VorlageId).Select(a => (a, true)));
+            }
+            return liste;
+        }
+    }
+
+    /// <summary>In der Reihenfolge der Liste — so stehen Verträge und Anlagen auch im Ergebnis.</summary>
+    private VertragspaketAnlage Anfrage() => new(KundeId,
+        Geordnet.Where(z => _gewaehlt.Contains(z.Vorlage.VorlagenVersionId)).Select(z => z.Vorlage.VorlagenVersionId).ToList(),
+        _aboId, _ansprechpartnerId, _datumVonHand);
+
+    private VertragNeuErzeugen NeuAnfrage() => new(_aboId, _ansprechpartnerId, _datumVonHand);
 
     private async Task VorschauLadenAsync()
     {
-        if (_vorlageId == 0)
-            return;
         _fehler = null;
+        _vorschau = null;
+        if (!Ersetzen && _gewaehlt.Count == 0)
+            return;
         _ladeVorschau = true;
         try
         {
-            var antwort = await Http.PostAsJsonAsync("api/vertraege/aus-vorlage/vorschau", Anfrage());
+            var antwort = Ersetzen
+                ? await Http.PostAsJsonAsync($"api/vertraege/{NeuErzeugenVertragId}/neu-erzeugen/vorschau", NeuAnfrage())
+                : await Http.PostAsJsonAsync("api/vertraege/aus-vorlagen/vorschau", Anfrage());
             if (!antwort.IsSuccessStatusCode)
             {
-                _vorschau = null;
                 _fehler = await antwort.Content.ReadAsStringAsync();
                 return;
             }
-            _vorschau = await antwort.Content.ReadFromJsonAsync<VorlagenVorschau>();
+            _vorschau = await antwort.Content.ReadFromJsonAsync<VertragspaketVorschau>();
         }
         catch (Exception ex)
         {
@@ -219,25 +418,63 @@
         }
     }
 
-    private async Task ErzeugenAsync()
+    // --- Dokument ansehen, bevor etwas erstellt wird ---------------------------------------
+
+    private PdfVorschau? _pdf;
+    private int? _ladePdf;
+
+    private async Task DokumentAnsehenAsync(VertragspaketTeil teil)
     {
         _fehler = null;
-        _erzeuge = true;
+        _ladePdf = teil.VorlagenVersionId;
         try
         {
-            var antwort = await Http.PostAsJsonAsync("api/vertraege/aus-vorlage", Anfrage());
+            var antwort = await Http.PostAsJsonAsync("api/vertraege/aus-vorlagen/vorschau-pdf",
+                new VertragAusVorlage(KundeId, teil.VorlagenVersionId, _aboId, _ansprechpartnerId, _datumVonHand));
             if (!antwort.IsSuccessStatusCode)
             {
                 _fehler = await antwort.Content.ReadAsStringAsync();
                 return;
             }
-            _ergebnis = await antwort.Content.ReadFromJsonAsync<VorlagenErgebnis>();
-            if (_ergebnis is not null)
-                _erzeugt.Add(_ergebnis.VertragId);
+            if (_pdf is not null)
+                await _pdf.ZeigenAsync($"Vorschau: {teil.Name} — so bekäme es der Kunde", await antwort.Content.ReadAsByteArrayAsync());
         }
         catch (Exception ex)
         {
-            _fehler = $"Vertrag konnte nicht erstellt werden: {ex.Message}";
+            _fehler = $"Vorschau nicht möglich: {ex.Message}";
+        }
+        finally
+        {
+            _ladePdf = null;
+        }
+    }
+
+    private async Task ErzeugenAsync(bool senden)
+    {
+        _fehler = null;
+        _erzeuge = true;
+        try
+        {
+            var antwort = Ersetzen
+                ? await Http.PostAsJsonAsync($"api/vertraege/{NeuErzeugenVertragId}/neu-erzeugen", NeuAnfrage())
+                : await Http.PostAsJsonAsync("api/vertraege/aus-vorlagen", Anfrage());
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            _ergebnis = await antwort.Content.ReadFromJsonAsync<VertragspaketErgebnis>();
+            if (_ergebnis is null)
+                return;
+            _erzeugt.AddRange(_ergebnis.Vertraege.Select(v => v.VertragId));
+            // Ein Klick: gleich weiter ins Mail-Fenster. Bleibt ein Platzhalter offen, erst das Ergebnis zeigen —
+            // einen Vertrag mit „{{…}}“ soll niemand ungesehen verschicken.
+            if (senden && _ergebnis.Vertraege.All(v => v.OffenePlatzhalter.Count == 0))
+                await Senden.InvokeAsync(_erzeugt.ToList());
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Die Verträge konnten nicht erstellt werden: {ex.Message}";
         }
         finally
         {

@@ -70,6 +70,37 @@ public static class VorlagenDienst
         return gefunden.OrderBy(p => p).ToList();
     }
 
+    /// <summary>
+    /// Welche der Schlüssel (Platzhalter und Muster-Texte) im Dokument vorkommen — für die Vorschau
+    /// vor der Freigabe: „Das wird ersetzt“. Liest nur, verändert nichts.
+    /// </summary>
+    public static List<string> Vorkommen(Stream dokument, IEnumerable<string> schluessel)
+    {
+        using var doc = WordprocessingDocument.Open(dokument, false);
+        var wurzeln = new List<OpenXmlElement?> { doc.MainDocumentPart?.Document };
+        if (doc.MainDocumentPart is not null)
+        {
+            wurzeln.AddRange(doc.MainDocumentPart.HeaderParts.Select(p => (OpenXmlElement?)p.Header));
+            wurzeln.AddRange(doc.MainDocumentPart.FooterParts.Select(p => (OpenXmlElement?)p.Footer));
+        }
+        // Längere Schlüssel zuerst und aus dem Text nehmen — wie beim Füllen: „57319 Bad Musterburg“
+        // zählt dann nicht zusätzlich als „57319“ und „Bad Musterburg“
+        var sortiert = schluessel.OrderByDescending(s => s.Length).ToList();
+        var gefunden = new HashSet<string>();
+        foreach (var absatz in wurzeln.Where(w => w is not null).SelectMany(w => w!.Descendants<Paragraph>()))
+        {
+            var text = string.Concat(absatz.Descendants<Text>().Select(t => t.Text));
+            foreach (var s in sortiert)
+            {
+                if (!text.Contains(s, StringComparison.Ordinal))
+                    continue;
+                gefunden.Add(s);
+                text = text.Replace(s, " ", StringComparison.Ordinal);
+            }
+        }
+        return sortiert.Where(gefunden.Contains).ToList();
+    }
+
     private static void ErsetzeImAbsatz(
         Paragraph absatz, List<KeyValuePair<string, string>> werte, HashSet<string> offen)
     {

@@ -71,4 +71,34 @@ public class OdooSchreibRegelnTests
         Assert.Contains("Testsystem", Sperre(OdooSchreibZiel.Produktiv, testsystem: true));
         Assert.Null(Sperre(OdooSchreibZiel.Test, testsystem: true, bis: Heute));
     }
+
+    /// <summary>
+    /// Ein Testsystem liest nur aus der Odoo-Testdatenbank (MP 03.12.2026). Fehlt sie oder ist sie
+    /// abgelaufen, liest es nichts — einen stillen Rückfall auf das echte Odoo gibt es nicht.
+    /// </summary>
+    [Fact]
+    public void LeseSperreTestsystem_NurMitGueltigerTestdatenbank()
+    {
+        Assert.Null(OdooSchreibRegeln.LeseSperreTestsystem(true, Heute, Heute));
+        Assert.Null(OdooSchreibRegeln.LeseSperreTestsystem(true, null, Heute)); // ohne Ablaufdatum
+        Assert.Contains("nicht vollständig", OdooSchreibRegeln.LeseSperreTestsystem(false, Heute.AddDays(5), Heute));
+        Assert.Contains("16.11.2026 abgelaufen", OdooSchreibRegeln.LeseSperreTestsystem(true, Heute.AddDays(-1), Heute));
+    }
+
+    /// <summary>
+    /// Verweise „in Odoo ↗“: Das Testsystem zeigt in die Odoo-Testdatenbank — und nie auf das echte
+    /// Odoo, auch nicht, wenn die Testdatenbank fehlt oder abgelaufen ist.
+    /// </summary>
+    [Fact]
+    public void VerweisBasis_TestsystemZeigtNurInDieTestdatenbank()
+    {
+        const string Echt = "https://firma.odoo.example/", Test = "https://firma-test-123.odoo.example";
+
+        Assert.Equal(("https://firma.odoo.example", false), OdooSchreibRegeln.VerweisBasis(false, Echt, Test, true, Heute, Heute));
+        Assert.Equal((Test, true), OdooSchreibRegeln.VerweisBasis(true, Echt, Test, true, Heute, Heute));
+        Assert.Null(OdooSchreibRegeln.VerweisBasis(true, Echt, Test, true, Heute.AddDays(-1), Heute)); // abgelaufen
+        Assert.Null(OdooSchreibRegeln.VerweisBasis(true, Echt, Test, false, Heute, Heute));            // nicht eingerichtet
+        Assert.Null(OdooSchreibRegeln.VerweisBasis(true, Echt, "", true, Heute, Heute));
+        Assert.Null(OdooSchreibRegeln.VerweisBasis(false, "kein Verweis", Test, true, Heute, Heute));
+    }
 }

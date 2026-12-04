@@ -810,7 +810,7 @@ public class ZahlungsDienst(
 
     // --- Odoo (lesend, Produktiv-Anbindung) -------------------------------------------------
 
-    private async Task<(List<OffeneRechnung>? Rechnungen, string? Hinweis)> RechnungenAsync(CancellationToken ct)
+    internal async Task<(List<OffeneRechnung>? Rechnungen, string? Hinweis)> RechnungenAsync(CancellationToken ct)
     {
         try
         {
@@ -831,7 +831,26 @@ public class ZahlungsDienst(
         }
     }
 
-    private Task<Dictionary<int, int>> KundenAsync(IReadOnlyCollection<OffeneRechnung> rechnungen, CancellationToken ct) =>
+    /// <summary>
+    /// Tag der letzten Mahnung je offener Rechnung; <c>null</c>, wenn sich der Mahnstatus gerade
+    /// nicht lesen lässt — dann zählt für die Warnung in der Akte nur der Verzug.
+    /// </summary>
+    internal async Task<Dictionary<string, DateOnly>?> MahnungenAsync(CancellationToken ct)
+    {
+        try
+        {
+            var (odoo, _) = await OdooImportDienst.VerbindenAsync(scopeFactory, konfiguration);
+            return await OffenePosten.MahnungenLadenAsync(odoo).WaitAsync(LeseWartezeit, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TimeoutException or TaskCanceledException
+                                   && !ct.IsCancellationRequested)
+        {
+            log.LogWarning("Mahnstatus: aus Odoo nicht lesbar ({Art})", ex is OdooFehlerException o ? o.Art : ex.GetType().Name);
+            return null;
+        }
+    }
+
+    internal Task<Dictionary<int, int>> KundenAsync(IReadOnlyCollection<OffeneRechnung> rechnungen, CancellationToken ct) =>
         KundenAsync(rechnungen.Select(r => r.FirmaId).OfType<int>().Distinct().ToList(), ct);
 
     /// <summary>Odoo-Nummer der Firma → Kunde in der Kundenzentrale.</summary>
@@ -866,6 +885,13 @@ public class ZahlungsHintergrund(IServiceScopeFactory scopeFactory, ILogger<Zahl
                     await dienst.EinlesenAsync(stoppingToken);
                 if (stuendlich && await dienst.WochenberichtAsync(erzwingen: false, stoppingToken) is null)
                     log.LogInformation("Wochenübersicht ausstehender Zahlungen gesendet");
+                // Zahlungslage für die Warnung in der Kundenakte: stündlich, nach dem Buchen der Eingänge
+                if (stuendlich)
+                {
+                    var (ok, meldung) = await scope.ServiceProvider.GetRequiredService<ZahlungslageDienst>().AbgleichenAsync(stoppingToken);
+                    if (!ok)
+                        log.LogWarning("Zahlungslage nicht abgeglichen: {Meldung}", meldung);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

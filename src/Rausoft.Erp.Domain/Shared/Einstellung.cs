@@ -100,4 +100,6 @@ public static class EinstellungsSchluessel
     public const string ZahlungenBerichtTag = "Zahlungen.BerichtTag";
     public const string ZahlungenLetzterBericht = "Zahlungen.LetzterBericht";
     public const string ZahlungenLetzterLauf = "Zahlungen.LetzterLauf";
+    /// <summary>Wann die Zahlungslage für die Warnung in der Akte zuletzt mit Odoo abgeglichen wurde (ISO-Zeitpunkt, automatisch).</summary>
+    public const string ZahlungenLetzterLageAbgleich = "Zahlungen.LetzterLageAbgleich";
 }

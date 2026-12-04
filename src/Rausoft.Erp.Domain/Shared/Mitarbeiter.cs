@@ -45,6 +45,12 @@ public class Mitarbeiter
     /// seine hier einmal (aus Odoo geholt oder aus Outlook eingefügt).
     /// </summary>
     public string? MailSignaturHtml { get; set; }
+
+    /// <summary>
+    /// Eigene Ansicht der Kundenakte: Reihenfolge und zugeklappte Blöcke
+    /// (Regeln: AkteAnsicht in den Dtos). Leer = Standard.
+    /// </summary>
+    public string? AkteAnsicht { get; set; }
 }
 
 [Flags]

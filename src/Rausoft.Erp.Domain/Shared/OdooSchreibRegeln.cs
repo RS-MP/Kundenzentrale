@@ -18,7 +18,10 @@ public enum OdooSchreibZiel
 /// Odoo stellt Testdatenbanken nur für <see cref="TestGueltigkeitTage"/> Tage bereit; Adresse,
 /// Datenbankname und API-Key wechseln dann. Die Testverbindung ist deshalb ein eigener Satz
 /// Zugangsdaten neben der Produktiv-Anbindung, die davon unberührt bleibt:
-/// - Lesen und Importe nutzen immer die Produktiv-Anbindung.
+/// - Lesen und Importe nutzen im Produktivsystem immer die Produktiv-Anbindung.
+/// - Ein Testsystem der Kundenzentrale liest nur aus der Odoo-Testdatenbank (MP 03.12.2026): Es
+///   berührt das echte Odoo gar nicht, und der Live-Key muss dort nicht hinterlegt werden. Ohne
+///   eingerichtete oder mit abgelaufener Testdatenbank liest es nichts.
 /// - Schreiben geht nur an das eingestellte Ziel; Standard ist „Aus".
 /// - Die Testverbindung darf nie auf die Produktiv-Datenbank zeigen.
 /// - Ein Testsystem der Kundenzentrale schreibt nie in die Produktiv-Datenbank.
@@ -75,6 +78,39 @@ public static class OdooSchreibRegeln
         if (IstProduktivDatenbank(url, datenbank, prodUrl, prodDatenbank))
             return "Das ist die Produktiv-Datenbank. Als Testdatenbank ist nur eine andere Adresse oder ein anderer Datenbankname zulässig.";
         return null;
+    }
+
+    /// <summary>
+    /// Warum ein Testsystem der Kundenzentrale gerade nicht aus Odoo lesen kann; <c>null</c> = es
+    /// liest aus der Testdatenbank. Einen Rückfall auf die Produktiv-Anbindung gibt es bewusst nicht.
+    /// </summary>
+    public static string? LeseSperreTestsystem(bool testZugangVollstaendig, DateOnly? testGueltigBis, DateOnly heute) =>
+        !testZugangVollstaendig
+            ? "Die Odoo-Testdatenbank ist nicht vollständig eingerichtet (Administration → Odoo-Testdatenbank)."
+        : Abgelaufen(testGueltigBis, heute)
+            ? $"Die Odoo-Testdatenbank ist seit dem {testGueltigBis:dd.MM.yyyy} abgelaufen. " +
+              "Bitte die neue Testdatenbank unter Administration → Odoo-Testdatenbank eintragen."
+        : null;
+
+    /// <summary>
+    /// Wohin die Verweise „in Odoo ↗“ zeigen. Ein Testsystem verweist auf die Odoo-Testdatenbank
+    /// (MP 03.12.2026): Sie ist eine Kopie des echten Odoo, die Nummern stimmen — und nach einem
+    /// Test sieht man dort, was die Kundenzentrale geschrieben hat. Ohne gültige Testdatenbank gibt
+    /// es im Testsystem keine Verweise; auf das echte Odoo zeigt es nie.
+    /// </summary>
+    /// <returns>Adresse ohne Schrägstrich am Ende und ob es die Testdatenbank ist; <c>null</c> = kein Verweis.</returns>
+    public static (string Url, bool Testdatenbank)? VerweisBasis(bool kundenzentraleTestsystem, string? prodUrl, string? testUrl,
+        bool testZugangVollstaendig, DateOnly? testGueltigBis, DateOnly heute)
+    {
+        static string? Adresse(string? url) =>
+            Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.Host.Length > 0
+                ? url!.Trim().TrimEnd('/')
+                : null;
+        if (!kundenzentraleTestsystem)
+            return Adresse(prodUrl) is { } prod ? (prod, false) : null;
+        return LeseSperreTestsystem(testZugangVollstaendig, testGueltigBis, heute) is null && Adresse(testUrl) is { } test
+            ? (test, true)
+            : null;
     }
 
     /// <summary>

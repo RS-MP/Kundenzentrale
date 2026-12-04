@@ -53,6 +53,13 @@
         <option>Kündigung</option>
     </select>
     <span class="fueller" style="flex:1"></span>
+    @* Je Kunde (Standard) oder wie bisher eine Zeile je Vertrag (MP 04.12.2026) *@
+    <div class="seg" role="group" aria-label="Ansicht" style="margin-left:0">
+        <button class="@(Einzeln ? "" : "aktiv")" aria-pressed="@(Einzeln ? "false" : "true")" @onclick="() => Navigiere(ansicht: false)"
+                title="Ein Block je Kunde mit allen seinen Verträgen">je Kunde</button>
+        <button class="@(Einzeln ? "aktiv" : "")" aria-pressed="@(Einzeln ? "true" : "false")" @onclick="() => Navigiere(ansicht: true)"
+                title="Eine Zeile je Vertrag — z. B. um nach dem Ende über alle Kunden zu sortieren">einzeln</button>
+    </div>
     <button class="knopf" @onclick="() => _anlegenOffen = !_anlegenOffen">+ Neuer Vertrag</button>
 </div>
 
@@ -116,13 +123,72 @@
 
 <div class="karte">
     <div class="karte-koerper eng">
-        @if (_ergebnis is null)
+        @if (Einzeln ? _ergebnis is null : _gruppen is null)
         {
             <div class="leer-hinweis">Lade Verträge …</div>
         }
-        else if (_ergebnis.Eintraege.Count == 0)
+        else if (Einzeln ? _ergebnis!.Eintraege.Count == 0 : _gruppen!.Eintraege.Count == 0)
         {
             <div class="leer-hinweis">Keine Verträge gefunden — lege den ersten über „+ Neuer Vertrag" an.</div>
+        }
+        else if (!Einzeln)
+        {
+            @* Je Kunde (MP 04.12.2026): Kopfzeile mit dem Kunden, darunter seine Verträge. Ein Klick auf den Kunden
+               öffnet seinen ersten Vertrag — links stehen dann alle anderen zur Wahl. *@
+            <table class="liste vliste-gruppiert">
+                <thead>
+                    <tr>
+                        <th style="width:170px">Vertrag</th>
+                        <th>Dokumente</th>
+                        <th style="width:110px">Beginn</th>
+                        <th style="width:150px">Nächstmögl. Ende</th>
+                        <th style="width:120px">Status</th>
+                    </tr>
+                </thead>
+                @foreach (var gruppe in _gruppen!.Eintraege)
+                {
+                    <tbody>
+                        <tr class="kgruppe-kopf" @onclick='() => Navigation.NavigateTo($"vertraege/{gruppe.Vertraege[0].Id}")'
+                            title="Verträge von @gruppe.Name öffnen">
+                            <td colspan="5">
+                                <span class="haupt">@gruppe.Name</span>
+                                @if (gruppe.PartnerId is not null)
+                                {
+                                    <span class="pill" title="Vertrag mit einem Partner">Partner</span>
+                                }
+                                else
+                                {
+                                    <span class="neben">@gruppe.Kundennummer</span>
+                                }
+                                <span class="neben">
+                                    · @(gruppe.VertraegeGesamt == 1 ? "1 Vertrag" : $"{gruppe.VertraegeGesamt} Verträge")
+                                    @if (gruppe.VertraegeGesamt > gruppe.Vertraege.Count)
+                                    {
+                                        <span title="Diese Verträge passen nicht zum gewählten Filter — sie stehen beim Öffnen links in der Liste.">
+                                            (@(gruppe.VertraegeGesamt - gruppe.Vertraege.Count) vom Filter ausgeblendet)
+                                        </span>
+                                    }
+                                </span>
+                                <a class="kgruppe-akte" href="@(gruppe.KundeId is { } k ? $"kunden/{k}" : $"partner/{gruppe.PartnerId}")"
+                                   @onclick:stopPropagation="true">@(gruppe.KundeId is not null ? "Kundenakte ›" : "Partner ›")</a>
+                            </td>
+                        </tr>
+                        @foreach (var vertrag in gruppe.Vertraege)
+                        {
+                            @VertragZeile(vertrag, mitKunde: false)
+                        }
+                    </tbody>
+                }
+            </table>
+            <div class="paging">
+                <button class="knopf sekundaer" disabled="@(_gruppen.Seite <= 1)"
+                        @onclick="() => Navigiere(seite: _gruppen.Seite - 1)">‹ Zurück</button>
+                <span>Seite @_gruppen.Seite von @_gruppen.SeitenAnzahl</span>
+                <button class="knopf sekundaer" disabled="@(_gruppen.Seite >= _gruppen.SeitenAnzahl)"
+                        @onclick="() => Navigiere(seite: _gruppen.Seite + 1)">Weiter ›</button>
+                <span class="fueller"></span>
+                <span>@(_gruppen.Gesamt == 1 ? "1 Kunde" : $"{_gruppen.Gesamt} Kunden")</span>
+            </div>
         }
         else
         {
@@ -137,8 +203,29 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var vertrag in _ergebnis.Eintraege)
+                    @foreach (var vertrag in _ergebnis!.Eintraege)
                     {
+                        @VertragZeile(vertrag, mitKunde: true)
+                    }
+                </tbody>
+            </table>
+            <div class="paging">
+                <button class="knopf sekundaer" disabled="@(_ergebnis.Seite <= 1)"
+                        @onclick="() => Navigiere(seite: _ergebnis.Seite - 1)">‹ Zurück</button>
+                <span>Seite @_ergebnis.Seite von @_ergebnis.SeitenAnzahl</span>
+                <button class="knopf sekundaer" disabled="@(_ergebnis.Seite >= _ergebnis.SeitenAnzahl)"
+                        @onclick="() => Navigiere(seite: _ergebnis.Seite + 1)">Weiter ›</button>
+                <span class="fueller"></span>
+                <span>@_ergebnis.Gesamt Einträge</span>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    /// <summary>Eine Vertragszeile — in der Einzelansicht mit Kunde, je Kunde ohne (der steht in der Kopfzeile).</summary>
+    private RenderFragment VertragZeile(VertragListenEintrag vertrag, bool mitKunde) => __builder =>
+    {
                         <tr @onclick='() => Navigation.NavigateTo($"vertraege/{vertrag.Id}")'>
                             <td>
                                 <span class="haupt">@vertrag.Vertragsnummer</span>
@@ -152,13 +239,16 @@
                                 }
                             </td>
                             <td>
-                                <span class="haupt">@vertrag.KundeName</span>
+                                @if (mitKunde)
+                                {
+                                    <span class="haupt">@vertrag.KundeName</span>
+                                }
                                 <div class="neben" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
-                                    @if (vertrag.PartnerId is not null)
+                                    @if (mitKunde && vertrag.PartnerId is not null)
                                     {
                                         <span class="pill" title="Vertrag mit einem Partner">Partner</span>
                                     }
-                                    else
+                                    else if (mitKunde)
                                     {
                                         <span>@vertrag.Kundennummer</span>
                                     }
@@ -203,24 +293,13 @@
                             </td>
                             <td><span class="status @StatusKlasse(vertrag.Status)">@vertrag.Status</span></td>
                         </tr>
-                    }
-                </tbody>
-            </table>
-            <div class="paging">
-                <button class="knopf sekundaer" disabled="@(_ergebnis.Seite <= 1)"
-                        @onclick="() => Navigiere(seite: _ergebnis.Seite - 1)">‹ Zurück</button>
-                <span>Seite @_ergebnis.Seite von @_ergebnis.SeitenAnzahl</span>
-                <button class="knopf sekundaer" disabled="@(_ergebnis.Seite >= _ergebnis.SeitenAnzahl)"
-                        @onclick="() => Navigiere(seite: _ergebnis.Seite + 1)">Weiter ›</button>
-                <span class="fueller"></span>
-                <span>@_ergebnis.Gesamt Einträge</span>
-            </div>
-        }
-    </div>
-</div>
+    };
 
-@code {
     // Filter, Suche und Seite leben in der URL — Auswahl überlebt Detail-Besuch und Zurück
+    [Parameter, SupplyParameterFromQuery(Name = "ansicht")] public string? AnsichtParam { get; set; }
+    /// <summary>Eine Zeile je Vertrag statt je Kunde gruppiert (Standard: je Kunde).</summary>
+    private bool Einzeln => AnsichtParam == "einzeln";
+    private SeitenErgebnis<VertragKundenGruppe>? _gruppen;
     [Parameter, SupplyParameterFromQuery(Name = "filter")] public string? FilterParam { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "suche")] public string? SucheParam { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "status")] public string? StatusParam { get; set; }
@@ -271,11 +350,13 @@
         return LadenAsync(Math.Max(1, SeiteParam));
     }
 
-    private void Navigiere(string? arbeitsfilter = null, int seite = 1)
+    /// <param name="ansicht">true = einzeln, false = je Kunde, null = wie bisher.</param>
+    private void Navigiere(string? arbeitsfilter = null, int seite = 1, bool? ansicht = null)
     {
         var filter = arbeitsfilter ?? _arbeitsfilter;
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
         {
+            ["ansicht"] = (ansicht ?? Einzeln) ? "einzeln" : null,
             ["filter"] = filter == "" ? null : filter,
             ["suche"] = string.IsNullOrWhiteSpace(_suche) ? null : _suche.Trim(),
             ["status"] = _statusFilter == "" ? null : _statusFilter,
@@ -297,12 +378,15 @@
         _fehler = null;
         try
         {
-            _ergebnis = await Http.GetFromJsonAsync<SeitenErgebnis<VertragListenEintrag>>(
-                $"api/vertraege?suche={Uri.EscapeDataString(_suche.Trim())}" +
+            var abfrage = $"suche={Uri.EscapeDataString(_suche.Trim())}" +
                 $"&status={Uri.EscapeDataString(_statusFilter)}" +
                 $"&bestandteil={Uri.EscapeDataString(_bestandteilFilter)}" +
-                $"&filter={_arbeitsfilter}" +
-                $"&seite={seite}&proSeite=25");
+                $"&filter={Uri.EscapeDataString(_arbeitsfilter)}" +
+                $"&seite={seite}&proSeite=25";
+            if (Einzeln)
+                _ergebnis = await Http.GetFromJsonAsync<SeitenErgebnis<VertragListenEintrag>>($"api/vertraege?{abfrage}");
+            else
+                _gruppen = await Http.GetFromJsonAsync<SeitenErgebnis<VertragKundenGruppe>>($"api/vertraege/je-kunde?{abfrage}");
         }
         catch (Exception ex)
         {

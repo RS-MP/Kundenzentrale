@@ -1,0 +1,72 @@
+@* Das Fenster zu Rueckfrage.FragenAsync — steht einmal im Layout. Es liegt über allen anderen
+   Fenstern (eine Rückfrage kommt oft aus einem Fenster heraus). Der Fokus steht auf „Abbrechen“:
+   ein versehentliches Enter führt nichts aus. Esc und ein Klick daneben brechen ab. *@
+@implements IDisposable
+
+@if (_anfrage is { } a)
+{
+    <div class="vorschau-overlay" style="z-index:300" @onclick="() => Antworten(false)" @onkeydown="TasteAsync">
+        <div class="fenster" style="width:min(520px, 100%)" role="alertdialog" aria-modal="true"
+             aria-labelledby="rueckfrage-titel" aria-describedby="rueckfrage-text" @onclick:stopPropagation="true">
+            <div class="fenster-kopf">
+                <h2 id="rueckfrage-titel">Bitte bestätigen</h2>
+            </div>
+            <div class="fenster-inhalt" id="rueckfrage-text">
+                @foreach (var absatz in a.Text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    <p style="margin:0 0 10px; white-space:pre-line">@absatz</p>
+                }
+            </div>
+            <div class="fenster-fuss" style="justify-content:flex-end">
+                <button type="button" class="knopf sekundaer" @ref="_abbrechen" @onclick="() => Antworten(false)">Abbrechen</button>
+                <button type="button" class="knopf" @onclick="() => Antworten(true)">@a.Bestaetigen</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private Rueckfrage.Anfrage? _anfrage;
+    private ElementReference _abbrechen;
+    private bool _fokusSetzen;
+
+    protected override void OnInitialized() => Rueckfrage.Gestellt += Zeigen;
+
+    public void Dispose()
+    {
+        Rueckfrage.Gestellt -= Zeigen;
+        // Eine offene Frage bleibt nie unbeantwortet hängen
+        _anfrage?.Antwort.TrySetResult(false);
+    }
+
+    private void Zeigen(Rueckfrage.Anfrage anfrage) => _ = InvokeAsync(() =>
+    {
+        // Eine zweite Frage, bevor die erste beantwortet ist: Die erste gilt als abgebrochen
+        _anfrage?.Antwort.TrySetResult(false);
+        _anfrage = anfrage;
+        _fokusSetzen = true;
+        StateHasChanged();
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_fokusSetzen || _anfrage is null)
+            return;
+        _fokusSetzen = false;
+        try { await _abbrechen.FocusAsync(); }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException) { /* ohne Fokus bleibt das Fenster bedienbar */ }
+    }
+
+    private void Antworten(bool ja)
+    {
+        var anfrage = _anfrage;
+        _anfrage = null;
+        anfrage?.Antwort.TrySetResult(ja);
+    }
+
+    private void TasteAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            Antworten(false);
+    }
+}
