@@ -1576,6 +1576,83 @@ Kollegen in der Kundenakte lesbar sein:
   Weiterleitung** ans Postfach geht — kein Komplett-Sync von Mitarbeiter-
   Postfächern.
 
+## Ticketsystem (Konzept 07.12.2026 — Seitenprojekt, niedrige Priorität)
+
+Löst **Zoho Desk** ab. Heute werden Mails an support@idprove.de (Postfach bei
+IONOS) direkt an Zoho weitergeleitet. Noch nichts gebaut.
+
+### Entscheidungen MP 07.12.2026
+
+- **Start im Testsystem mit eigenem Postfach** `TEST-Support@idprove.de`
+  (legt MP bei IONOS an). Das echte Support-Postfach und die Weiterleitung an
+  Zoho bleiben bis zur Umstellung unberührt.
+- **Versand immer über das Support-Postfach** (support@idprove.de), nie aus
+  dem Postfach des Mitarbeiters.
+- **Keine automatische Eingangsbestätigung** an den Kunden.
+- **Signatur:** Name des Mitarbeiters, darunter die allgemeinen Support-Angaben
+  (E-Mail, Telefon usw.) — nicht die persönliche Signatur.
+- **Antwortvorlagen** für Tickets.
+- **Zuweisung** an andere Benutzer.
+- **Nur bestimmte Personen bzw. Gruppen** arbeiten mit dem Ticketsystem:
+  Die Rolle **Support** reicht (keine eigene Rolle „Tickets“). Sie (oder
+  Admin) schaltet den Menüpunkt frei. Dass alle die Tickets in der Kundenakte
+  lesen dürfen, ist Vorschlag, nicht bestätigt.
+- **Keine Übernahme aus Zoho Desk** — es wird neu begonnen (Stichtag).
+- **Umstellung mit Parallelbetrieb:** Zoho und Kundenzentrale laufen eine
+  Zeitlang nebeneinander. Zu klären, wenn es so weit ist: Bleibt bei der
+  IONOS-Weiterleitung eine Kopie im Postfach (sonst sieht der IMAP-Abruf
+  nichts), und wer antwortet in dieser Zeit woraus, damit kein Kunde zwei
+  Antworten bekommt.
+
+### Vorschlag (noch nicht im Einzelnen bestätigt)
+
+**Eingang**
+- Abruf per **IMAP** (nicht POP3: keine Ordner, kein Lesestatus) im
+  Hintergrund alle ein bis zwei Minuten; Bibliothek MailKit (MIT). Zugangsdaten
+  je Instanz in den Einstellungen, Passwort verschlüsselt (`GeheimnisDienst`).
+- Mails bleiben im Postfach: Verarbeitetes wandert in einen Unterordner,
+  gelöscht wird nichts.
+- Zuordnung zum Ticket: Gesprächsfaden (`In-Reply-To`/`References` gegen
+  gespeicherte Message-IDs), sonst Ticketnummer im Betreff (`[T-10234]`),
+  sonst neues Ticket.
+- Zuordnung zum Kunden wie beim Outlook-Knopf: Adresse des Ansprechpartners,
+  dann Domain (ohne Freemail), sonst Liste „Zuzuordnen“.
+- Schutz: HTML gesäubert und nur im abgeschotteten Rahmen, keine
+  nachgeladenen Bilder, Anhänge mit Sperrliste und Größengrenze
+  (`AnhangAbgleich`), Abwesenheitsnotizen und Schleifen (`Auto-Submitted`)
+  erzeugen kein Ticket.
+
+**Ticket**
+- Eigene Tabellen `Ticket` und `TicketNachricht` (eingehend, ausgehend,
+  interne Notiz). Von den Aufgaben kommen das Zuständigkeitsmuster (Person
+  oder Bereichs-Pool, weitergeben, zurückgeben, Kennzeichen „Neu“) und die
+  Bedienung — nicht die Tabelle (Abweichung von „gleicher Unterbau“ oben:
+  Ein Mail-Faden mit eigenem Status passt nicht in eine Aufgabe).
+- Status: Neu → In Arbeit → Wartet auf Kunde → Erledigt; eine Antwort des
+  Kunden öffnet ein erledigtes Ticket wieder.
+- Neue Tickets liegen im Pool „Support“; nehmen, weitergeben an Person oder
+  Bereich, alles im Verlauf des Tickets.
+- Eigener Menüpunkt „Tickets“ (Meine, Pool, Alle); Tickets im Verlauf der
+  Kundenakte, offene Tickets im Lagebild.
+
+**Antworten**
+- SMTP über IONOS (`MailKanal.Smtp`), Ticketnummer im Betreff, Faden-
+  Kopfzeilen gesetzt, Kopie in „Gesendet“ des Postfachs.
+- Vorlagen = Textbausteine mit Verwendung „Ticket“; Platzhalter u. a.
+  `{{Briefanrede}}`, `{{Ticket.Nummer}}`, `{{Mitarbeiter.Name}}`; Text vor dem
+  Senden bearbeitbar. Support-Angaben der Signatur zentral in den
+  Einstellungen.
+
+**Stufen**
+1. Abruf, Ticketliste, Zuweisen, Antworten, interne Notiz.
+2. Vorlagen, Kundenzuordnung mit „Zuzuordnen“, Anzeige in der Akte.
+3. Bei Bedarf: Erinnerung bei unbeantworteten Tickets, Auswertung.
+
+### Offen
+
+- Zeitpunkt der Umstellung und Dauer des Parallelbetriebs.
+- Welche Gruppen (Bereiche) neben „Support“ als Pools?
+
 ## Auswertungen
 
 - **MRR/ARR**: berechnet aus Abo-Positionen mit Gültig-von/Gültig-bis
