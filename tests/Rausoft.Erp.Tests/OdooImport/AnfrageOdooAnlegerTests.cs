@@ -347,6 +347,50 @@ public class AnfrageOdooAnlegerTests
     }
 
     [Fact]
+    public async Task Anreicherung_OhneTrefferZurDomaene_SuchtWieOdoosMaskeUeberDenNamen()
+    {
+        var odoo = new NachgestelltesOdoo
+        {
+            NamensSuche = name => name == "Muster Logistik GmbH"
+                ? new object[]
+                {
+                    new Dictionary<string, object?> { ["name"] = "Muster Logistik Holding SE", ["duns"] = "111", ["city"] = "Anderswo" },
+                    new Dictionary<string, object?> { ["name"] = "Muster Logistik GmbH", ["duns"] = "222", ["city"] = "Beispielstadt" },
+                }
+                : null,
+            DunsAnreicherung = duns => duns == "222"
+                ? new Dictionary<string, object?>
+                {
+                    ["name"] = "Muster Logistik GmbH", ["vat"] = "DE000000000", ["street"] = "Beispielweg 1", ["zip"] = "12345",
+                    ["city"] = "Beispielstadt", ["country_id"] = new Dictionary<string, object?> { ["id"] = 57, ["display_name"] = "Deutschland" },
+                }
+                : null,
+        };
+        var stand = Stand();
+
+        await AnlegenAsync(odoo, Anfrage(), stand, l => Wahl(l) with { FirmaAnreichern = true });
+
+        Assert.Equal(1, odoo.Anzahl("res.partner.enrich_by_domain"));
+        var firma = odoo.Satz("res.partner", stand.FirmaId!.Value);
+        Assert.Equal(("DE000000000", "Beispielweg 1", "Beispielstadt", 57), (firma["vat"], firma["street"], firma["city"], firma["country_id"]));
+        Assert.Contains("über den Namen", (string)odoo.Tabelle("crm.lead").Single()["description"]!);
+    }
+
+    [Fact]
+    public void NamensTreffer_NurEindeutig_DomaeneVorName()
+    {
+        static System.Text.Json.JsonElement Liste(params object[] t) => System.Text.Json.JsonSerializer.SerializeToElement(t);
+        var zwei = Liste(new { name = "Muster GmbH", duns = "1" }, new { name = "Muster GmbH", duns = "2" });
+        Assert.Null(AnfrageOdooAnleger.NamensTreffer(zwei, "Muster GmbH", "muster.example"));
+
+        var mitWebsite = Liste(new { name = "Muster GmbH", duns = "1" }, new { name = "Muster AG", duns = "2", website = "https://www.muster.example" });
+        Assert.Equal("2", AnfrageOdooAnleger.NamensTreffer(mitWebsite, "Muster GmbH", "muster.example")!.Value.GetProperty("duns").GetString());
+
+        var anderer = Liste(new { name = "Ganz Anders GmbH", duns = "1" });
+        Assert.Null(AnfrageOdooAnleger.NamensTreffer(anderer, "Muster GmbH", "muster.example"));
+    }
+
+    [Fact]
     public async Task Anreicherung_NurAufWunsch_UndNieBeiVorhandenerFirmaOderFreemailer()
     {
         var odoo = new NachgestelltesOdoo();

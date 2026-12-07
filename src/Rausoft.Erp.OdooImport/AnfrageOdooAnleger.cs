@@ -693,32 +693,87 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
         return werte;
     }
 
+    /// <summary>Ein Aufruf der Odoo-Anreicherung; <c>null</c>, wenn er scheitert — die Anreicherung hält nichts auf.</summary>
+    private async Task<JsonElement?> AnreicherungAufrufAsync(string methode, object[] args)
+    {
+        try
+        {
+            return await odoo.AusfuehrenAsync("res.partner", methode, args).WaitAsync(Wartezeit);
+        }
+        catch (Exception ex) when (ex is OdooFehlerException or HttpRequestException or TimeoutException
+                                       or TaskCanceledException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Text aus einer Antwort der Anreicherung — fremder Dienst: nur Text, begrenzte Länge.</summary>
+    private static string? AnreicherungsText(JsonElement r, string feld) =>
+        Text(r, feld) is { } text ? (text.Length <= 200 ? text : text[..200]) : null;
+
+    /// <summary>Die Anreicherung hat Firmendaten geliefert (kein Fehler, nicht leer).</summary>
+    private static bool Brauchbar(JsonElement? antwort) =>
+        antwort is { ValueKind: JsonValueKind.Object } r
+        && !(r.TryGetProperty("error", out var e) && e.ValueKind is not (JsonValueKind.False or JsonValueKind.Null))
+        && new[] { "name", "vat", "street", "city" }.Any(f => AnreicherungsText(r, f) is not null);
+
     /// <summary>
-    /// Lässt Odoo die neue Firma über ihre Domäne anreichern (wie bisher der Workflow) und
-    /// übernimmt Adresse, USt-ID, Telefon, allgemeine E-Mail, Branche und Website in
-    /// <paramref name="werte"/>. Über die USt-ID setzt Odoo auch das Firmenkennzeichen.
+    /// Wählt aus den Namenstreffern der Odoo-Anreicherung die Firma — nur wenn sie eindeutig ist:
+    /// genau ein Treffer mit der Domäne der E-Mail-Adresse, sonst genau einer mit demselben Namen
+    /// (ohne Rechtsform). Mehrere gleich gute Treffer ergeben keine Wahl.
+    /// </summary>
+    public static JsonElement? NamensTreffer(JsonElement treffer, string firmenname, string domaene)
+    {
+        if (treffer.ValueKind != JsonValueKind.Array)
+            return null;
+        var liste = treffer.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.Object).ToList();
+        bool MitDomaene(JsonElement t) => new[] { "domain", "website", "email" }
+            .Select(f => AnreicherungsText(t, f)).OfType<string>()
+            .Any(w => OdooFirmenRegeln.FirmenDomaene("x@" + w.Replace("https://", "").Replace("http://", "").Split('/')[0].TrimStart('@')) == domaene
+                      || w.Contains("@" + domaene, StringComparison.OrdinalIgnoreCase));
+        var name = OdooFirmenRegeln.Streng(firmenname);
+        foreach (var passend in new Func<JsonElement, bool>[] { MitDomaene, t => OdooFirmenRegeln.Streng(Text(t, "name")) == name })
+            if (liste.Where(passend).ToList() is [var einziger])
+                return einziger;
+        return null;
+    }
+
+    /// <summary>
+    /// Lässt Odoo die neue Firma anreichern und übernimmt Adresse, USt-ID, Telefon, allgemeine
+    /// E-Mail, Branche und Website in <paramref name="werte"/>. Über die USt-ID setzt Odoo auch
+    /// das Firmenkennzeichen. Zuerst über die Domäne (wie der Workflow); ohne Treffer wie in
+    /// Odoos Kontaktmaske über den Firmennamen und dann die D-U-N-S-Nummer des Treffers.
     /// Der Firmenname aus dem Formular bleibt. Liefert die Prüfhinweise; ein Fehler der
     /// Anreicherung hält das Anlegen nicht auf.
     /// </summary>
     private async Task<List<string>> AnreichernAsync(string domaene, Dictionary<string, object?> werte, HashSet<string> partnerFelder)
     {
-        JsonElement r;
-        try
+        var firmenname = (string)werte["name"]!;
+        var weg = $"über {domaene}";
+        var antwort = await AnreicherungAufrufAsync("enrich_by_domain", [domaene]);
+        if (!Brauchbar(antwort))
         {
-            r = await odoo.AusfuehrenAsync("res.partner", "enrich_by_domain", [domaene]).WaitAsync(Wartezeit);
+            // Wie Odoos Maske: Namenssuche (im Land der eigenen Firma), dann die Daten zum Treffer
+            var treffer = await AnreicherungAufrufAsync("autocomplete_by_name", [firmenname, false]);
+            if (treffer is not { } liste || NamensTreffer(liste, firmenname, domaene) is not { } gewaehlt)
+            {
+                var anzahl = treffer is { ValueKind: JsonValueKind.Array } l ? l.GetArrayLength() : 0;
+                return [anzahl > 1
+                    ? $"Anreicherung der Firma: {anzahl} Treffer zum Namen „{firmenname}“, keiner eindeutig — in Odoo im Namensfeld die richtige Firma wählen."
+                    : antwort is null || treffer is null
+                        ? "Die Anreicherung der Firma ist fehlgeschlagen — Adresse und USt-ID bitte in Odoo nachtragen."
+                        : $"Anreicherung der Firma über {domaene} und den Namen: kein Treffer — Adresse und USt-ID bitte in Odoo nachtragen."];
+            }
+            antwort = AnreicherungsText(gewaehlt, "duns") is { } duns
+                      && await AnreicherungAufrufAsync("enrich_by_duns", [duns]) is { } voll && Brauchbar(voll)
+                ? voll
+                : gewaehlt;
+            if (!Brauchbar(antwort))
+                return [$"Anreicherung der Firma über den Namen: keine Daten — Adresse und USt-ID bitte in Odoo nachtragen."];
+            weg = $"über den Namen „{firmenname}“";
         }
-        catch (Exception ex) when (ex is OdooFehlerException or HttpRequestException or TimeoutException
-                                       or TaskCanceledException or JsonException)
-        {
-            return [$"Die Anreicherung der Firma über {domaene} ist fehlgeschlagen — Adresse und USt-ID bitte in Odoo nachtragen."];
-        }
-        // Die Angaben kommen von einem fremden Dienst: nur Text, begrenzte Länge
-        string? Wert(string feld) => Text(r, feld) is { } text ? (text.Length <= 200 ? text : text[..200]) : null;
-        var fehler = r.ValueKind == JsonValueKind.Object && r.TryGetProperty("error", out var e)
-                     && e.ValueKind is not (JsonValueKind.False or JsonValueKind.Null or JsonValueKind.Undefined);
-        if (r.ValueKind != JsonValueKind.Object || fehler
-            || (Wert("name") is null && Wert("vat") is null && Wert("street") is null && Wert("city") is null))
-            return [$"Anreicherung der Firma über {domaene}: kein Treffer — Adresse und USt-ID bitte in Odoo nachtragen."];
+        var r = antwort!.Value;
+        string? Wert(string feld) => AnreicherungsText(r, feld);
 
         void Setzen(string feld, object? wert)
         {
@@ -741,7 +796,7 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
         var name = Wert("name");
         if (name is not null && OdooFirmenRegeln.Streng(name) != OdooFirmenRegeln.Streng(werte["name"] as string))
             hinweise.Add($"Die Anreicherung nennt die Firma „{name}“ (Angabe im Formular: „{werte["name"]}“) — Name bitte prüfen.");
-        hinweise.Add($"Firma über {domaene} angereichert: „{name ?? "?"}“{(Wert("city") is { } ort ? ", " + ort : "")}" +
+        hinweise.Add($"Firma {weg} angereichert:„{name ?? "?"}“{(Wert("city") is { } ort ? ", " + ort : "")}" +
                      $"{(Wert("vat") is { } ust ? ", USt-ID " + ust : "")} — bitte prüfen (nicht die Konzernmutter?).");
         return hinweise;
     }

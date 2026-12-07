@@ -22,6 +22,10 @@ public class NachgestelltesOdoo : IOdooAufruf
     public Func<string, string?>? Fehler { get; set; }
     /// <summary>Antwort der Firmen-Anreicherung je Domäne (res.partner.enrich_by_domain); ohne Angabe „kein Treffer“.</summary>
     public Func<string, object?>? Anreicherung { get; set; }
+    /// <summary>Treffer der Namenssuche (res.partner.autocomplete_by_name); ohne Angabe keine.</summary>
+    public Func<string, object?>? NamensSuche { get; set; }
+    /// <summary>Firmendaten zur D-U-N-S-Nummer (res.partner.enrich_by_duns); ohne Angabe „kein Treffer“.</summary>
+    public Func<string, object?>? DunsAnreicherung { get; set; }
 
     private readonly object _sperre = new();
     private int _naechsteNummer = 1000;
@@ -150,6 +154,10 @@ public class NachgestelltesOdoo : IOdooAufruf
                     return true;
                 case "enrich_by_domain" when modell == "res.partner":
                     return Anreicherung?.Invoke(args[0].GetString()!) ?? new Dictionary<string, object?>();
+                case "autocomplete_by_name" when modell == "res.partner":
+                    return NamensSuche?.Invoke(args[0].GetString()!) ?? Array.Empty<object>();
+                case "enrich_by_duns" when modell == "res.partner":
+                    return DunsAnreicherung?.Invoke(args[0].GetString()!) ?? new Dictionary<string, object?>();
                 case "message_post" when modell == "crm.lead":
                 {
                     var id = _naechsteNummer++;
