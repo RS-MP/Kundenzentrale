@@ -404,10 +404,22 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
         if (stand.FirmaId is not { } firmaId)
             return;
         var zeilen = await SuchenAsync("Firmendaten", "res.partner", [Bedingung("id", "=", firmaId)],
-            ["id", "street", "zip", "city", "vat"], 1);
-        stand.FirmendatenFehlen = zeilen.Count == 0
-            ? null
-            : OdooAnlageRegeln.FirmendatenFehlen(Text(zeilen[0], "street"), Text(zeilen[0], "zip"), Text(zeilen[0], "city"), Text(zeilen[0], "vat"));
+            ["id", "street", "zip", "city", "vat", "country_id"], 1);
+        if (zeilen.Count == 0)
+        {
+            stand.FirmendatenFehlen = null;
+        }
+        else
+        {
+            // Das Land entscheidet, ob eine USt-ID verlangt wird (nur EU) — dazu sein ISO-Kürzel
+            var f = zeilen[0];
+            var land = Many2OneId(f, "country_id") is { } landId
+                ? (await SuchenAsync("Land", "res.country", [Bedingung("id", "=", landId)], ["id", "code"], 1))
+                    .Select(l => Text(l, "code")).FirstOrDefault()
+                : null;
+            stand.FirmendatenFehlen = OdooAnlageRegeln.FirmendatenFehlen(
+                Text(f, "street"), Text(f, "zip"), Text(f, "city"), Text(f, "vat"), land);
+        }
         stand.FirmendatenGeprueftAm = jetztUtc;
     }
 

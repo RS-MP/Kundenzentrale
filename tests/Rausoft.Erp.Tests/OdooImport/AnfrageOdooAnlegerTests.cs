@@ -386,17 +386,33 @@ public class AnfrageOdooAnlegerTests
         var anleger = new AnfrageOdooAnleger(odoo, Basis);
 
         await anleger.FirmendatenPruefenAsync(stand, new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc));
-        Assert.Equal("Adresse, USt-ID", stand.FirmendatenFehlen);
+        Assert.Equal("Adresse, Land, USt-ID (nur bei EU-Firmen)", stand.FirmendatenFehlen);
         Assert.NotNull(stand.FirmendatenGeprueftAm);
 
         // Der Mitarbeiter wählt in Odoo den Vorschlag im Namensfeld — die erneute Prüfung findet die Angaben
         var firma = odoo.Satz("res.partner", stand.FirmaId!.Value);
-        (firma["street"], firma["zip"], firma["city"]) = ("Beispielweg 1", "12345", "Beispielstadt");
+        (firma["street"], firma["zip"], firma["city"], firma["country_id"]) = ("Beispielweg 1", "12345", "Beispielstadt", 57);
         await anleger.FirmendatenPruefenAsync(stand, DateTime.UtcNow);
-        Assert.Equal("USt-ID", stand.FirmendatenFehlen);
+        Assert.Equal("USt-ID", stand.FirmendatenFehlen); // Deutschland: USt-ID gehört dazu
 
         firma["vat"] = "DE000000000";
         await anleger.FirmendatenPruefenAsync(stand, DateTime.UtcNow);
+        Assert.Null(stand.FirmendatenFehlen);
+    }
+
+    [Theory]
+    [InlineData(43)]  // Schweiz
+    [InlineData(233)] // USA
+    public async Task Firmendaten_FirmaAusserhalbDerEu_BrauchtKeineUstId(int landId)
+    {
+        var odoo = new NachgestelltesOdoo();
+        var stand = Stand();
+        await AnlegenAsync(odoo, Anfrage(), stand);
+        var firma = odoo.Satz("res.partner", stand.FirmaId!.Value);
+        (firma["street"], firma["zip"], firma["city"], firma["country_id"]) = ("Musterweg 1", "8000", "Musterstadt", landId);
+
+        await new AnfrageOdooAnleger(odoo, Basis).FirmendatenPruefenAsync(stand, DateTime.UtcNow);
+
         Assert.Null(stand.FirmendatenFehlen);
     }
 

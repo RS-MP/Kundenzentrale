@@ -32,15 +32,22 @@ public class OdooAnlageRegelnTests
     // ---- Sperre: nichts doppelt, Test- und Produktiv-Datenbank getrennt ----
 
     [Theory]
-    [InlineData("Beispielweg 1", "12345", "Beispielstadt", "DE000000000", null)]
-    [InlineData(null, null, null, null, "Adresse, USt-ID")]
-    [InlineData("Beispielweg 1", "12345", "Beispielstadt", null, "USt-ID")]
-    [InlineData("Beispielweg 1", "12345", "Beispielstadt", "/", "USt-ID")] // Odoo wertet „/“ als keine USt-ID
-    [InlineData("Beispielweg 1", null, "Beispielstadt", "DE000000000", "PLZ")] // halbe Adresse zählt nicht — genannt wird der fehlende Teil
-    [InlineData(" ", "12345", "Beispielstadt", "DE000000000", "Straße")]
-    [InlineData(null, null, "Beispielstadt", null, "Straße, PLZ, USt-ID")]
-    public void FirmendatenFehlen_NenntWasInOdooNochFehlt(string? strasse, string? plz, string? ort, string? ustId, string? erwartet) =>
-        Assert.Equal(erwartet, OdooAnlageRegeln.FirmendatenFehlen(strasse, plz, ort, ustId));
+    [InlineData("Beispielweg 1", "12345", "Beispielstadt", "DE000000000", "DE", null)]
+    [InlineData(null, null, null, null, "DE", "Adresse, USt-ID")]
+    [InlineData("Beispielweg 1", "12345", "Beispielstadt", null, "DE", "USt-ID")]
+    [InlineData("Beispielweg 1", "12345", "Beispielstadt", "/", "AT", "USt-ID")] // Odoo wertet „/“ als keine USt-ID
+    [InlineData("Beispielweg 1", null, "Beispielstadt", "DE000000000", "DE", "PLZ")] // halbe Adresse zählt nicht — genannt wird der fehlende Teil
+    [InlineData(" ", "12345", "Beispielstadt", "DE000000000", "DE", "Straße")]
+    [InlineData(null, null, "Beispielstadt", null, "de", "Straße, PLZ, USt-ID")]
+    // Schweiz und USA: keine USt-ID — sie wird nur von Firmen aus der EU verlangt
+    [InlineData("Musterweg 1", "8000", "Zürich", null, "CH", null)]
+    [InlineData("1 Example Ave", "10001", "New York", null, "US", null)]
+    [InlineData(null, null, null, null, "US", "Adresse")]
+    // Ohne Land lässt sich das nicht entscheiden
+    [InlineData("Beispielweg 1", "12345", "Beispielstadt", null, null, "Land, USt-ID (nur bei EU-Firmen)")]
+    [InlineData("Beispielweg 1", "12345", "Beispielstadt", "DE000000000", " ", "Land")]
+    public void FirmendatenFehlen_NenntWasInOdooNochFehlt(string? strasse, string? plz, string? ort, string? ustId, string? land, string? erwartet) =>
+        Assert.Equal(erwartet, OdooAnlageRegeln.FirmendatenFehlen(strasse, plz, ort, ustId, land));
 
     [Fact]
     public void Kennung_IstRechnerUndDatenbank_KleinGeschrieben()

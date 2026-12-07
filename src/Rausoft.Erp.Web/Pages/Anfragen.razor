@@ -199,7 +199,7 @@
             @if (_uebersicht.Eintraege.Count(FirmendatenOffen) is > 0 and var firmenOffen)
             {
                 <div class="anfrage-hinweis" style="margin:0 0 10px">
-                    <b>@firmenOffen @(firmenOffen == 1 ? "Anfrage" : "Anfragen")</b> mit unvollständigen Firmendaten in Odoo (Adresse oder USt-ID fehlt).
+                    <b>@firmenOffen @(firmenOffen == 1 ? "Anfrage" : "Anfragen")</b> mit unvollständigen Firmendaten in Odoo.
                     <button type="button" class="knopf sekundaer klein" @onclick="@(() => FilterSetzen(null, AusgangFirmendaten))">
                         @(_filterAusgang == AusgangFirmendaten ? "Alle zeigen" : "Zeigen")
                     </button>

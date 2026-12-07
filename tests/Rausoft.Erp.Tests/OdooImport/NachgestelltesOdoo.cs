@@ -68,6 +68,7 @@ public class NachgestelltesOdoo : IOdooAufruf
         Schema["x_titel"] = new() { ["x_name"] = new("char") };
         Schema["res.partner.category"] = new() { ["name"] = new("char") };
         Schema["ir.model"] = new() { ["model"] = new("char"), ["name"] = new("char") };
+        Schema["res.country"] = new() { ["name"] = new("char"), ["code"] = new("char") };
         Schema["mail.activity"] = new()
         {
             ["res_model"] = new("char"), ["res_model_id"] = new("many2one", "ir.model"), ["res_id"] = new("integer"),
@@ -100,6 +101,9 @@ public class NachgestelltesOdoo : IOdooAufruf
         Neu("x_titel", 2, new() { ["x_name"] = "Frau" });
         Neu("res.partner.category", 2, new() { ["name"] = "Hauptansprechpartner" });
         Neu("ir.model", 624, new() { ["model"] = "crm.lead", ["name"] = "Lead/Verkaufschance" });
+        Neu("res.country", 57, new() { ["name"] = "Deutschland", ["code"] = "DE" });
+        Neu("res.country", 43, new() { ["name"] = "Schweiz", ["code"] = "CH" });
+        Neu("res.country", 233, new() { ["name"] = "Vereinigte Staaten", ["code"] = "US" });
     }
 
     /// <summary>Legt einen Datensatz mit fester Nummer an (Testdaten).</summary>

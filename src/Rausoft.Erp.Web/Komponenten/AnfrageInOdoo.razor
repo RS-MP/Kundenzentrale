@@ -80,7 +80,7 @@
             <b>Firmendaten in Odoo vervollständigen</b>
             <div>
                 An der neu angelegten Firma fehlt noch: <b>@firmaFehlt</b>. Bitte die Firma in Odoo öffnen und im Namensfeld
-                den passenden Vorschlag wählen — Odoo trägt Adresse und USt-ID dann selbst ein.
+                den passenden Vorschlag wählen — Odoo trägt Adresse, Land und USt-ID dann selbst ein; was danach noch fehlt, bitte von Hand.
             </div>
             <div class="formular-aktionen" style="margin-top:8px">
                 @if (offeneFirma.FirmaLink is not null)
@@ -96,18 +96,21 @@
                     <span class="warntext">Um @wann.ToString("HH:mm") geprüft — fehlt weiterhin.</span>
                 }
             </div>
-            <div class="neben">Dieser Hinweis verschwindet erst, wenn die Prüfung Adresse und USt-ID in Odoo findet.</div>
+            <div class="neben">
+                Dieser Hinweis verschwindet erst, wenn die Prüfung die Angaben in Odoo findet. Eine USt-ID wird nur bei Firmen
+                aus der EU verlangt — bei der Schweiz, den USA usw. genügen Adresse und Land.
+            </div>
         </div>
     }
     else if (_firmendatenGeprueft is not null)
     {
-        <div class="zert-hinweis" style="margin:8px 0 0">Firmendaten in Odoo sind vollständig (Adresse und USt-ID).</div>
+        <div class="zert-hinweis" style="margin:8px 0 0">Firmendaten in Odoo sind vollständig.</div>
     }
     else if (Eintrag.OdooAnlage is { FirmendatenPruefbar: true, FirmendatenGeprueft: false })
     {
         @* Vor dieser Funktion angelegt oder Odoo war nach dem Anlegen nicht lesbar *@
         <div class="anfrage-hinweis" style="margin:8px 0 0">
-            Ob die neu angelegte Firma in Odoo Adresse und USt-ID hat, ist noch nicht geprüft.
+            Ob die neu angelegte Firma in Odoo vollständig ist (Adresse, Land, bei EU-Firmen die USt-ID), ist noch nicht geprüft.
             <button class="knopf sekundaer klein" disabled="@_sende" @onclick="FirmendatenPruefenAsync">@(_sende ? "Lese Odoo …" : "Firmendaten prüfen")</button>
         </div>
     }

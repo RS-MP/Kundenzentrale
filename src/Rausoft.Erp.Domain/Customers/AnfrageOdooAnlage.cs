@@ -90,12 +90,22 @@ public static class OdooAnlageRegeln
     public static string ZielText(OdooSchreibZiel ziel) =>
         ziel == OdooSchreibZiel.Produktiv ? "Odoo" : "der Odoo-Testdatenbank";
 
+    /// <summary>Mitgliedstaaten der EU (ISO-Kürzel wie in Odoo) — nur ihre Firmen haben eine USt-ID.</summary>
+    private static readonly HashSet<string> EuLaender = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU",
+        "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
+    };
+
     /// <summary>
     /// Was an einer Firma in Odoo fehlt, damit sie als richtig angelegt gilt: die Adresse (Straße,
-    /// PLZ und Ort) und die USt-ID — über die USt-ID setzt Odoo auch das Kennzeichen „Unternehmen“.
-    /// Liefert z. B. „Adresse, USt-ID“ oder „PLZ“ oder <c>null</c>, wenn nichts fehlt.
+    /// PLZ und Ort), das Land und — nur bei Firmen aus der EU — die USt-ID. Kunden aus der Schweiz
+    /// oder den USA haben keine (MP 07.12.2026). Ohne Land lässt sich das nicht entscheiden: dann
+    /// fehlt das Land, und die USt-ID wird mit dem Zusatz „nur bei EU-Firmen“ genannt.
+    /// Liefert z. B. „Adresse, Land, USt-ID (nur bei EU-Firmen)“ oder „PLZ“ oder <c>null</c>.
     /// </summary>
-    public static string? FirmendatenFehlen(string? strasse, string? plz, string? ort, string? ustId)
+    /// <param name="landKuerzel">ISO-Kürzel des Landes der Firma in Odoo, z. B. „DE“, „CH“, „US“.</param>
+    public static string? FirmendatenFehlen(string? strasse, string? plz, string? ort, string? ustId, string? landKuerzel)
     {
         var fehlt = new List<string>();
         var teile = new[] { ("Straße", strasse), ("PLZ", plz), ("Ort", ort) }
@@ -105,9 +115,17 @@ public static class OdooAnlageRegeln
             fehlt.Add("Adresse");
         else
             fehlt.AddRange(teile);
+        var land = landKuerzel?.Trim();
+        if (string.IsNullOrEmpty(land))
+            fehlt.Add("Land");
         // Odoo wertet „/“ und „NA“ als „keine USt-ID“
         if (string.IsNullOrWhiteSpace(ustId) || ustId.Trim() is "/" or "na" or "NA")
-            fehlt.Add("USt-ID");
+        {
+            if (string.IsNullOrEmpty(land))
+                fehlt.Add("USt-ID (nur bei EU-Firmen)");
+            else if (EuLaender.Contains(land))
+                fehlt.Add("USt-ID");
+        }
         return fehlt.Count == 0 ? null : string.Join(", ", fehlt);
     }
 
