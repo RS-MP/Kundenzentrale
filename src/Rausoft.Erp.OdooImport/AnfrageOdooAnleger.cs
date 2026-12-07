@@ -145,7 +145,8 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
 
     private readonly string _basis = basisUrl.TrimEnd('/');
 
-    public string KontaktLink(int id) => $"{_basis}/odoo/contacts/{id}";
+    public string KontaktLink(int id) => KontaktLink(_basis, id);
+    public static string KontaktLink(string basisUrl, int id) => $"{basisUrl.TrimEnd('/')}/odoo/contacts/{id}";
     public string LeadLink(int id) => LeadLink(_basis, id);
     public static string LeadLink(string basisUrl, int id) => $"{basisUrl.TrimEnd('/')}/odoo/crm.lead/{id}";
 
@@ -388,6 +389,26 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
             kwargs["order"] = reihenfolge;
         var ergebnis = await LesenAsync(was, modell, "search_read", [bedingungen], kwargs);
         return ergebnis.ValueKind == JsonValueKind.Array ? ergebnis.EnumerateArray().ToList() : [];
+    }
+
+    // ---------- Firmendaten nach dem Anlegen ----------
+
+    /// <summary>
+    /// Liest die Firma der Anlage aus Odoo zurück und hält am Stand fest, was noch fehlt
+    /// (Adresse, USt-ID) — die Halbautomatik: Hat die Anreicherung nichts gebracht, bleibt die
+    /// Anfrage markiert, bis jemand die Firma in Odoo vervollständigt hat. Nur lesen, kostet
+    /// kein Guthaben. Gibt es die Firma in Odoo nicht mehr, ist nichts offen.
+    /// </summary>
+    public async Task FirmendatenPruefenAsync(AnfrageOdooAnlage stand, DateTime jetztUtc)
+    {
+        if (stand.FirmaId is not { } firmaId)
+            return;
+        var zeilen = await SuchenAsync("Firmendaten", "res.partner", [Bedingung("id", "=", firmaId)],
+            ["id", "street", "zip", "city", "vat"], 1);
+        stand.FirmendatenFehlen = zeilen.Count == 0
+            ? null
+            : OdooAnlageRegeln.FirmendatenFehlen(Text(zeilen[0], "street"), Text(zeilen[0], "zip"), Text(zeilen[0], "city"), Text(zeilen[0], "vat"));
+        stand.FirmendatenGeprueftAm = jetztUtc;
     }
 
     // ---------- Prüfen der Wahl ----------

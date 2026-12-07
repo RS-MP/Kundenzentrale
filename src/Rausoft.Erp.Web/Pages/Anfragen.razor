@@ -195,6 +195,16 @@
         {
             @* Die Zählung je Kanal filtert zugleich die Liste: Klick auf den Kanal oder auf eine seiner Zahlen *@
             var gefiltert = Gefiltert();
+            @* Offene Nacharbeit steht ungefragt oben: neue Firmen, denen in Odoo Adresse oder USt-ID fehlt *@
+            @if (_uebersicht.Eintraege.Count(FirmendatenOffen) is > 0 and var firmenOffen)
+            {
+                <div class="anfrage-hinweis" style="margin:0 0 10px">
+                    <b>@firmenOffen @(firmenOffen == 1 ? "Anfrage" : "Anfragen")</b> mit unvollständigen Firmendaten in Odoo (Adresse oder USt-ID fehlt).
+                    <button type="button" class="knopf sekundaer klein" @onclick="@(() => FilterSetzen(null, AusgangFirmendaten))">
+                        @(_filterAusgang == AusgangFirmendaten ? "Alle zeigen" : "Zeigen")
+                    </button>
+                </div>
+            }
             <div class="anfrage-kanaele" role="group" aria-label="Liste filtern" title="Anklicken filtert die Liste; ein zweiter Klick hebt den Filter auf.">
                 @foreach (var k in Chips())
                 {
@@ -234,6 +244,10 @@
                                 @if (e.Kontakt is not null)
                                 {
                                     <div class="neben">@e.Kontakt</div>
+                                }
+                                @if (FirmendatenOffen(e))
+                                {
+                                    <div class="warntext">Firmendaten in Odoo offen: @e.OdooAnlage!.FirmendatenFehlen</div>
                                 }
                             </td>
                             <td>@e.Herkunft</td>
@@ -387,6 +401,10 @@
     private const string AusgangGewonnen = "gewonnen";
     private const string AusgangVerloren = "verloren";
     private const string AusgangOffen = "offen";
+    /// <summary>Kein Ausgang, aber derselbe Filterweg: die neue Firma ist in Odoo noch unvollständig.</summary>
+    private const string AusgangFirmendaten = "firmendaten";
+
+    private static bool FirmendatenOffen(AnfrageEintrag e) => e.OdooAnlage?.FirmendatenFehlen is not null;
 
     private string? _filterKanal;
     private string? _filterAusgang;
@@ -398,6 +416,7 @@
     {
         null => true,
         AusgangKunde => e.HeuteKunde,
+        AusgangFirmendaten => FirmendatenOffen(e),
         _ => e.Ergebnis == ausgang,
     };
 
@@ -407,6 +426,7 @@
         AusgangGewonnen => "gewonnen",
         AusgangVerloren => "verloren",
         AusgangOffen => "offen",
+        AusgangFirmendaten => "Firmendaten in Odoo offen",
         _ => null,
     };
 

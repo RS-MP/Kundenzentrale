@@ -547,6 +547,13 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<bool>("FirmaNeu")
                         .HasColumnType("bit");
 
+                    b.Property<string>("FirmendatenFehlen")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("FirmendatenGeprueftAm")
+                        .HasColumnType("datetime2");
+
                     b.Property<bool>("HauptansprechpartnerErledigt")
                         .HasColumnType("bit");
 

@@ -377,6 +377,44 @@ public class AnfrageOdooAnlegerTests
     }
 
     [Fact]
+    public async Task Firmendaten_BleibenOffen_BisSieInOdooStehen()
+    {
+        // Ohne Anreicherung hat die neue Firma weder Adresse noch USt-ID
+        var odoo = new NachgestelltesOdoo();
+        var stand = Stand();
+        await AnlegenAsync(odoo, Anfrage(), stand);
+        var anleger = new AnfrageOdooAnleger(odoo, Basis);
+
+        await anleger.FirmendatenPruefenAsync(stand, new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc));
+        Assert.Equal("Adresse, USt-ID", stand.FirmendatenFehlen);
+        Assert.NotNull(stand.FirmendatenGeprueftAm);
+
+        // Der Mitarbeiter wählt in Odoo den Vorschlag im Namensfeld — die erneute Prüfung findet die Angaben
+        var firma = odoo.Satz("res.partner", stand.FirmaId!.Value);
+        (firma["street"], firma["zip"], firma["city"]) = ("Beispielweg 1", "12345", "Beispielstadt");
+        await anleger.FirmendatenPruefenAsync(stand, DateTime.UtcNow);
+        Assert.Equal("USt-ID", stand.FirmendatenFehlen);
+
+        firma["vat"] = "DE000000000";
+        await anleger.FirmendatenPruefenAsync(stand, DateTime.UtcNow);
+        Assert.Null(stand.FirmendatenFehlen);
+    }
+
+    [Fact]
+    public async Task Firmendaten_FirmaInOdooGeloescht_NichtsMehrOffen()
+    {
+        var odoo = new NachgestelltesOdoo();
+        var stand = Stand();
+        await AnlegenAsync(odoo, Anfrage(), stand);
+        stand.FirmendatenFehlen = "Adresse, USt-ID";
+        odoo.Tabelle("res.partner").RemoveAll(s => Equals(s["id"], stand.FirmaId));
+
+        await new AnfrageOdooAnleger(odoo, Basis).FirmendatenPruefenAsync(stand, DateTime.UtcNow);
+
+        Assert.Null(stand.FirmendatenFehlen);
+    }
+
+    [Fact]
     public void NamensTreffer_NurEindeutig_DomaeneVorName()
     {
         static System.Text.Json.JsonElement Liste(params object[] t) => System.Text.Json.JsonSerializer.SerializeToElement(t);

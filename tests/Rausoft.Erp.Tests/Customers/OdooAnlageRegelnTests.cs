@@ -31,6 +31,17 @@ public class OdooAnlageRegelnTests
 
     // ---- Sperre: nichts doppelt, Test- und Produktiv-Datenbank getrennt ----
 
+    [Theory]
+    [InlineData("Beispielweg 1", "12345", "Beispielstadt", "DE000000000", null)]
+    [InlineData(null, null, null, null, "Adresse, USt-ID")]
+    [InlineData("Beispielweg 1", "12345", "Beispielstadt", null, "USt-ID")]
+    [InlineData("Beispielweg 1", "12345", "Beispielstadt", "/", "USt-ID")] // Odoo wertet „/“ als keine USt-ID
+    [InlineData("Beispielweg 1", null, "Beispielstadt", "DE000000000", "PLZ")] // halbe Adresse zählt nicht — genannt wird der fehlende Teil
+    [InlineData(" ", "12345", "Beispielstadt", "DE000000000", "Straße")]
+    [InlineData(null, null, "Beispielstadt", null, "Straße, PLZ, USt-ID")]
+    public void FirmendatenFehlen_NenntWasInOdooNochFehlt(string? strasse, string? plz, string? ort, string? ustId, string? erwartet) =>
+        Assert.Equal(erwartet, OdooAnlageRegeln.FirmendatenFehlen(strasse, plz, ort, ustId));
+
     [Fact]
     public void Kennung_IstRechnerUndDatenbank_KleinGeschrieben()
     {

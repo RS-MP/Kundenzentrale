@@ -529,6 +529,7 @@ public class ErpDbContext(
             e.HasIndex(x => new { x.AnfrageId, x.Datenbank }).IsUnique();
             e.Property(x => x.Datenbank).HasMaxLength(300);
             e.Property(x => x.LetzterFehler).HasMaxLength(300);
+            e.Property(x => x.FirmendatenFehlen).HasMaxLength(100);
             e.Property(x => x.RowVersion).IsRowVersion();
         });
 

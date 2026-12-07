@@ -174,10 +174,10 @@ public partial class AnfragenController
 
         string? fehler = null;
         OdooAnlageLage? lage = null;
+        var anleger = new AnfrageOdooAnleger(verbindung.Odoo, verbindung.Url);
         try
         {
             await verbindung.Odoo.AnmeldenAsync().WaitAsync(AnmeldeWartezeit);
-            var anleger = new AnfrageOdooAnleger(verbindung.Odoo, verbindung.Url);
             lage = await anleger.LageAsync(anfrage, stand);
             if (AnfrageOdooAnleger.WahlFehler(anfrage, lage, wahl, stand) is { } wahlFehler)
             {
@@ -194,6 +194,12 @@ public partial class AnfragenController
             stand.LetzterFehler = fehler.Length <= 300 ? fehler : fehler[..300];
         }
         stand.LaeuftSeit = null;
+
+        // Halbautomatik: Hat die neue Firma Adresse und USt-ID bekommen? Sonst bleibt die Anfrage
+        // markiert, bis jemand sie in Odoo vervollständigt hat. Ein Lesefehler hier ändert am
+        // Ergebnis des Anlegens nichts — die Prüfung lässt sich nachholen.
+        if (FirmendatenPruefbar(stand))
+            await FirmendatenPruefenAsync(id, anleger, stand);
 
         if (stand.Stand == OdooAnlageStand.Fertig && lage is not null)
         {
@@ -288,7 +294,67 @@ public partial class AnfragenController
             Ortszeit.VonUtc(anlage.AbgeschlossenAm ?? anlage.BegonnenAm), anlage.LeadId,
             anlage.LeadId is { } lead && !string.IsNullOrEmpty(url) ? AnfrageOdooAnleger.LeadLink(url, lead) : null,
             anlage.Stand == OdooAnlageStand.Fertig ? null : anlage.LetzterFehler,
-            anlage.Datenbank == kennung);
+            anlage.Datenbank == kennung,
+            anlage.FirmendatenFehlen,
+            anlage.FirmaId is { } firma && !string.IsNullOrEmpty(url) ? AnfrageOdooAnleger.KontaktLink(url, firma) : null,
+            FirmendatenPruefbar(anlage) && anlage.Datenbank == kennung,
+            anlage.FirmendatenGeprueftAm is not null);
+    }
+
+    /// <summary>Nur eine hier neu angelegte Firma wird nachgehalten — eine vorhandene pflegt Odoo schon.</summary>
+    private static bool FirmendatenPruefbar(AnfrageOdooAnlage anlage) =>
+        anlage is { Stand: OdooAnlageStand.Fertig, FirmaNeu: true, FirmaId: not null };
+
+    /// <summary>
+    /// Liest die neu angelegte Firma aus Odoo zurück. Scheitert das Lesen, bleibt der Stand, wie
+    /// er war — die Prüfung lässt sich jederzeit wiederholen.
+    /// </summary>
+    private async Task<string?> FirmendatenPruefenAsync(int anfrageId, AnfrageOdooAnleger anleger, AnfrageOdooAnlage stand)
+    {
+        try
+        {
+            await anleger.FirmendatenPruefenAsync(stand, DateTime.UtcNow);
+            return null;
+        }
+        catch (Exception ex) when (IstOdooFehler(ex))
+        {
+            return OdooFehlerMelden(anfrageId, ex);
+        }
+    }
+
+    /// <summary>
+    /// Halbautomatik: prüft erneut, ob die Firma in Odoo inzwischen Adresse und USt-ID hat. Nur
+    /// so verschwindet die Markierung „Firmendaten offen“ — wegklicken lässt sie sich nicht.
+    /// </summary>
+    [HttpPost("{id:int}/odoo/firmendaten-pruefen")]
+    public async Task<ActionResult<AnfrageEintrag>> OdooFirmendatenPruefen(int id, CancellationToken ct)
+    {
+        if (!await DarfAsync(ct))
+            return Forbid();
+        if (!await db.Anfragen.AnyAsync(a => a.Id == id, ct))
+            return NotFound();
+        var odooStand = await zugang.StandAsync(ct);
+        if (zugang.SchreibSperre(odooStand) is { } aus)
+            return Conflict(aus);
+        var kennung = OdooSchreibZugang.ZielKennung(odooStand);
+        var stand = await db.AnfrageOdooAnlagen.FirstOrDefaultAsync(x => x.AnfrageId == id && x.Datenbank == kennung, ct);
+        if (stand is null || !FirmendatenPruefbar(stand))
+            return Conflict("Zu dieser Anfrage gibt es in der aktuellen Odoo-Datenbank keine neu angelegte Firma.");
+
+        OdooSchreibZugang.SchreibVerbindung verbindung;
+        try
+        {
+            verbindung = await zugang.SchreibClientAsync(ct);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ex.Message); // eigene Klartext-Meldung (Zugangsdaten unvollständig, abgelaufen …)
+        }
+        if (await FirmendatenPruefenAsync(id, new AnfrageOdooAnleger(verbindung.Odoo, verbindung.Url), stand) is { } fehler)
+            return StatusCode(StatusCodes.Status502BadGateway, fehler);
+        await db.SaveChangesAsync(ct);
+
+        return (await EintraegeAsync(db.Anfragen.Where(a => a.Id == id), await KampagnenNamenAsync(ct), ct, odooStand)).Single();
     }
 
     /// <summary>Merkt sich die Wahl als Namen — beim nächsten Mal ist sie vorbelegt.</summary>

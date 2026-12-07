@@ -72,6 +72,46 @@
         </div>
     }
 
+    @* Halbautomatik: Die neue Firma hat in Odoo noch keine Adresse oder USt-ID. Der Kasten bleibt,
+       bis eine erneute Prüfung die Angaben in Odoo findet — wegklicken lässt er sich nicht. *@
+    @if (Eintrag.OdooAnlage is { FirmendatenFehlen: { } firmaFehlt } offeneFirma)
+    {
+        <div class="anfrage-hinweis" style="margin:8px 0 0">
+            <b>Firmendaten in Odoo vervollständigen</b>
+            <div>
+                An der neu angelegten Firma fehlt noch: <b>@firmaFehlt</b>. Bitte die Firma in Odoo öffnen und im Namensfeld
+                den passenden Vorschlag wählen — Odoo trägt Adresse und USt-ID dann selbst ein.
+            </div>
+            <div class="formular-aktionen" style="margin-top:8px">
+                @if (offeneFirma.FirmaLink is not null)
+                {
+                    <a class="knopf" href="@offeneFirma.FirmaLink" target="_blank" rel="noopener">Firma in Odoo öffnen ↗</a>
+                }
+                @if (offeneFirma.FirmendatenPruefbar)
+                {
+                    <button class="knopf sekundaer" disabled="@_sende" @onclick="FirmendatenPruefenAsync">@(_sende ? "Lese Odoo …" : "Erledigt — erneut prüfen")</button>
+                }
+                @if (_firmendatenGeprueft is { } wann)
+                {
+                    <span class="warntext">Um @wann.ToString("HH:mm") geprüft — fehlt weiterhin.</span>
+                }
+            </div>
+            <div class="neben">Dieser Hinweis verschwindet erst, wenn die Prüfung Adresse und USt-ID in Odoo findet.</div>
+        </div>
+    }
+    else if (_firmendatenGeprueft is not null)
+    {
+        <div class="zert-hinweis" style="margin:8px 0 0">Firmendaten in Odoo sind vollständig (Adresse und USt-ID).</div>
+    }
+    else if (Eintrag.OdooAnlage is { FirmendatenPruefbar: true, FirmendatenGeprueft: false })
+    {
+        @* Vor dieser Funktion angelegt oder Odoo war nach dem Anlegen nicht lesbar *@
+        <div class="anfrage-hinweis" style="margin:8px 0 0">
+            Ob die neu angelegte Firma in Odoo Adresse und USt-ID hat, ist noch nicht geprüft.
+            <button class="knopf sekundaer klein" disabled="@_sende" @onclick="FirmendatenPruefenAsync">@(_sende ? "Lese Odoo …" : "Firmendaten prüfen")</button>
+        </div>
+    }
+
     @if (_vorschau is null)
     {
         @* Kein Knopf, wenn es die Verkaufschance in Odoo schon gibt (die API lehnte das Anlegen ohnehin ab) *@
@@ -466,6 +506,37 @@
             _benutzerId = v.BenutzerVorschlag;
             _aktivitaetsartId = v.AktivitaetsartVorschlag;
             _stichwoerter.Clear();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Fehler: {ex.Message}";
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+
+    /// <summary>Zeitpunkt der letzten Prüfung der Firmendaten in diesem Fenster — für die Rückmeldung.</summary>
+    private DateTime? _firmendatenGeprueft;
+
+    private async Task FirmendatenPruefenAsync()
+    {
+        _fehler = null;
+        _sende = true;
+        try
+        {
+            var antwort = await Http.PostAsync($"api/anfragen/{Eintrag.Id}/odoo/firmendaten-pruefen", null);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await FehlerTextAsync(antwort);
+                return;
+            }
+            if (await antwort.Content.ReadFromJsonAsync<AnfrageEintrag>() is { } neu)
+            {
+                _firmendatenGeprueft = DateTime.Now;
+                await NachLauf.InvokeAsync(neu);
+            }
         }
         catch (Exception ex)
         {

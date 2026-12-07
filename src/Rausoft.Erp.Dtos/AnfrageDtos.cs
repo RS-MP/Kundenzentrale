@@ -110,7 +110,15 @@ public record AnfrageOdooAnlageInfo(
     /// <summary>Fester Text zum letzten fehlgeschlagenen Schritt.</summary>
     string? Fehler,
     /// <summary>Der Stand gehört zur Datenbank, in die gerade geschrieben würde.</summary>
-    bool AktuelleDatenbank);
+    bool AktuelleDatenbank,
+    /// <summary>Was an der neu angelegten Firma in Odoo noch fehlt (z. B. „Adresse, USt-ID“); fehlt, wenn nichts offen ist.</summary>
+    string? FirmendatenFehlen = null,
+    /// <summary>Verweis auf die Firma in Odoo; fehlt ohne Firma oder für eine inzwischen ersetzte Testdatenbank.</summary>
+    string? FirmaLink = null,
+    /// <summary>Die Firmendaten lassen sich jetzt aus Odoo nachlesen (neu angelegte Firma in der aktuellen Datenbank).</summary>
+    bool FirmendatenPruefbar = false,
+    /// <summary>Die Firmendaten wurden schon einmal aus Odoo gelesen.</summary>
+    bool FirmendatenGeprueft = false);
 
 public record OdooAuswahl(int Id, string Name);
 

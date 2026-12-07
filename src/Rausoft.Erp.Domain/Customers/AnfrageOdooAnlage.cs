@@ -53,6 +53,15 @@ public class AnfrageOdooAnlage
     /// <summary>Fester Text zum letzten fehlgeschlagenen Schritt — nie Odoos Rohmeldung.</summary>
     public string? LetzterFehler { get; set; }
 
+    /// <summary>
+    /// Was an der neu angelegten Firma in Odoo noch fehlt (z. B. „Adresse, USt-ID“); <c>null</c> =
+    /// nichts offen. Die Markierung lässt sich nicht wegklicken: Sie verschwindet erst, wenn eine
+    /// erneute Prüfung die Angaben in Odoo findet (siehe <see cref="OdooAnlageRegeln.FirmendatenFehlen"/>).
+    /// </summary>
+    public string? FirmendatenFehlen { get; set; }
+    /// <summary>Wann die Firmendaten zuletzt aus Odoo gelesen wurden; <c>null</c> = noch nie.</summary>
+    public DateTime? FirmendatenGeprueftAm { get; set; }
+
     public byte[] RowVersion { get; set; } = [];
 }
 
@@ -80,6 +89,27 @@ public static class OdooAnlageRegeln
 
     public static string ZielText(OdooSchreibZiel ziel) =>
         ziel == OdooSchreibZiel.Produktiv ? "Odoo" : "der Odoo-Testdatenbank";
+
+    /// <summary>
+    /// Was an einer Firma in Odoo fehlt, damit sie als richtig angelegt gilt: die Adresse (Straße,
+    /// PLZ und Ort) und die USt-ID — über die USt-ID setzt Odoo auch das Kennzeichen „Unternehmen“.
+    /// Liefert z. B. „Adresse, USt-ID“ oder „PLZ“ oder <c>null</c>, wenn nichts fehlt.
+    /// </summary>
+    public static string? FirmendatenFehlen(string? strasse, string? plz, string? ort, string? ustId)
+    {
+        var fehlt = new List<string>();
+        var teile = new[] { ("Straße", strasse), ("PLZ", plz), ("Ort", ort) }
+            .Where(t => string.IsNullOrWhiteSpace(t.Item2)).Select(t => t.Item1).ToList();
+        // Fehlt alles, heißt es schlicht „Adresse“; sonst der fehlende Teil
+        if (teile.Count == 3)
+            fehlt.Add("Adresse");
+        else
+            fehlt.AddRange(teile);
+        // Odoo wertet „/“ und „NA“ als „keine USt-ID“
+        if (string.IsNullOrWhiteSpace(ustId) || ustId.Trim() is "/" or "na" or "NA")
+            fehlt.Add("USt-ID");
+        return fehlt.Count == 0 ? null : string.Join(", ", fehlt);
+    }
 
     /// <summary>
     /// Warum die Anfrage (jetzt) nicht in der Ziel-Datenbank angelegt werden kann; <c>null</c> = es geht.
