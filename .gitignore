@@ -498,3 +498,6 @@ telerik-license.txt
 
 # Server-Konfiguration liegt nur auf dem Server (DEPLOYMENT.md), nie im Repo
 appsettings.Production.json
+
+# n8n-Export des Website-Lead-Workflows (Vorlage fuer "Anfrage in Odoo"), bleibt lokal
+ID.prove Website Lead Tracking to Odoo.json
