@@ -134,7 +134,7 @@ public class OdooAnlageRegelnTests
     {
         var p = OdooPersonenRegeln.Aus(vorname, "Muster", null);
         Assert.Equal(Anrede.Keine, p.AnredeVorschlag);
-        Assert.Contains(p.Hinweise, h => h.Contains("bitte wählen"));
+        Assert.Contains(p.Hinweise, h => h.Contains("bei „Ansprechpartner“ wählen"));
     }
 
     [Fact]

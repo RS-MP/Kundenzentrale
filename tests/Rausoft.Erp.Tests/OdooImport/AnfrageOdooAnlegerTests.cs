@@ -279,6 +279,21 @@ public class AnfrageOdooAnlegerTests
     }
 
     [Fact]
+    public async Task Anreden_InDerSpracheDesApiBenutzers_WerdenErkannt()
+    {
+        // Ein englischsprachiger API-Benutzer bekommt „Mister“/„Madam“ statt „Herr“/„Frau“
+        var odoo = new NachgestelltesOdoo();
+        odoo.Satz("x_titel", 1)["x_name"] = "Mister";
+        odoo.Satz("x_titel", 2)["x_name"] = "Madam";
+
+        var lage = await new AnfrageOdooAnleger(odoo, Basis).LageAsync(Anfrage(), null);
+
+        Assert.Equal(1, lage.AnredeIds[Anrede.Herr]);
+        Assert.Equal(2, lage.AnredeIds[Anrede.Frau]);
+        Assert.DoesNotContain(lage.Hinweise, h => h.Contains("ließ sich die Anrede"));
+    }
+
+    [Fact]
     public async Task DatenbankOhneEigeneFelder_SchreibtNurWasEsGibt()
     {
         var odoo = new NachgestelltesOdoo();
@@ -438,9 +453,56 @@ public class AnfrageOdooAnlegerTests
     public void Fehlertexte_AnmeldungUndNetz()
     {
         Assert.Contains("Anmeldung abgelehnt", OdooFehlerText.Fuer(new InvalidOperationException("Odoo-Anmeldung fehlgeschlagen — Benutzer 'x'")));
-        Assert.Contains("antwortet nicht", OdooFehlerText.Fuer(new HttpRequestException("https://intern.example verweigert")));
-        Assert.Contains("antwortet nicht", OdooFehlerText.Fuer(new OdooSchrittFehler("Firma anlegen", new TimeoutException())));
+        Assert.Contains("nicht erreichbar", OdooFehlerText.Fuer(new HttpRequestException("https://intern.example verweigert")));
+        Assert.Contains("antwortet nicht rechtzeitig", OdooFehlerText.Fuer(new OdooSchrittFehler("Firma anlegen", new TimeoutException())));
         Assert.DoesNotContain("intern.example", OdooFehlerText.Fuer(new HttpRequestException("https://intern.example verweigert")));
+    }
+
+    /// <summary>Zählt, wie viele Aufrufe gleichzeitig laufen — jeder dauert einen Moment.</summary>
+    private sealed class ZaehlendesOdoo(IOdooAufruf innen) : IOdooAufruf
+    {
+        private int _laufend;
+        public int Hoechststand;
+
+        public async Task<System.Text.Json.JsonElement> AusfuehrenAsync(string modell, string methode, object[] args, Dictionary<string, object>? kwargs = null)
+        {
+            var jetzt = Interlocked.Increment(ref _laufend);
+            int bisher;
+            while (jetzt > (bisher = Volatile.Read(ref Hoechststand)) && Interlocked.CompareExchange(ref Hoechststand, jetzt, bisher) != bisher) { }
+            try
+            {
+                await Task.Delay(20);
+                return await innen.AusfuehrenAsync(modell, methode, args, kwargs);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _laufend);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Vorschau_SchicktHoechstensZweiAbfragenZugleich()
+    {
+        // Odoo Online drosselt viele gleichzeitige Aufrufe (HTTP 429)
+        var odoo = new ZaehlendesOdoo(new NachgestelltesOdoo());
+
+        await new AnfrageOdooAnleger(odoo, Basis).LageAsync(Anfrage(), null);
+
+        Assert.InRange(odoo.Hoechststand, 1, 2);
+    }
+
+    [Fact]
+    public void Fehlertexte_HttpStatus_StehtInMeldungUndLog()
+    {
+        var gedrosselt = new OdooSchrittFehler("Quellen lesen",
+            new HttpRequestException("geheim", null, System.Net.HttpStatusCode.TooManyRequests));
+        Assert.Contains("ausgelastet", OdooFehlerText.Fuer(gedrosselt));
+        Assert.Equal("HTTP 429", OdooFehlerText.Art(gedrosselt));
+
+        var serverfehler = new HttpRequestException("geheim", null, System.Net.HttpStatusCode.BadGateway);
+        Assert.Contains("HTTP 502", OdooFehlerText.Fuer(serverfehler));
+        Assert.DoesNotContain("geheim", OdooFehlerText.Fuer(serverfehler));
     }
 
     [Fact]

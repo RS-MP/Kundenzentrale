@@ -92,8 +92,16 @@ public static class OdooFehlerText
         OdooFehlerException => "Odoo meldet einen Fehler.",
         InvalidOperationException when ex.Message.StartsWith("Odoo-Anmeldung fehlgeschlagen") =>
             "Odoo hat die Anmeldung abgelehnt — Datenbank, Benutzer oder API-Key stimmen nicht.",
-        HttpRequestException or TimeoutException or TaskCanceledException or JsonException =>
-            "Odoo antwortet nicht oder nicht verständlich.",
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } =>
+            "Odoo ist gerade ausgelastet (zu viele Abfragen) — bitte in einer Minute noch einmal versuchen.",
+        HttpRequestException { StatusCode: { } status } =>
+            $"Odoo antwortet mit einem Fehler (HTTP {(int)status}).",
+        TimeoutException or TaskCanceledException =>
+            "Odoo antwortet nicht rechtzeitig.",
+        HttpRequestException =>
+            "Odoo ist nicht erreichbar.",
+        JsonException =>
+            "Odoo antwortet nicht verständlich.",
         _ => "Unerwarteter Fehler.",
     };
 
@@ -102,6 +110,7 @@ public static class OdooFehlerText
     {
         OdooSchrittFehler { InnerException: { } innen } => Art(innen),
         OdooFehlerException { Art: { } art } => art,
+        HttpRequestException { StatusCode: { } status } => $"HTTP {(int)status}",
         _ => ex.GetType().Name,
     };
 }
@@ -124,6 +133,13 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
     private const string AnredeFeld = "x_studio_anrede";
     private const string VornameFeld = "x_studio_vorname";
     private const string HauptansprechpartnerStichwort = "Hauptansprechpartner";
+
+    /// <summary>
+    /// Höchstens zwei Leseabfragen zugleich: Odoo Online drosselt viele gleichzeitige Aufrufe
+    /// (HTTP 429) — mit neun parallelen Abfragen scheiterte die Vorschau an „Quellen lesen“.
+    /// </summary>
+    private const int MaxGleichzeitig = 2;
+    private readonly SemaphoreSlim _gleichzeitig = new(MaxGleichzeitig, MaxGleichzeitig);
 
     private readonly string _basis = basisUrl.TrimEnd('/');
 
@@ -193,9 +209,10 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
         if (partnerRoh.ValueKind == JsonValueKind.Object && partnerRoh.TryGetProperty(AnredeFeld, out var anredeFeld)
             && Text(anredeFeld, "relation") is { } anredeModell)
         {
-            foreach (var t in await SuchenAsync("Anreden", anredeModell, [], ["id", "display_name"], 50))
-                if (OdooPersonenRegeln.Falten(Text(t, "display_name")) is var name && name is "herr" or "frau")
-                    anredeIds.TryAdd(name == "herr" ? Anrede.Herr : Anrede.Frau, t.GetProperty("id").GetInt32());
+            // Die Bezeichnung kommt in der Sprache des API-Benutzers: „Herr“/„Frau“ oder „Mr.“/„Madam“ …
+            foreach (var t in await SuchenAsync("Anreden", anredeModell, [], ["id", "display_name"], 50, "id"))
+                if (AnsprechpartnerOdoo.AnredeAusBezeichnung(Text(t, "display_name")) is { } erkannt)
+                    anredeIds.TryAdd(erkannt, t.GetProperty("id").GetInt32());
         }
         if (anredeIds.Count < 2)
             hinweise.Add("In dieser Odoo-Datenbank ließ sich die Anrede (Herr/Frau) nicht zuordnen — sie wird nicht geschrieben.");
@@ -321,9 +338,9 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
     {
         try
         {
-            var zeilen = await odoo.AusfuehrenAsync("ir.model", "search_read",
+            var zeilen = await GedrosseltAsync(() => odoo.AusfuehrenAsync("ir.model", "search_read",
                 [new object[] { Bedingung("model", "=", "crm.lead") }],
-                new() { ["fields"] = new[] { "id" }, ["limit"] = 1 }).WaitAsync(Wartezeit);
+                new() { ["fields"] = new[] { "id" }, ["limit"] = 1 }));
             return zeilen.ValueKind == JsonValueKind.Array && zeilen.GetArrayLength() > 0 ? zeilen[0].GetProperty("id").GetInt32() : null;
         }
         catch (OdooFehlerException)
@@ -337,11 +354,25 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
     {
         try
         {
-            return await odoo.AusfuehrenAsync(modell, methode, args, kwargs).WaitAsync(Wartezeit);
+            return await GedrosseltAsync(() => odoo.AusfuehrenAsync(modell, methode, args, kwargs));
         }
         catch (Exception ex) when (ex is not OdooSchrittFehler)
         {
             throw new OdooSchrittFehler($"{was} lesen", ex);
+        }
+    }
+
+    /// <summary>Ein Odoo-Aufruf mit Wartezeit; die Wartezeit zählt erst, wenn der Aufruf an der Reihe ist.</summary>
+    private async Task<JsonElement> GedrosseltAsync(Func<Task<JsonElement>> aufruf)
+    {
+        await _gleichzeitig.WaitAsync();
+        try
+        {
+            return await aufruf().WaitAsync(Wartezeit);
+        }
+        finally
+        {
+            _gleichzeitig.Release();
         }
     }
 

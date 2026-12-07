@@ -272,12 +272,12 @@ public static partial class OdooPersonenRegeln
             return (Anrede.Keine, null);
         var erster = Falten(vorname.Split([' ', '-'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault());
         if (Uneindeutig.Contains(erster))
-            return (Anrede.Keine, $"Anrede unklar (Vorname „{vorname}“) — bitte wählen.");
+            return (Anrede.Keine, $"Anrede unklar (Vorname „{vorname}“) — bitte unten bei „Ansprechpartner“ wählen.");
         if (Weiblich.Contains(erster))
             return (Anrede.Frau, null);
         if (Maennlich.Contains(erster))
             return (Anrede.Herr, null);
-        return (Anrede.Keine, $"Zum Vornamen „{vorname}“ gibt es keinen Anrede-Vorschlag — bitte wählen.");
+        return (Anrede.Keine, $"Zum Vornamen „{vorname}“ gibt es keinen Anrede-Vorschlag — bitte unten bei „Ansprechpartner“ wählen.");
     }
 
     private static bool IstVorname(string wort)

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 
@@ -62,21 +63,35 @@ public class OdooClient(string url, string db, string benutzer, string apiKey) :
             [db, _uid, apiKey, modell, methode, args, kwargs ?? []]);
     }
 
+    /// <summary>Versuche bei HTTP 429 (Odoo Online drosselt) — Odoo hat den Aufruf dann nicht ausgeführt, eine Wiederholung legt nichts doppelt an.</summary>
+    private const int MaxVersuche = 4;
+    private static readonly TimeSpan MaxPause = TimeSpan.FromSeconds(5);
+
     private async Task<JsonElement> RpcAsync(string service, string methode, object[] args)
     {
-        var payload = new
+        var payload = JsonSerializer.Serialize(new
         {
             jsonrpc = "2.0",
             method = "call",
             @params = new { service, method = methode, args },
-            id = ++_requestId,
-        };
+            id = Interlocked.Increment(ref _requestId),
+        });
 
-        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-        using var response = await Http.PostAsync($"{url.TrimEnd('/')}/jsonrpc", content);
-        response.EnsureSuccessStatusCode();
-
-        var json = await response.Content.ReadAsStringAsync();
+        string json;
+        for (var versuch = 1; ; versuch++)
+        {
+            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            using var response = await Http.PostAsync($"{url.TrimEnd('/')}/jsonrpc", content);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests && versuch < MaxVersuche)
+            {
+                var pause = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(versuch);
+                await Task.Delay(pause < MaxPause ? pause : MaxPause);
+                continue;
+            }
+            response.EnsureSuccessStatusCode();
+            json = await response.Content.ReadAsStringAsync();
+            break;
+        }
         using var doc = JsonDocument.Parse(json);
 
         if (doc.RootElement.TryGetProperty("error", out var fehler))
