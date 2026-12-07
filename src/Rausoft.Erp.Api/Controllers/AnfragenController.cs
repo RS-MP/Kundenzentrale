@@ -232,6 +232,8 @@ public partial class AnfragenController(
         var anlagen = (await db.AnfrageOdooAnlagen.AsNoTracking().Where(x => ids.Contains(x.AnfrageId)).ToListAsync(ct))
             .ToLookup(x => x.AnfrageId);
         var jetzt = DateTime.UtcNow;
+        // Verweise folgen derselben Regel wie überall: im Testsystem nur in die Testdatenbank, nie ins echte Odoo
+        var verweisUrl = (await zugang.VerweisBasisAsync(ct))?.Url;
 
         return roh.Select(r =>
         {
@@ -257,9 +259,10 @@ public partial class AnfragenController(
                 a.OdooLeadId is null ? null : a.VerlustGrund,
                 OdooAnlageInfo(eigene, stand, kennung),
                 schreibenGesperrt || kennung is null ? null : OdooAnlageRegeln.Sperre(a, eigene, kennung, jetzt),
-                // Die Nummer in OdooLeadId gilt immer in der Produktiv-Datenbank (Testnummern stehen nur in den Anlagen)
-                OdooLeadLink: a.OdooLeadId is { } leadNr && !string.IsNullOrWhiteSpace(stand.ProdUrl)
-                    ? Rausoft.Erp.OdooImport.AnfrageOdooAnleger.LeadLink(stand.ProdUrl, leadNr)
+                // Die Nummer in OdooLeadId stammt aus der Produktiv-Datenbank (Testnummern stehen nur in den Anlagen);
+                // die Testdatenbank ist deren Kopie und kennt dieselben Nummern bis zum Tag der Kopie
+                OdooLeadLink: a.OdooLeadId is { } leadNr && verweisUrl is not null
+                    ? Rausoft.Erp.OdooImport.AnfrageOdooAnleger.LeadLink(verweisUrl, leadNr)
                     : null);
         }).ToList();
     }

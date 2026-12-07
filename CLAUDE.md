@@ -10,6 +10,8 @@ Aufgaben, Timeline, Angebote/CRM, Tickets und schlanke Fakturierung.
 ## Wichtige Dateien
 
 - `ANFORDERUNGEN.md` — gesammelte Anforderungen, Phasenplan, Datenmodell-Leitplanken. **Zuerst lesen.**
+- `ODOO-ABHAENGIGKEITEN.md` — wo die Kundenzentrale auf Odoo angewiesen ist und
+  wie die Stelle ohne Odoo gelöst wird (Abschalt-Sicht, offene Entscheidungen).
 - `mockup/index.html` — klickbares HTML-Mockup (Stand der Konzeptdiskussion).
 - `.claude/launch.json` — Vorschau: PHP-Server auf Port 8378 (`preview_start` mit Name `mockup`).
 
@@ -76,6 +78,11 @@ Artifact-Tool übergeben, sonst entsteht eine neue URL.
   (ASP.NET Identity / PBKDF2 o. Argon2), niemals entschlüsselbar. Auth-Tokens
   serverseitig nur als Hash speichern, damit ein DB-Leak keine gültigen
   Sitzungen preisgibt.
+- **Odoo-Abhängigkeiten nachziehen (verbindlich):** Jede Änderung, die einen
+  Odoo-Zugriff hinzufügt, ändert oder entfernt (Lesen, Schreiben, neues Modell
+  oder Feld, Verweis in die Odoo-Oberfläche, Hintergrundlauf), wird im selben
+  Zug in `ODOO-ABHAENGIGKEITEN.md` eingetragen — samt „Lösung ohne Odoo“ bzw.
+  offener Entscheidung. Nummern (K1, V3 …) bleiben stabil.
 - Interne Preisliste ist vertraulich — Produktnamen ja, echte Preise nicht in
   teilbare Artefakte übernehmen.
 - Layout-Entscheidung Kundenakte: Verlauf links, Fakten rechts (bewusst so

@@ -1,5 +1,10 @@
 # Datenmodell — Phase 1 (Stand 2026-08-13)
 
+> Nachtrag 07.12.2026: Der Abschnitt „Aus Odoo gespeiste Tabellen“ (unten) ergänzt
+> Abo, Anfrage, Textbaustein, Verkaufs-Merker, Bankumsatz und Zahlungslage. Die
+> übrigen Abschnitte haben weiter den Stand, der jeweils dabei steht; maßgeblich
+> sind im Zweifel die Klassen in `src/Rausoft.Erp.Domain`.
+
 Umfang Phase 1: Kontaktverwaltung/Kundenstamm + Vertragsverwaltung + Querschnitt
 (Benutzer, Bereiche, Nummernkreise, Timeline-Tabelle, Audit-Log). Spätere Phasen
 (Aufgaben, Angebote, Abos, Rechnungen) docken an die hier definierten Tabellen an —
@@ -210,6 +215,100 @@ wird nicht gespeichert, sondern berechnet.
 werden beim Anlegen aus der Vorlage **kopiert** — Vorlagenänderungen wirken nicht
 auf laufende Vorgänge. Jede Änderung schreibt eine Aktivität mit
 `VerweisTyp = Vorgang` in den Strang des Vorgangs.
+
+## Aus Odoo gespeiste Tabellen (Nachtrag 07.12.2026)
+
+Diese Tabellen entstanden für den Parallelbetrieb mit Odoo. Welche Funktion daran
+hängt und wie sie ohne Odoo gelöst wird, steht in `ODOO-ABHAENGIGKEITEN.md`.
+
+### Abo / AboPosition (`Subscriptions`)
+Vollständig aus Odoo importiert (`sale.order` mit `is_subscription`), **ohne Preise**.
+
+| Feld | Anmerkung |
+|---|---|
+| KundeId | FK → Kunde |
+| Nummer | Odoo-Auftragsnummer, z. B. „S01193“ |
+| Status | Entwurf / Laufend / Abgeloest / Beendet |
+| IntervallMonate | aus dem Odoo-Abrechnungsplan |
+| Beginn, LaufzeitBeginn, NaechsteVerlaengerung, Ende | `LaufzeitBeginn` aus einem Odoo-Studio-Feld |
+| OdooId | `sale.order`-ID, Schlüssel für den wiederholbaren Import |
+| OdooStatus, OdooAboStatus | Rohwerte `state` und `subscription_state` |
+| VorgaengerOdooId, UrsprungOdooId, Auftragsdatum | Grundlage der Abo-Historie (`AboHistorie`, wird berechnet, nicht gespeichert) |
+
+`AboPosition`: `AboId`, `Produkt`, `Menge`.
+
+### Anfrage (`Customers`)
+Website-Anfrage, von Hand aus dem Mailtext erfasst oder aus Odoo (`crm.lead`) übernommen.
+
+- Eingang: `EingegangenAm`, `ErfasstAm`, `ErfasstVonId`, `Formular`, `Website`.
+- Absender: `Firma`, `Vorname`, `Nachname`, `Email`, `Telefon`, `Nachricht`,
+  `DatenschutzBestaetigt`; `KundeId` (optional, Zuordnung zum Kundenbestand).
+- Herkunft: `Quelle`, `Medium`, `Kampagne`, `KampagnenNr`, `Suchbegriff`,
+  `Anzeigenvariante`, `Verweis`, `Einstiegsseite`, `LetzteSeite`, `ErsterBesuch`,
+  `UeberAnzeige`.
+- Klick-Kennungen: `Gclid`, `Gbraid`, `Wbraid`, `Msclkid`,
+  `KlickKennungenGeloeschtAm` (werden nach 90 Tagen gelöscht, nie nach Odoo geschickt).
+- Odoo: `OdooLeadId` (Verkaufschance in der Produktiv-Datenbank), `Ergebnis`
+  (Offen / Gewonnen / Verloren, kommt aus Odoo), `VerlustGrund`.
+
+### AnfrageOdooAnlage (`Customers`)
+Stand des Anlegens einer Anfrage in Odoo — **eine Zeile je Anfrage und Odoo-Datenbank**,
+weil Odoo-Nummern nur in der Datenbank gelten, in der sie vergeben wurden.
+`AnfrageId`, `Ziel` (Test / Produktiv), `Datenbank` (Rechner/Datenbankname), `Stand`
+(Unvollstaendig / Fertig), `BegonnenAm`, `BegonnenVonId`, `AbgeschlossenAm`,
+`LaeuftSeit` (Sperre gegen Doppelläufe); je Schritt die Odoo-Nummer und ob neu
+angelegt: `FirmaId`/`FirmaNeu`, `KontaktId`/`KontaktNeu`,
+`HauptansprechpartnerErledigt`, `LeadId`/`LeadNeu`, `AktivitaetId`/`AktivitaetErledigt`;
+`LetzterFehler`, `FirmendatenFehlen`, `FirmendatenGeprueftAm`.
+
+### Textbaustein / TextbausteinAnhang (`Shared`)
+Mailvorlage, hier angelegt oder aus Odoo (`mail.template`) übernommen.
+`Name`, `Betreff`, `InhaltHtml`, `Verwendung`, `Hinweise`, `Aktiv`; Herkunft `OdooId`,
+`OdooModell`, `OdooStand`; `LokalGeaendert` schützt vor dem Überschreiben durch eine
+erneute Übernahme; `GeaendertAm`/`GeaendertVonId`; `EntferntAm`/`EntferntVonId`
+(Merker, damit die Übernahme die Vorlage nicht zurückholt).
+`TextbausteinAnhang`: `Dateiname`, `Groesse`, `Inhalt` (Datei in der Datenbank),
+`OdooId`, `OdooStand` (Prüfsumme), `UebernommenAm`.
+
+### VerkaufsMerker (`Vorgaenge`)
+Das Angebot selbst bleibt in Odoo; hier steht nur die `Nummer` (S…) mit dem, was die
+Kundenzentrale dazu weiß: `AusgeblendetAm`/`AusgeblendetVonId`/`AusblendGrund`,
+`NachfassAufgabeId`, `NachfassZuletztAm`, `NachfassAnzahl`.
+
+### Bankumsatz (`Zahlungen`)
+Zahlungseingang aus einem eingelesenen Kontoauszug.
+
+| Feld | Anmerkung |
+|---|---|
+| Fingerabdruck | eindeutig, verhindert doppeltes Einlesen |
+| Auftragskonto, Buchungstag, Valuta, Buchungstext, Verwendungszweck, Zahler, Betrag, Waehrung | aus der Auszugsdatei |
+| Datei, ImportiertAm | Herkunft |
+| Status | Klaerung / Zugeordnet / Gebucht / Ignoriert / BuchungUnklar |
+| Hinweis | Klartext für die Seite „Zahlungen“ |
+| Rechnung, RechnungKunde, KundeId | zugeordnete Odoo-Rechnung |
+| Automatisch, ZugeordnetAm, ZugeordnetVonId | wer zugeordnet hat |
+| GebuchtAm, GebuchtZiel, GebuchtIn, OdooZahlungId | in welche Odoo-Datenbank gebucht wurde |
+
+### Zahlungslage / ZahlungswarnungAussetzung (`Zahlungen`)
+`Zahlungslage`: je Kunde die Lage der offenen Rechnungen für die Warnung in der Akte —
+**ohne Beträge**: `KundeId`, `Rechnungen` (Anzahl), `AeltesteRechnung`,
+`AeltesteFaellig`, `GemahntAm` (Mahndatum aus Odoo). Die Tabelle wird bei jedem
+Abgleich mit Odoo vollständig ersetzt.
+`ZahlungswarnungAussetzung`: `KundeId`, `Grund`, `Bis`, `ErstelltAm`, `ErstelltVonId` —
+reine Handpflege, bleibt beim Abgleich erhalten.
+
+### Odoo-Bezüge in bestehenden Tabellen
+- `Kunde`: zusätzlich `MerkmalePruefen` (vom Import gesetzt, wenn sich der Kunde in
+  Odoo geändert hat) und `ArchiviertAm`.
+- `Ansprechpartner`: `OdooOffen` (Flags je Feld: hier geändert, steht noch nicht in
+  Odoo) und `OdooHinweis`.
+- `Adresse`: `OdooId` der Odoo-Unteradresse.
+- `Aktivitaet`: `Quelle` (u. a. OdooImport), `OdooId` (`mail.message`), `OdooModell`,
+  `OdooResId`, `StrangSchluessel`/`StrangName`, `Bezug`, `Stufe`/`FilterGrund`.
+- `AktivitaetAnhang`: `OdooId` (`ir.attachment`); `RelativerPfad` leer = die Datei
+  liegt nur in Odoo.
+- `Aufgabe`: `OdooId` (`mail.activity`), `Quelle`, `ZustaendigName` (Odoo-Benutzer
+  ohne Mitarbeiter-Zuordnung).
 
 ## DSGVO & Löschkonzept (Leitplanke, Umsetzung fortlaufend)
 
