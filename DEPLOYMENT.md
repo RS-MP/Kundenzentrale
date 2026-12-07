@@ -133,9 +133,11 @@ Option dokumentiert.
      höchste Kundennummer dort … · Ersatz-Mitarbeiter „---“ vorhanden“.
   5. **Durchspielen im Testsystem:** Akte eines Kunden mit vorläufiger Nummer →
      „Kundennummer vergeben“ → Fenster mit Treffern. Einmal eine Nummer übernehmen, einmal
-     „Neu anlegen“. Danach in `CRM_Test` nachsehen (oder die Kopie kurz im alten CRM
-     einhängen): Kunde mit Status wie bei „Interessent erfassen“, Hauptansprechpartner,
-     Adress-Eintrag, Historie. Mit Schreibziel „Odoo-Testdatenbank“ muss die Nummer am Kontakt
+     „Neu anlegen“. Danach in `CRM_Test` nachsehen: `sql/altes-crm/Pruefen-Anlage.sql` in SSMS
+     ausführen (liest nur). Es stellt den neuen Eintrag neben einen Interessenten, den die alte
+     Maske selbst angelegt hat — Status, Hauptansprechpartner, Adress-Eintrag, Historie — und
+     listet jede Spalte, die anders gefüllt ist. Zusätzlich, wenn möglich, die Kopie kurz im
+     alten CRM einhängen und den Kunden dort öffnen und speichern. Mit Schreibziel „Odoo-Testdatenbank“ muss die Nummer am Kontakt
      in der Odoo-Testdatenbank stehen; die Akte zeigt weiter „noch nicht in Odoo“, weil das
      echte Odoo sie noch nicht hat.
   6. **Produktivsystem:** Schritte 2 und 3 gegen `CRM` wiederholen (`@konto` =
