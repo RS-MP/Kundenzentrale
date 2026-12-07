@@ -481,6 +481,35 @@ public class AnfrageOdooAnlegerTests
         }
     }
 
+    /// <summary>Merkt sich die Zusatzangaben (kwargs) jedes Aufrufs.</summary>
+    private sealed class MitschreibendesOdoo(IOdooAufruf innen) : IOdooAufruf
+    {
+        public System.Collections.Concurrent.ConcurrentBag<(string Aufruf, Dictionary<string, object>? Kwargs)> Aufrufe { get; } = [];
+
+        public Task<System.Text.Json.JsonElement> AusfuehrenAsync(string modell, string methode, object[] args, Dictionary<string, object>? kwargs = null)
+        {
+            Aufrufe.Add(($"{modell}.{methode}", kwargs));
+            return innen.AusfuehrenAsync(modell, methode, args, kwargs);
+        }
+    }
+
+    [Fact]
+    public async Task Vorschau_LiestAufDeutsch()
+    {
+        // Ohne Sprachangabe liefert Odoo die Namen in der Sprache des API-Benutzers (englisch)
+        var odoo = new MitschreibendesOdoo(new NachgestelltesOdoo());
+
+        await new AnfrageOdooAnleger(odoo, Basis).LageAsync(Anfrage(), null);
+
+        var lesend = odoo.Aufrufe.Where(a => a.Aufruf.EndsWith(".search_read") && a.Aufruf != "ir.model.search_read").ToList();
+        Assert.NotEmpty(lesend);
+        Assert.All(lesend, a =>
+        {
+            var kontext = Assert.IsType<Dictionary<string, object>>(a.Kwargs!["context"]);
+            Assert.Equal("de_DE", kontext["lang"]);
+        });
+    }
+
     [Fact]
     public async Task Vorschau_SchicktHoechstensZweiAbfragenZugleich()
     {

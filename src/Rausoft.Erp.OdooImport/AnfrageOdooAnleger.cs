@@ -133,6 +133,8 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
     private const string AnredeFeld = "x_studio_anrede";
     private const string VornameFeld = "x_studio_vorname";
     private const string HauptansprechpartnerStichwort = "Hauptansprechpartner";
+    /// <summary>Sprache, in der Odoo die Namen der Auswahllisten liefert.</summary>
+    public const string Sprache = "de_DE";
 
     /// <summary>
     /// Höchstens zwei Leseabfragen zugleich: Odoo Online drosselt viele gleichzeitige Aufrufe
@@ -352,9 +354,12 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
 
     private async Task<JsonElement> LesenAsync(string was, string modell, string methode, object[] args, Dictionary<string, object> kwargs)
     {
+        // Auf Deutsch lesen: ohne Angabe liefert Odoo Phasen, Quellen, Aktivitätsarten … in der
+        // Sprache des API-Benutzers (englisch). Fehlt eine Übersetzung, kommt der englische Name.
+        var mitSprache = new Dictionary<string, object>(kwargs) { ["context"] = new Dictionary<string, object> { ["lang"] = Sprache } };
         try
         {
-            return await GedrosseltAsync(() => odoo.AusfuehrenAsync(modell, methode, args, kwargs));
+            return await GedrosseltAsync(() => odoo.AusfuehrenAsync(modell, methode, args, mitSprache));
         }
         catch (Exception ex) when (ex is not OdooSchrittFehler)
         {
