@@ -1,6 +1,7 @@
 @* Fenster „E-Mail“ in der Kundenakte: Empfänger, Textbaustein, eigener Text → Vorschau vom Server
    (genau das geht ins Postfach) → „Senden“ oder „In Outlook öffnen“. Ins Postfach kommt die Mail
    über den Browser des Mitarbeiters (Microsoft Graph, js/outlook-entwurf.js). *@
+@implements IDisposable
 @inject HttpClient Http
 @inject IJSRuntime JS
 
@@ -99,22 +100,22 @@
                     <label>
                         An
                         <input type="text" value="@_an" placeholder="adresse@kunde.de; weitere mit Semikolon"
-                               @oninput="e => { _an = e.Value?.ToString() ?? string.Empty; _veraltet = true; }" @onchange="_ => VorschauAsync()" />
+                               @oninput="e => EingabeAsync(v => _an = v, e)" @onchange="_ => EingabeFertigAsync()" />
                     </label>
                     <label>
                         Cc
                         <input type="text" value="@_cc"
-                               @oninput="e => { _cc = e.Value?.ToString() ?? string.Empty; _veraltet = true; }" @onchange="_ => VorschauAsync()" />
+                               @oninput="e => EingabeAsync(v => _cc = v, e)" @onchange="_ => EingabeFertigAsync()" />
                     </label>
                     <label class="breit">
                         Betreff
                         <input type="text" maxlength="500" value="@_betreff"
-                               @oninput="e => { _betreff = e.Value?.ToString() ?? string.Empty; _betreffVonHand = true; _veraltet = true; }" @onchange="_ => VorschauAsync()" />
+                               @oninput="e => EingabeAsync(v => { _betreff = v; _betreffVonHand = true; }, e)" @onchange="_ => EingabeFertigAsync()" />
                     </label>
                     <label class="breit">
                         Eigener Text — steht über dem Baustein
                         <textarea rows="4" value="@_freitext" placeholder="z. B. Anrede und ein persönlicher Satz"
-                                  @oninput="e => { _freitext = e.Value?.ToString() ?? string.Empty; _veraltet = true; }" @onchange="_ => VorschauAsync()"></textarea>
+                                  @oninput="e => EingabeAsync(v => _freitext = v, e)" @onchange="_ => EingabeFertigAsync()"></textarea>
                     </label>
                     <label class="ll-haken breit">
                         <input type="checkbox" checked="@_mitSignatur" @onchange="SignaturUmschaltenAsync" /> Meine Signatur anhängen
@@ -207,9 +208,15 @@
                 {
                     <button class="mehr" @onclick="() => _sendenSicher = false">abbrechen</button>
                 }
-                <span class="neben" style="margin-left:auto">
-                    @(_stelltZusammen || _veraltet ? "Vorschau wird aktualisiert …" : _fertig is { An.Count: 0 } ? "Es fehlt ein Empfänger." : "")
-                </span>
+                @* Warum ein Knopf grau ist, steht daneben — nicht erst im Tooltip (MP 07.12.2026) *@
+                @if (_stelltZusammen || _veraltet)
+                {
+                    <span class="neben" style="margin-left:auto">Vorschau wird aktualisiert …</span>
+                }
+                else if (Hindernis is { } grund)
+                {
+                    <span class="warntext" role="status" style="margin-left:auto; font-size:13px; font-weight:600; text-align:right">@grund</span>
+                }
             </div>
         }
     </div>
@@ -260,6 +267,54 @@
 
     private bool AnlegenMoeglich => !_laeuft && !_veraltet && !_stelltZusammen && _fertig is { An.Count: > 0 } && _fertig.Betreff.Length > 0;
     private bool SendenMoeglich => AnlegenMoeglich && _fertig!.OffenePlatzhalter.Count == 0;
+
+    /// <summary>Was dem Senden im Weg steht, in Worten — oder null, wenn beide Knöpfe gehen.</summary>
+    private string? Hindernis => _fertig switch
+    {
+        null => null, // dann steht oben die Fehlermeldung
+        // Probebetrieb/Testsystem: Mails gehen an die eigene Adresse — ohne die gibt es keinen Empfänger
+        { An.Count: 0 } when _an.Trim().Length > 0 && _auswahl is { Umgeleitet: true, Umleitung: null }
+            => "Kein Empfänger: An deinem Benutzer ist keine E-Mail-Adresse hinterlegt (siehe Hinweis oben).",
+        { An.Count: 0 } when _an.Trim().Length > 0 => "Die Adresse bei „An“ ist nicht gültig.",
+        { An.Count: 0 } => "Es fehlt ein Empfänger — oben bei „An“ eintragen.",
+        { Betreff.Length: 0 } => "Es fehlt ein Betreff — ohne lässt sich die Mail nicht senden.",
+        { OffenePlatzhalter.Count: > 0 } => "„Senden“ geht erst ohne offene Platzhalter — „In Outlook öffnen“ und dort ersetzen.",
+        _ => null,
+    };
+
+    // Beim Tippen wird die Vorschau kurz nach dem letzten Tastendruck von selbst neu geholt. Vorher
+    // geschah das erst beim Verlassen des Feldes — so lange blieben „Senden“ und „In Outlook öffnen“
+    // grau, und der erste Klick auf „Senden“ verließ nur das Feld (MP 07.12.2026).
+    private const int TippPauseMs = 500;
+    private CancellationTokenSource? _tippt;
+
+    private async Task EingabeAsync(Action<string> setzen, ChangeEventArgs e)
+    {
+        setzen(e.Value?.ToString() ?? string.Empty);
+        _veraltet = true;
+        _sendenSicher = false;
+        _tippt?.Cancel();
+        var warte = _tippt = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(TippPauseMs, warte.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return; // es wurde weitergetippt oder das Feld verlassen
+        }
+        await VorschauAsync();
+    }
+
+    /// <summary>Feld verlassen: sofort aktualisieren, falls die Vorschau noch nicht auf dem Stand ist.</summary>
+    private async Task EingabeFertigAsync()
+    {
+        _tippt?.Cancel();
+        if (_veraltet)
+            await VorschauAsync();
+    }
+
+    public void Dispose() => _tippt?.Cancel();
 
     protected override async Task OnInitializedAsync()
     {
