@@ -1597,6 +1597,9 @@ IONOS) direkt an Zoho weitergeleitet. Noch nichts gebaut.
   Die Rolle **Support** reicht (keine eigene Rolle „Tickets“). Sie (oder
   Admin) schaltet den Menüpunkt frei. Dass alle die Tickets in der Kundenakte
   lesen dürfen, ist Vorschlag, nicht bestätigt.
+- **IONOS-Postfach per IMAP/SMTP**, keine Shared Mailbox in M365: idprove.de
+  liegt bei IONOS außerhalb des Tenants (nur rausoft.de ist in M365). Der
+  Postfach-Zugriff wird gekapselt, damit ein späterer Umzug kein Neubau ist.
 - **Keine Übernahme aus Zoho Desk** — es wird neu begonnen (Stichtag).
 - **Umstellung mit Parallelbetrieb:** Zoho und Kundenzentrale laufen eine
   Zeitlang nebeneinander. Zu klären, wenn es so weit ist: Bleibt bei der
