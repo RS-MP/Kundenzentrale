@@ -149,14 +149,30 @@
         return { id: m.id, verweis: schreibVerweis(m.webLink), nachrichtenKennung: m.internetMessageId || null };
     };
 
+    // Ordner, in denen ein gelöschter Entwurf liegt: „Gelöschte Elemente“ und der Papierkorb dahinter.
+    // Wer einen Entwurf in Outlook löscht, verschiebt ihn nur — die Nachricht gibt es weiter, sie ist
+    // weiter ein Entwurf. Ohne diesen Vergleich bliebe sie für immer „noch nicht gesendet“ (MP 07.12.2026).
+    const papierkoerbe = {}; // je Client: Promise auf die Ordnerkennungen
+    function geloeschtOrdner(k) {
+        if (!papierkoerbe[k.clientId]) {
+            papierkoerbe[k.clientId] = Promise.all(["deleteditems", "recoverableitemsdeletions"].map((name) =>
+                graph(k, "GET", `/me/mailFolders/${name}?$select=id`).then((o) => o.id || null).catch(() => null)))
+                .then((ids) => ids.filter((x) => x));
+            // Ein Fehlschlag soll nicht für die ganze Sitzung gelten
+            papierkoerbe[k.clientId].then((ids) => { if (!ids.length) delete papierkoerbe[k.clientId]; });
+        }
+        return papierkoerbe[k.clientId];
+    }
+
     // Was ist aus dem Entwurf geworden? "entwurf" · "gesendet" · "geloescht" — mit der wirklich gesendeten Fassung
     window.outlookEntwurfStand = async (k, id) => {
         const adressen = (liste) => (liste || []).map((e) => e && e.emailAddress && e.emailAddress.address).filter((a) => a);
         try {
             const m = await graph(k, "GET",
-                `/me/messages/${encodeURIComponent(id)}?$select=isDraft,sentDateTime,subject,internetMessageId,toRecipients,ccRecipients,body`);
+                `/me/messages/${encodeURIComponent(id)}?$select=isDraft,parentFolderId,sentDateTime,subject,internetMessageId,toRecipients,ccRecipients,body`);
+            const imPapierkorb = m.isDraft && m.parentFolderId && (await geloeschtOrdner(k)).includes(m.parentFolderId);
             return {
-                stand: m.isDraft ? "entwurf" : "gesendet", gesendetAm: m.sentDateTime || null,
+                stand: imPapierkorb ? "geloescht" : m.isDraft ? "entwurf" : "gesendet", gesendetAm: m.sentDateTime || null,
                 betreff: m.subject || "", nachrichtenKennung: m.internetMessageId || null,
                 html: m.body && m.body.contentType && m.body.contentType.toLowerCase() === "html" ? m.body.content || "" : null,
                 an: adressen(m.toRecipients), cc: adressen(m.ccRecipients),

@@ -277,18 +277,42 @@
     {
     @* Vorbereitete Mails: Die Kundenzentrale sieht von selbst im Postfach nach, sobald sie dort angemeldet ist
        (auch beim Zurückkommen aus Outlook). Sonst steht hier eine deutliche Zeile mit einem Knopf — kein Textverweis. *@
+    @if (_mailMeldungen.Count > 0)
+    {
+        <div class="mail-offen erledigt">
+            @foreach (var meldung in _mailMeldungen)
+            {
+                <div>@meldung</div>
+            }
+            <button type="button" class="knopf sekundaer klein" @onclick="() => _mailMeldungen.Clear()">Verstanden</button>
+        </div>
+    }
     @if (_mailEntwuerfe > 0)
     {
-        <div class="zert-hinweis" style="margin:10px 14px 0; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
-            <span style="flex:1 1 260px">
-                @(_mailEntwuerfe == 1
-                    ? $"Eine vorbereitete Mail ist noch nicht als gesendet bekannt: „{_offeneMails[0].Betreff}“."
-                    : $"{_mailEntwuerfe} vorbereitete Mails sind noch nicht als gesendet bekannt.")
-                In Outlook gesendet? Dann holt die Kundenzentrale die gesendete Fassung in den Verlauf.
-            </span>
-            <button type="button" class="knopf sekundaer klein" disabled="@_prueftMails" @onclick="MailEntwuerfePruefenAsync">
-                @(_prueftMails ? "Prüft …" : "Jetzt prüfen")
-            </button>
+        <div class="mail-offen">
+            <div class="mail-offen-kopf">
+                <b>✉ @(_mailEntwuerfe == 1 ? "Eine vorbereitete Mail ist noch nicht gesendet" : $"{_mailEntwuerfe} vorbereitete Mails sind noch nicht gesendet")</b>
+                <button type="button" class="knopf klein" disabled="@_prueftMails" @onclick="MailEntwuerfePruefenAsync">
+                    @(_prueftMails ? "Prüft …" : "Jetzt in Outlook nachsehen")
+                </button>
+            </div>
+            @foreach (var mail in _offeneMails)
+            {
+                <div class="mail-offen-zeile">
+                    <span class="mail-offen-text">
+                        <b>@mail.Betreff</b><br />
+                        an @mail.An · vorbereitet am @mail.AngelegtAm.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                    </span>
+                    <button type="button" class="knopf sekundaer klein" disabled="@_prueftMails" @onclick="() => MailVerwerfenAsync(mail)">
+                        @(_verwerfenId == mail.Id ? "Wirklich verwerfen?" : "Wird nicht gesendet — verwerfen")
+                    </button>
+                </div>
+            }
+            <div class="mail-offen-fuss">
+                Der Entwurf liegt in Ihrem Outlook unter „Entwürfe“ und ist beim Kunden noch nicht angekommen.
+                Dort senden — die Kundenzentrale holt danach die gesendete Fassung in den Verlauf.
+                Soll die Mail nicht mehr raus: hier verwerfen und den Entwurf in Outlook löschen.
+            </div>
         </div>
     }
     @if (_formular == "eintrag" && _auswahl is { } ew)
@@ -1018,11 +1042,51 @@
             var antwort = await Http.PostAsJsonAsync($"api/mail/ausgang/{mail.Id}/stand",
                 new MailStand(s.Stand, s.GesendetAm, s.Betreff, s.Html, s.An, s.Cc, s.NachrichtenKennung));
             if (antwort.IsSuccessStatusCode)
+            {
                 geaendert++;
+                // Niemand soll rätseln, wohin der Hinweis verschwunden ist — vor allem nicht bei einem gelöschten Entwurf
+                _mailMeldungen.Add(s.Stand == "gesendet"
+                    ? $"✔ „{mail.Betreff}“ ist gesendet und steht jetzt im Verlauf."
+                    : $"Der Entwurf „{mail.Betreff}“ wurde in Outlook gelöscht. Die Mail ist nicht an den Kunden gegangen und steht nicht mehr im Verlauf.");
+            }
             else
                 _fehler = await VorgangAnzeige.FehlerAsync(antwort);
         }
         return geaendert;
+    }
+
+    private readonly List<string> _mailMeldungen = [];
+    private int? _verwerfenId;
+
+    /// <summary>
+    /// Vorbereitete Mail von Hand verwerfen (zweiter Klick bestätigt): Sie gilt als nicht gesendet
+    /// und verschwindet aus dem Verlauf. Geht ohne Anmeldung bei Microsoft — der Hinweis bleibt so nie hängen.
+    /// </summary>
+    private async Task MailVerwerfenAsync(MailOffen mail)
+    {
+        if (_verwerfenId != mail.Id)
+        {
+            _verwerfenId = mail.Id;
+            return;
+        }
+        _verwerfenId = null;
+        _fehler = null;
+        string? fehler = null;
+        try
+        {
+            var antwort = await Http.PostAsJsonAsync($"api/mail/ausgang/{mail.Id}/stand",
+                new MailStand("geloescht", null, null, null, null, null, null));
+            if (antwort.IsSuccessStatusCode)
+                _mailMeldungen.Add($"„{mail.Betreff}“ ist verworfen und steht nicht mehr im Verlauf. Liegt der Entwurf noch in Outlook, bitte dort löschen.");
+            else
+                fehler = await VorgangAnzeige.FehlerAsync(antwort);
+        }
+        catch (Exception ex)
+        {
+            fehler = $"Die Mail konnte nicht verworfen werden: {ex.Message}";
+        }
+        await AllesLadenAsync();
+        _fehler ??= fehler;
     }
 
     private bool _prueftStill;
