@@ -59,6 +59,13 @@ public static partial class WebsiteAnfrageLeser
         "first_touch_at", "last_page_before_form", "user_id",
     };
 
+    /// <summary>Felder mit Kontaktangaben — dieselben Namen, die <see cref="Lesen"/> auswertet.</summary>
+    private static readonly HashSet<string> KontaktFelder = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Firma", "Unternehmen", "Firmenname", "Name", "Vor- und Nachname", "Ansprechpartner", "Vorname", "Nachname",
+        "Firmen E-Mail", "E-Mail", "Email", "E-Mail-Adresse", "Mail", "Telefon", "Telefonnummer", "Tel", "Mobil",
+    };
+
     /// <summary>
     /// Anbieter kostenloser Postfächer. Eine solche Adresse sagt nichts über die Firma —
     /// die Mail der Website verlangt ausdrücklich, das vor dem Versand zu prüfen.
@@ -111,6 +118,15 @@ public static partial class WebsiteAnfrageLeser
             if (zeile.Length == 0)
                 continue;
             var treffer = FeldZeile().Match(zeile);
+            // Einleitungssatz und erstes Feld in einer Zeile („… angefordert: Name: Erika Beispiel“) — so kommt
+            // die Mail mancher Formulare an. Nur solange noch keine Kontaktangabe gelesen wurde.
+            if ((!treffer.Success || !KontaktFelder.Contains(treffer.Groups["feld"].Value.Trim()))
+                && !felder.Keys.Any(KontaktFelder.Contains)
+                && FeldNachEinleitung(zeile) is { } geteilt)
+            {
+                freitext.Add(geteilt.Einleitung);
+                treffer = geteilt.Feld;
+            }
             if (!treffer.Success)
             {
                 freitext.Add(zeile);
@@ -199,6 +215,22 @@ public static partial class WebsiteAnfrageLeser
             Herkunft = herkunft,
             Hinweise = hinweise,
         }, null);
+    }
+
+    /// <summary>
+    /// Steht hinter einem Einleitungssatz in derselben Zeile schon die erste Kontaktangabe
+    /// („Es wurde eine Testversion angefordert: Name: Erika Beispiel“)? Dann Einleitung und Feld
+    /// getrennt liefern. Nur bekannte Kontaktfelder zählen — ein Doppelpunkt allein reicht nicht.
+    /// </summary>
+    private static (string Einleitung, Match Feld)? FeldNachEinleitung(string zeile)
+    {
+        for (var i = zeile.IndexOf(':'); i > 0 && i < zeile.Length - 1; i = zeile.IndexOf(':', i + 1))
+        {
+            var rest = FeldZeile().Match(zeile[(i + 1)..]);
+            if (rest.Success && KontaktFelder.Contains(rest.Groups["feld"].Value.Trim()))
+                return (zeile[..i].Trim(), rest);
+        }
+        return null;
     }
 
     private static bool IstHerkunftsFeld(string feld) =>

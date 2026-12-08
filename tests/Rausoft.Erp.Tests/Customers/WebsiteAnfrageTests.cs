@@ -66,6 +66,77 @@ public class WebsiteAnfrageTests
             a.Herkunft.Single(h => h.Name == "last_page_before_form").Wert);
     }
 
+    /// <summary>
+    /// Aufbau der Testversion-Mail (08.12.2026): Der Einleitungssatz endet mit Doppelpunkt, und das
+    /// erste Feld steht in derselben Zeile. Angaben erfunden.
+    /// </summary>
+    private const string TestversionMail = """
+        Es wurde eine Testversion auf idprove.de angefordert: Name: Erika Beispiel
+        Firmen E-Mail: eb@beispiel-technik.example
+        Firma: BEISPIEL Technik GmbH
+        Telefon: 0151 0000000
+        Datenschutzerklärung: on
+        gclid: Abc-123_xyz
+        utm_source: google
+        Bitte einen neuen Testaccount unter https://shared.idprove.example/ anlegen.
+        ---
+
+        Datum: 8. Dezember 2026
+        Zeit: 11:21
+        """;
+
+    [Fact]
+    public void Lesen_ErstesFeldInDerZeileDerEinleitung_WirdErkannt()
+    {
+        var (a, fehler) = WebsiteAnfrageLeser.Lesen(TestversionMail);
+
+        Assert.Null(fehler);
+        Assert.NotNull(a);
+        Assert.Equal("Erika Beispiel", a.Name);
+        Assert.Equal("Erika", a.Vorname);
+        Assert.Equal("Beispiel", a.Nachname);
+        Assert.Equal("BEISPIEL Technik GmbH", a.Firma);
+        Assert.Equal("eb@beispiel-technik.example", a.EMail);
+        // Die Einleitung bleibt Einleitung: Formular und Website kommen weiter aus ihr
+        Assert.Equal("Testversion", a.Formular);
+        Assert.Equal("idprove.de", a.Website);
+        Assert.Equal(new DateTime(2026, 12, 8, 11, 21, 0), a.Eingang);
+        Assert.Empty(a.Hinweise);
+    }
+
+    [Theory]
+    // kurze Einleitung, die allein wie ein Feld aussähe
+    [InlineData("Neue Anfrage: Name: Erika Beispiel\nFirma: Muster AG\nFirmen E-Mail: e@muster.example")]
+    // mit Kopfzeilen der Mail davor
+    [InlineData("Von: Website <w@muster.example>\nBetreff: Testversion\nEs wurde eine Testversion angefordert: Name: Erika Beispiel\nFirma: Muster AG")]
+    public void Lesen_FeldNachEinleitung_AuchMitKurzerEinleitungUndKopfzeilen(string mail)
+    {
+        var (a, _) = WebsiteAnfrageLeser.Lesen(mail);
+
+        Assert.Equal("Erika Beispiel", a!.Name);
+        Assert.Equal("Muster AG", a.Firma);
+    }
+
+    [Fact]
+    public void Lesen_FeldNachEinleitung_GiltNurVorDerErstenKontaktangabe()
+    {
+        // Später im Text ist „…: Name: …“ kein zweiter Name und überschreibt nichts
+        var (a, _) = WebsiteAnfrageLeser.Lesen(
+            "Name: Erika Beispiel\nFirma: Muster AG\nFirmen E-Mail: e@muster.example\nWeitergeleitet von: Name: Fremder Eintrag");
+
+        Assert.Equal("Erika Beispiel", a!.Name);
+    }
+
+    [Fact]
+    public void Lesen_DoppelpunktInDerEinleitung_OhneBekanntesFeld_BleibtFreitext()
+    {
+        var (a, _) = WebsiteAnfrageLeser.Lesen(
+            "Hinweis: Bitte zeitnah bearbeiten: eilig\nName: Erika Beispiel\nFirma: Muster AG");
+
+        Assert.Equal("Erika Beispiel", a!.Name);
+        Assert.Equal("Muster AG", a.Firma);
+    }
+
     [Fact]
     public void Lesen_UebernimmtKeineTechnischenAbsenderdaten()
     {
