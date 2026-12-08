@@ -29,6 +29,11 @@ public class ChatterImportDienst(
     public const string ModusAnfragenImport = "anfragen-import";
     /// <summary>Prüft, über welche Felder Odoo den Mahnstatus hergibt (nur lesen, ohne Kundennamen und Beträge).</summary>
     public const string ModusMahn = "mahn";
+    /// <summary>
+    /// Kontakte-Import als Probelauf (nur lesen, nichts speichern): zeigt vorab, welche Kunden als
+    /// Unterkontakt ins Archiv gingen und welche Kundennummern sich änderten.
+    /// </summary>
+    public const string ModusKontakteProbe = "kontakte-probe";
 
     private readonly object _sperre = new();
     private Puffer _bericht = new();
@@ -78,6 +83,9 @@ public class ChatterImportDienst(
                     break;
                 case ModusMahn:
                     await new MahnAnalyse(odoo, ausgabe: aus).AusfuehrenAsync();
+                    break;
+                case ModusKontakteProbe:
+                    await new OdooImporter(odoo, dryRun: true, verbindung, ausgabe: aus).AusfuehrenAsync();
                     break;
                 case ModusAnfragenProbe:
                 case ModusAnfragenImport:

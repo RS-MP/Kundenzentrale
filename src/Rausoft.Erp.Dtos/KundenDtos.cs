@@ -63,7 +63,10 @@ public record KundeDetail(
     bool KundennummerAusAltCrm = false,
     // Verweis auf den Kontakt in Odoo; im Testsystem zeigt er in die Odoo-Testdatenbank
     string? OdooLink = null,
-    bool OdooLinkTestdatenbank = false);
+    bool OdooLinkTestdatenbank = false,
+    // Nummer mit Anhang („5599-5870“): in Odoo doppelt vergeben — kurzer Text zur Anzeige, langer als Erklärung
+    string? KundennummerDoppelt = null,
+    string? KundennummerDoppeltHinweis = null);
 
 /// <summary>Ergebnis von „Kundennummer vergeben“ bzw. „Nach Odoo übertragen“.</summary>
 /// <param name="OdooOffen">Die Nummer steht noch nicht im echten Odoo; <paramref name="Meldung"/> sagt, warum.</param>

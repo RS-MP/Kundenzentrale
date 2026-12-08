@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Rausoft.Erp.Data;
 using Rausoft.Erp.Domain.Customers;
 
@@ -11,6 +12,10 @@ namespace Rausoft.Erp.OdooImport;
 /// der Import kann während des Parallelbetriebs beliebig oft laufen.
 ///
 /// Zuordnungsregeln (abgestimmt 2026-08-13):
+/// - Eigener Kunde ist nur eine eigenständige Firma. Was Odoo als Unternehmen meldet, aber unter
+///   einer Firma hängt und keine eigene Kundennummer führt (Rechnungsadresse mit USt-ID), wird
+///   Adresse bzw. Ansprechpartner dieses Kunden; steht eine Nummer an mehreren eigenständigen
+///   Firmen, bekommt eine sie ohne Anhang (<see cref="OdooKundenRegeln"/>, 08.12.2026).
 /// - Kundennummer: x_studio_kundenr ist maßgeblich; ohne KundenNr gilt die Odoo-ID
 ///   (bei Kollision mit einer echten KundenNr mit Präfix "O") als vorläufige Nummer.
 ///   Seit 30.11.2026 vergibt die Kundenzentrale die echte Nummer und trägt sie in Odoo
@@ -30,16 +35,19 @@ namespace Rausoft.Erp.OdooImport;
 ///   fasst er nie an. Hier angelegte Personen werden über E-Mail-Adresse bzw. Namen mit dem
 ///   Odoo-Kontakt verknüpft statt doppelt angelegt.
 /// </summary>
-public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = null)
+public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = null, TextWriter? ausgabe = null)
 {
     private const int BatchGroesse = 1000;
+
+    /// <summary>Bericht: Konsole, oder der Puffer der Administration (Probelauf).</summary>
+    private readonly TextWriter _aus = ausgabe ?? Console.Out;
 
     private readonly Dictionary<int, string> _laender = [];
     private readonly Statistik _stat = new();
 
     public async Task AusfuehrenAsync()
     {
-        Console.WriteLine(dryRun
+        _aus.WriteLine(dryRun
             ? "=== ODOO-IMPORT (DRY-RUN — es wird nichts gespeichert) ==="
             : "=== ODOO-IMPORT ===");
 
@@ -50,15 +58,17 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
         await LadeLaenderAsync();
         var firmen = await LadeAlleAsync(
             [new object[] { "is_company", "=", true }],
-            ["id", "name", "active", "x_studio_kundenr", "email", "phone", "street", "street2", "zip", "city",
+            ["id", "name", "active", "parent_id", "type", "x_studio_kundenr", "email", "phone", "street", "street2", "zip", "city",
              "country_id", "vat", "lang", "x_studio_hosting", "x_studio_vertriebspartner",
              "x_studio_e_mail_rechnungen", "x_studio_blocked", "x_studio_wartung",
              "x_studio_hauptansprechpartner", "x_studio_technischer_ansprechpartner"]);
+        // Auch als „Unternehmen“ gemeldete Kontakte unter einer Firma (Rechnungsadresse mit USt-ID):
+        // Sie werden unten wie Personen und Adressen des Kunden behandelt (OdooKundenRegeln).
         var personen = await LadeAlleAsync(
-            [new object[] { "is_company", "=", false }],
+            ["|", new object[] { "is_company", "=", false }, new object[] { "parent_id", "!=", false }],
             ["id", "parent_id", "type", "street", "street2", "zip", "city", "country_id",
              .. AnsprechpartnerOdoo.LeseFelder]);
-        Console.WriteLine($"Geladen aus Odoo: {firmen.Count} Firmen, {personen.Count} Personen/Adresskinder");
+        _aus.WriteLine($"Geladen aus Odoo: {firmen.Count} Firmen, {personen.Count} Personen/Adresskinder");
 
         // Bestehende Datensätze für Upsert einlesen
         var kunden = await db.Kunden.Include(k => k.Ansprechpartner).Include(k => k.Adressen)
@@ -86,8 +96,68 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
         var vertraegeGekuendigt = 0;
         var vergebeneNummern = kunden.Select(k => k.Kundennummer).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        // 0) Eigener Kunde oder Unterkontakt? Was Odoo als „Unternehmen“ meldet, aber unter einer
+        //    Firma hängt und keine eigene Kundennummer führt, gehört zu deren Kunden.
+        var firmaNachId = firmen.ToDictionary(f => f.GetProperty("id").GetInt32());
+        var elternVon = new Dictionary<int, int>();
+        foreach (var kontakt in firmen.Concat(personen))
+        {
+            if (Many2OneId(kontakt, "parent_id") is { } eltern)
+                elternVon[kontakt.GetProperty("id").GetInt32()] = eltern;
+        }
+        var kandidaten = firmen
+            .Where(f => OdooKundenRegeln.IstUnterkontakt(
+                Many2OneId(f, "parent_id"), Text(f, "x_studio_kundenr"),
+                Many2OneId(f, "parent_id") is { } eltern && firmaNachId.TryGetValue(eltern, out var elternFirma)
+                    ? Text(elternFirma, "x_studio_kundenr") : null))
+            .Select(f => f.GetProperty("id").GetInt32())
+            .ToHashSet();
+        // Odoo-ID des Unterkontakts → Odoo-ID der eigenständigen Firma darüber
+        var unterkontaktVon = new Dictionary<int, int>();
+        foreach (var id in kandidaten)
+        {
+            var aktuell = id;
+            for (var stufe = 0; stufe < 10 && elternVon.TryGetValue(aktuell, out aktuell); stufe++)
+            {
+                if (firmaNachId.ContainsKey(aktuell) && !kandidaten.Contains(aktuell))
+                {
+                    unterkontaktVon[id] = aktuell;
+                    break;
+                }
+            }
+        }
+
+        // Unterkontakte, die frühere Importe als eigenen Kunden angelegt haben: Leere gehen ins
+        // Archiv (Notiz sagt, wozu sie gehören). Hängt hier schon etwas an ihnen, bleiben sie Kunde.
+        var huellen = new List<(Kunde Kunde, int OdooId)>();
+        var bisherKunden = unterkontaktVon.Keys
+            .Where(id => kundenNachOdooId.TryGetValue(id, out var k) && !OdooKundenRegeln.IstAufgeraeumt(k.ArchiviertAm, k.Notiz))
+            .ToList();
+        var mitDaten = await KundenMitDatenAsync(db, bisherKunden.Select(id => kundenNachOdooId[id].Id).ToList());
+        foreach (var id in bisherKunden)
+        {
+            var bisher = kundenNachOdooId[id];
+            var leer = !mitDaten.Contains(bisher.Id)
+                && string.IsNullOrWhiteSpace(bisher.Notiz) && bisher.Merkmale is null && bisher.Individualentwicklung is null
+                && bisher.ServerId is null && bisher.KundennummerVergebenAm is null
+                && bisher.Ansprechpartner.All(AnsprechpartnerRegeln.IstSammelRechnungsempfang)
+                && bisher.Adressen.All(a => a.OdooId is null);
+            if (leer)
+            {
+                huellen.Add((bisher, id));
+            }
+            else
+            {
+                unterkontaktVon.Remove(id);
+                _stat.UnterkontakteBleibenKunde++;
+                _stat.Warnungen.Add($"Kunde '{bisher.Kundennummer} {bisher.Firmenname}' (Odoo-Id {id}) hängt in Odoo unter einer anderen Firma, " +
+                                    "hat in der Kundenzentrale aber eigene Daten — bleibt eigener Kunde, bitte klären.");
+            }
+        }
+        var eigeneFirmen = firmen.Where(f => !unterkontaktVon.ContainsKey(f.GetProperty("id").GetInt32())).ToList();
+
         // 1) Partner aus x_studio_vertriebspartner
-        foreach (var firma in firmen)
+        foreach (var firma in eigeneFirmen)
         {
             var partnerName = NormalisierterPartnerName(Many2OneLabel(firma, "x_studio_vertriebspartner"));
             if (partnerName is null || partnerNachName.ContainsKey(partnerName))
@@ -107,14 +177,65 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
         }
 
         // Alle KundenNr sammeln, um Kollisionen mit Odoo-ID-Fallbacks zu erkennen
-        var echteKundenNummern = firmen
+        var echteKundenNummern = eigeneFirmen
             .Select(f => Text(f, "x_studio_kundenr"))
             .Where(n => n is not null)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        // Kundennummern, die in Odoo an mehreren eigenständigen Firmen stehen: Eine bekommt die Nummer
+        // ohne Anhang (OdooKundenRegeln.Inhaber), die anderen „Nummer-OdooId“. Ist die Dublette in Odoo
+        // bereinigt, zieht dieser Lauf die Nummer ohne Anhang nach.
+        var kundeNachNummer = kunden.ToDictionary(k => k.Kundennummer, StringComparer.OrdinalIgnoreCase);
+        var inhaberNachNummer = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var gruppe in eigeneFirmen
+                     .Where(f => Text(f, "x_studio_kundenr") is not null)
+                     .GroupBy(f => Text(f, "x_studio_kundenr")!, StringComparer.OrdinalIgnoreCase))
+        {
+            var nr = gruppe.Key;
+            var traeger = gruppe.Select(f =>
+            {
+                var id = f.GetProperty("id").GetInt32();
+                return new OdooNummernTraeger(id, f.GetProperty("active").GetBoolean(),
+                    kundenNachOdooId.TryGetValue(id, out var k) && k.Kundennummer.Equals(nr, StringComparison.OrdinalIgnoreCase));
+            }).ToList();
+            var inhaberId = OdooKundenRegeln.Inhaber(traeger);
+            inhaberNachNummer[nr] = inhaberId;
+            kundenNachOdooId.TryGetValue(inhaberId, out var inhaber);
+            var inhaberWartet = inhaber is null || Kundennummern.DublettenBasis(inhaber.Kundennummer, inhaberId) is not null;
+
+            // Wer die Nummer trägt, sie in Odoo aber nicht mehr führt oder dort archiviert ist, gibt sie ab.
+            // Hier vergebene Nummern und Kunden ohne Odoo-Kontakt bleiben unangetastet.
+            if (inhaberWartet && kundeNachNummer.TryGetValue(nr, out var halter)
+                && halter.OdooId is { } halterId && halterId != inhaberId
+                && halter.KundennummerVergebenAm is null
+                && firmaNachId.ContainsKey(halterId) && !unterkontaktVon.ContainsKey(halterId))
+            {
+                if (traeger.Any(t => t.OdooId == halterId))
+                    NummerSetzen(halter, Kundennummern.MitAnhang(nr, halterId),
+                        $"in Odoo doppelt vergeben; ohne Anhang trägt sie „{Text(firmaNachId[inhaberId], "name")}“");
+                else if (VorlaeufigeNummer(halterId) is { } vorlaeufig)
+                    NummerSetzen(halter, vorlaeufig, "in Odoo steht die Nummer nicht mehr an diesem Kontakt");
+            }
+
+            if (inhaber is not null && inhaberWartet && !kundeNachNummer.ContainsKey(nr))
+                NummerSetzen(inhaber, nr, traeger.Count > 1
+                    ? "die andere Firma mit dieser Nummer ist in Odoo archiviert"
+                    : "in Odoo nicht mehr doppelt vergeben");
+
+            // Übrige Träger, deren Anhang noch zur alten Nummer gehört
+            foreach (var t in traeger.Where(t => t.OdooId != inhaberId))
+            {
+                if (kundenNachOdooId.TryGetValue(t.OdooId, out var k)
+                    && Kundennummern.DublettenBasis(k.Kundennummer, t.OdooId) is { } basis
+                    && !basis.Equals(nr, StringComparison.OrdinalIgnoreCase)
+                    && !kundeNachNummer.ContainsKey(Kundennummern.MitAnhang(nr, t.OdooId)))
+                    NummerSetzen(k, Kundennummern.MitAnhang(nr, t.OdooId), "Kundennummer in Odoo geändert, dort weiterhin doppelt vergeben");
+            }
+        }
+
         // 2) Kunden
         var kundenNachOdoo = new Dictionary<int, Kunde>();
-        foreach (var firma in firmen)
+        foreach (var firma in eigeneFirmen)
         {
             var odooId = firma.GetProperty("id").GetInt32();
             var istNeu = !kundenNachOdooId.TryGetValue(odooId, out var kunde);
@@ -125,18 +246,20 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
                 _stat.KundenNeu++;
 
                 var kundenNr = Text(firma, "x_studio_kundenr");
+                var nichtInhaber = kundenNr is not null
+                    && inhaberNachNummer.TryGetValue(kundenNr, out var inhaberId) && inhaberId != odooId;
                 if (kundenNr is null)
                 {
                     // Fallback Odoo-ID; Präfix nur bei Kollision mit einer echten KundenNr
                     kundenNr = echteKundenNummern.Contains(odooId.ToString()) ? $"O{odooId}" : odooId.ToString();
                     _stat.KundenOhneNummer++;
                 }
-                if (!vergebeneNummern.Add(kundenNr))
+                if (nichtInhaber || vergebeneNummern.Contains(kundenNr))
                 {
                     _stat.Warnungen.Add($"KundenNr '{kundenNr}' mehrfach vergeben (Odoo-Id {odooId}) — mit Suffix importiert.");
-                    kundenNr = $"{kundenNr}-{odooId}";
-                    vergebeneNummern.Add(kundenNr);
+                    kundenNr = Kundennummern.MitAnhang(kundenNr, odooId);
                 }
+                vergebeneNummern.Add(kundenNr);
                 kunde.Kundennummer = Kuerzen(kundenNr, 20)!;
             }
             else
@@ -188,6 +311,12 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
                             Betreff = $"Kundennummer {kunde.Kundennummer} aus Odoo übernommen (vorher {alt})",
                         });
                     }
+                }
+                else if (neueKundenNr is null && Kundennummern.DublettenBasis(kunde!.Kundennummer, odooId) is not null
+                         && VorlaeufigeNummer(odooId) is { } vorlaeufig)
+                {
+                    // Die Dublette wurde in Odoo bereinigt, indem die Nummer an diesem Kontakt entfernt wurde
+                    NummerSetzen(kunde, vorlaeufig, "in Odoo steht an diesem Kontakt keine Kundennummer mehr");
                 }
             }
 
@@ -294,14 +423,30 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
         foreach (var person in personen)
         {
             var odooId = person.GetProperty("id").GetInt32();
-            var parentId = Many2OneId(person, "parent_id");
-            if (parentId is null || !kundenNachOdoo.TryGetValue(parentId.Value, out var kunde))
+            // Als Unternehmen gemeldet: entweder eigener Kunde (oben verarbeitet) oder Unterkontakt
+            var alsFirmaGemeldet = firmaNachId.ContainsKey(odooId);
+            if (alsFirmaGemeldet && !unterkontaktVon.ContainsKey(odooId))
+                continue;
+
+            // Kunde ist die nächste eigenständige Firma darüber — auch über einen Unterkontakt hinweg
+            Kunde? kunde = null;
+            var aktuell = odooId;
+            for (var stufe = 0; stufe < 10 && kunde is null && elternVon.TryGetValue(aktuell, out aktuell); stufe++)
+                kundenNachOdoo.TryGetValue(aktuell, out kunde);
+            if (kunde is null)
             {
                 _stat.PersonenOhneFirma++;
                 continue;
             }
 
             var typ = Text(person, "type");
+            if (alsFirmaGemeldet)
+            {
+                _stat.Unterkontakte++;
+                // Gleicher Name wie der Kunde und keine Adressart: nichts, was der Kunde nicht schon hat
+                if (typ == "contact" && string.Equals(Text(person, "name"), kunde.Firmenname, StringComparison.OrdinalIgnoreCase))
+                    continue;
+            }
             if (typ == "contact")
             {
                 var werte = AnsprechpartnerOdoo.Lesen(person, odooId);
@@ -401,22 +546,66 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
             }
         }
 
-        _stat.Ausgeben();
+        // 5) Leere Kunden, die in Wahrheit Unterkontakte sind, ins Archiv — mit Notiz, wozu sie gehören
+        foreach (var (huelle, huelleOdooId) in huellen)
+        {
+            if (!kundenNachOdoo.TryGetValue(unterkontaktVon[huelleOdooId], out var besitzer))
+                continue;
+            huelle.ArchiviertAm = DateTime.UtcNow;
+            huelle.Notiz = OdooKundenRegeln.NotizText(Text(firmaNachId[huelleOdooId], "type"),
+                besitzer.Kundennummer, besitzer.Firmenname, DateOnly.FromDateTime(DateTime.Now));
+            _stat.Aufgeraeumt.Add($"{huelle.Kundennummer} {huelle.Firmenname} → " +
+                $"{OdooKundenRegeln.ArtText(Text(firmaNachId[huelleOdooId], "type"))} von {besitzer.Kundennummer} {besitzer.Firmenname}");
+        }
+
+        // Kundennummer eines bestehenden Kunden umstellen — mit Eintrag im Verlauf
+        void NummerSetzen(Kunde betroffen, string neu, string grund)
+        {
+            var alt = betroffen.Kundennummer;
+            neu = Kuerzen(neu, 20)!;
+            kundeNachNummer.Remove(alt);
+            vergebeneNummern.Remove(alt);
+            kundeNachNummer[neu] = betroffen;
+            vergebeneNummern.Add(neu);
+            betroffen.Kundennummer = neu;
+            _stat.KundenNummerBereinigt++;
+            _stat.NummernGeaendert.Add($"{betroffen.Firmenname}: {alt} → {neu} ({grund})");
+            db.Aktivitaeten.Add(new Domain.Shared.Aktivitaet
+            {
+                KundeId = betroffen.Id,
+                Typ = Domain.Shared.AktivitaetsTyp.System,
+                Zeitpunkt = DateTime.UtcNow,
+                Richtung = Domain.Shared.AktivitaetsRichtung.Intern,
+                Betreff = Kuerzen($"Kundennummer {neu} (vorher {alt}) — {grund}", 300)!,
+            });
+        }
+
+        // Vorläufige Nummer aus der Odoo-ID; null, wenn auch die Ausweichnummer belegt ist
+        string? VorlaeufigeNummer(int id)
+        {
+            var schlicht = id.ToString();
+            if (!echteKundenNummern.Contains(schlicht) && !vergebeneNummern.Contains(schlicht))
+                return schlicht;
+            var ausweich = Kundennummern.Ausweichnummer(id);
+            return vergebeneNummern.Contains(ausweich) ? null : ausweich;
+        }
+
+        _stat.Ausgeben(_aus);
         if (vertraegeGekuendigt > 0)
-            Console.WriteLine($"Verträge auf Gekündigt gesetzt (Wartungs-Haken in Odoo entfernt): {vertraegeGekuendigt}");
+            _aus.WriteLine($"Verträge auf Gekündigt gesetzt (Wartungs-Haken in Odoo entfernt): {vertraegeGekuendigt}");
 
         if (dryRun)
         {
-            Console.WriteLine("DRY-RUN: keine Änderungen gespeichert.");
+            _aus.WriteLine("DRY-RUN: keine Änderungen gespeichert.");
             return;
         }
 
         var geschrieben = await db.SaveChangesAsync();
-        Console.WriteLine($"Gespeichert ({geschrieben} Datensätze inkl. Audit-Log).");
+        _aus.WriteLine($"Gespeichert ({geschrieben} Datensätze inkl. Audit-Log).");
 
         // Vorläufige Nummern (Odoo-ID) zählen nicht — neue Nummern vergibt die Kundenzentrale (Administration → Kundennummern)
         var nummern = await db.Kunden.Select(k => new { k.Kundennummer, k.OdooId, k.KundennummerOdooOffen, k.KundennummerVergebenAm }).ToListAsync();
-        Console.WriteLine($"Höchste vergebene Kundennummer: {Kundennummern.HoechsteVergebene(nummern.Select(n => (n.Kundennummer, n.OdooId)))} · " +
+        _aus.WriteLine($"Höchste vergebene Kundennummer: {Kundennummern.HoechsteVergebene(nummern.Select(n => (n.Kundennummer, n.OdooId)))} · " +
             $"{nummern.Count(n => Kundennummern.IstVorlaeufig(n.Kundennummer, n.OdooId, n.KundennummerVergebenAm))} Kunden noch mit vorläufiger Nummer (Odoo-ID) · " +
             $"{nummern.Count(n => n.KundennummerOdooOffen)} hier vergebene Nummern noch nicht in Odoo");
     }
@@ -458,6 +647,41 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
             if (anzahl < BatchGroesse)
                 return alle;
         }
+    }
+
+    /// <summary>
+    /// Welche dieser Kunden haben in der Kundenzentrale eigene Daten — irgendeine Zeile in irgendeiner
+    /// Tabelle, die auf den Kunden zeigt (Verträge, Abos, Verlauf, Aufgaben, Vorgänge …)? Adressen und
+    /// Ansprechpartner zählen hier nicht; die prüft der Aufrufer. Die Tabellen kommen aus dem
+    /// Datenmodell, damit eine neue Tabelle nicht vergessen wird.
+    /// </summary>
+    private static async Task<HashSet<int>> KundenMitDatenAsync(ErpDbContext db, IReadOnlyCollection<int> kundenIds)
+    {
+        var mitDaten = new HashSet<int>();
+        if (kundenIds.Count == 0)
+            return mitDaten;
+        var liste = string.Join(",", kundenIds);
+        foreach (var typ in db.Model.GetEntityTypes())
+        {
+            if (typ.ClrType == typeof(Adresse) || typ.ClrType == typeof(Ansprechpartner) || typ.GetTableName() is not { } tabelle)
+                continue;
+            var schema = typ.GetSchema();
+            var speicher = StoreObjectIdentifier.Table(tabelle, schema);
+            foreach (var fremdschluessel in typ.GetForeignKeys()
+                         .Where(f => f.PrincipalEntityType.ClrType == typeof(Kunde) && f.Properties.Count == 1))
+            {
+                if (fremdschluessel.Properties[0].GetColumnName(speicher) is not { } spalte)
+                    continue;
+                // Tabellen- und Spaltennamen stammen aus dem Datenmodell, die Ids sind Ganzzahlen — keine Eingaben von außen
+                var sql = $"SELECT DISTINCT [{spalte}] AS [Value] FROM {(schema is null ? "" : $"[{schema}].")}[{tabelle}] " +
+                          $"WHERE [{spalte}] IN ({liste})";
+#pragma warning disable EF1002
+                foreach (var id in await db.Database.SqlQueryRaw<int>(sql).ToListAsync())
+#pragma warning restore EF1002
+                    mitDaten.Add(id);
+            }
+        }
+        return mitDaten;
     }
 
     // --- Zuordnungshelfer -----------------------------------------------------
@@ -502,26 +726,39 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
         public int AnsprechpartnerNeu, AnsprechpartnerAktualisiert, PersonenOhneFirma;
         public int AnsprechpartnerVerknuepft, AnsprechpartnerInOdooAngekommen, AnsprechpartnerHierGeaendert;
         public int AdressenNeu, PartnerNeu, RechnungsEmpfaengerNeu;
+        public int Unterkontakte, UnterkontakteBleibenKunde, KundenNummerBereinigt;
+        public List<string> Aufgeraeumt { get; } = [];
+        public List<string> NummernGeaendert { get; } = [];
         public List<string> Warnungen { get; } = [];
 
-        public void Ausgeben()
+        public void Ausgeben(TextWriter aus)
         {
-            Console.WriteLine();
-            Console.WriteLine($"Kunden:          {KundenNeu} neu, {KundenAktualisiert} aktualisiert " +
+            aus.WriteLine();
+            aus.WriteLine($"Kunden:          {KundenNeu} neu, {KundenAktualisiert} aktualisiert " +
                 $"({KundenOhneNummer} ohne KundenNr → Odoo-ID als Nummer, {KundenNummerNachgezogen} KundenNr nachgezogen, " +
                 $"{KundenNummerInOdooAngekommen} hier vergebene in Odoo angekommen)");
-            Console.WriteLine($"Ansprechpartner: {AnsprechpartnerNeu} neu, {AnsprechpartnerAktualisiert} aktualisiert, " +
+            aus.WriteLine($"Ansprechpartner: {AnsprechpartnerNeu} neu, {AnsprechpartnerAktualisiert} aktualisiert, " +
                 $"{PersonenOhneFirma} ohne zuordenbare Firma übersprungen");
             if (AnsprechpartnerVerknuepft + AnsprechpartnerInOdooAngekommen + AnsprechpartnerHierGeaendert > 0)
-                Console.WriteLine($"                 {AnsprechpartnerVerknuepft} hier angelegte mit Odoo verknüpft, " +
+                aus.WriteLine($"                 {AnsprechpartnerVerknuepft} hier angelegte mit Odoo verknüpft, " +
                     $"{AnsprechpartnerInOdooAngekommen} hier geänderte in Odoo angekommen, " +
                     $"{AnsprechpartnerHierGeaendert} hier geändert und noch nicht in Odoo (nicht überschrieben)");
-            Console.WriteLine($"Adressen:        {AdressenNeu} neu · Partner: {PartnerNeu} neu · " +
+            aus.WriteLine($"Adressen:        {AdressenNeu} neu · Partner: {PartnerNeu} neu · " +
                 $"Sammel-Rechnungsempfänger: {RechnungsEmpfaengerNeu}");
+            aus.WriteLine($"Unterkontakte:   {Unterkontakte} als Unternehmen gemeldete Adressen/Ansprechpartner dem Kunden zugeordnet, " +
+                $"{UnterkontakteBleibenKunde} bleiben wegen eigener Daten Kunde · Kundennummern bereinigt: {KundenNummerBereinigt}");
+            if (Aufgeraeumt.Count > 0)
+            {
+                aus.WriteLine($"Ins Archiv gelegt (kein eigener Kunde): {Aufgeraeumt.Count}");
+                foreach (var zeile in Aufgeraeumt)
+                    aus.WriteLine($"  - {zeile}");
+            }
+            foreach (var zeile in NummernGeaendert)
+                aus.WriteLine($"  Kundennummer: {zeile}");
             foreach (var warnung in Warnungen.Take(20))
-                Console.WriteLine($"  WARNUNG: {warnung}");
+                aus.WriteLine($"  WARNUNG: {warnung}");
             if (Warnungen.Count > 20)
-                Console.WriteLine($"  … und {Warnungen.Count - 20} weitere Warnungen");
+                aus.WriteLine($"  … und {Warnungen.Count - 20} weitere Warnungen");
         }
     }
 }

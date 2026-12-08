@@ -57,6 +57,11 @@ else
             else
             {
                 <span>Kunden-Nr. <b>@_kunde.Kundennummer</b></span>
+                @if (_kunde.KundennummerDoppelt is not null)
+                {
+                    @* Nummer mit Anhang: Der Anhang ist die Odoo-ID, keine zweite Kundennummer — das steht offen da *@
+                    <span class="warntext" style="margin-left:6px" title="@_kunde.KundennummerDoppeltHinweis">@_kunde.KundennummerDoppelt</span>
+                }
                 @if (_kunde.KundennummerOdooOffen)
                 {
                     <span class="warntext" style="margin-left:6px" title="@_kunde.KundennummerOdooHinweis">noch nicht in Odoo</span>

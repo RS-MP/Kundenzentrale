@@ -22,6 +22,27 @@ public class KundennummernTests
     public void VorlaeufigIstNurDieAusDerOdooIdGebildeteNummer(string nummer, int? odooId, bool erwartet) =>
         Assert.Equal(erwartet, Kundennummern.IstVorlaeufig(nummer, odooId));
 
+    [Theory]
+    [InlineData("4711-61917", 61917, "4711")]  // Dublette in Odoo: Nummer mit angehängter Odoo-ID
+    [InlineData("4711", 61917, null)]
+    [InlineData("4711-61917", 5, null)]        // Anhang gehört nicht zu diesem Odoo-Kontakt
+    [InlineData("61917-61917", 61917, null)]   // vorläufige Nummer, keine echte mit Anhang
+    [InlineData("-61917", 61917, null)]
+    [InlineData("4711-61917", null, null)]
+    [InlineData(null, 61917, null)]
+    public void DublettenBasis_IstDieNummerOhneDieAngehaengteOdooId(string? nummer, int? odooId, string? erwartet) =>
+        Assert.Equal(erwartet, Kundennummern.DublettenBasis(nummer, odooId));
+
+    [Fact]
+    public void MitAnhang_UndDublettenBasis_GehoerenZusammen()
+    {
+        var nummer = Kundennummern.MitAnhang("4711", 61917);
+
+        Assert.Equal("4711-61917", nummer);
+        Assert.Equal("4711", Kundennummern.DublettenBasis(nummer, 61917));
+        Assert.False(Kundennummern.IstVorlaeufig(nummer, 61917));
+    }
+
     [Fact]
     public void AuslieferungsstandGiltAlsNichtEingerichtet()
     {

@@ -46,7 +46,7 @@ oder Knopf in der Administration) · **Live** = Abfrage im Moment des Aufrufs ·
 
 | Nr. | Funktion | Art / Richtung | Odoo-Daten | Führend heute | Lösung ohne Odoo | Status |
 |---|---|---|---|---|---|---|
-| K1 | Kundenstamm: Firmen, Adressen, USt-IdNr., Status, Betriebsart, Zuordnung Vertriebspartner (`OdooImporter`) | Import, liest | `res.partner` (Firmen und Unteradressen) samt Studio-Feldern, `res.country` | Odoo — neue Kunden entstehen nur dort | Offen: Kunden in der Kundenzentrale anlegen und pflegen (in ANFORDERUNGEN als offener Punkt geführt) | hängt an Odoo |
+| K1 | Kundenstamm: Firmen, Adressen, USt-IdNr., Status, Betriebsart, Zuordnung Vertriebspartner (`OdooImporter`). Eigener Kunde ist nur eine eigenständige Firma: Was Odoo als Unternehmen meldet (`is_company`), aber unter einer Firma hängt (`parent_id`) und keine eigene KundenNr führt, wird Adresse bzw. Ansprechpartner des Kunden (`OdooKundenRegeln`, 08.12.2026 — Odoo meldet Rechnungsadressen mit USt-ID als Unternehmen). Steht eine KundenNr an mehreren eigenständigen Firmen, bekommt eine sie ohne Anhang (aktiv vor archiviert), die anderen „Nummer-OdooId“; nach Bereinigung in Odoo zieht der Import nach. Probelauf in der Administration | Import, liest | `res.partner` (Firmen und Unteradressen; `parent_id`, `type`, `is_company`, `active`) samt Studio-Feldern, `res.country` | Odoo — neue Kunden entstehen nur dort | Offen: Kunden in der Kundenzentrale anlegen und pflegen (in ANFORDERUNGEN als offener Punkt geführt) | hängt an Odoo |
 | K2 | Kundennummer vergeben und in Odoo eintragen (`KundennummerDienst`, `KundennummerOdoo`) | Live, liest und schreibt | `res.partner.x_studio_kundenr` | Zähler: altes CRM bzw. Kundenzentrale; eine in Odoo vorhandene Nummer gewinnt | Rückschreiben entfällt; Zähler bleibt altes CRM, solange es läuft | hängt an Odoo |
 | K3 | Ansprechpartner anlegen/ändern mit Rückschreiben (`AnsprechpartnerDienst`, `AnsprechpartnerOdoo`) | Import liest, Live schreibt | `res.partner` (Personen): Name, Anrede, Position, E-Mail, Telefon, aktiv | Kundenzentrale pflegt, Odoo erhält die bekannten Felder; Titel, Mobil, Notiz, Rolle „Vertrag“ nur in der Kundenzentrale | Rückschreiben entfällt | hängt an Odoo |
 | K4 | Rollen Haupt-, Technik-Ansprechpartner, Rechnungsempfang und Rechnungs-E-Mail | Import, liest | `x_studio_hauptansprechpartner`, `x_studio_technischer_ansprechpartner`, `x_studio_e_mail_rechnungen` | Odoo (in der Akte nur lesbar) | Offen: Rollen in der Kundenzentrale pflegbar machen | hängt an Odoo |
@@ -58,7 +58,7 @@ oder Knopf in der Administration) · **Live** = Abfrage im Moment des Aufrufs ·
 
 | Nr. | Funktion | Art / Richtung | Odoo-Daten | Führend heute | Lösung ohne Odoo | Status |
 |---|---|---|---|---|---|---|
-| B1 | Abos mit Positionen ohne Preise, Laufzeiten, Abo-Historie; Karte „Betrieb & Lizenzen“ (`AboImporter`) | Import, liest | `sale.order` mit `is_subscription`, `sale.order.line`, `x_studio_startdatum_laufzeit` | Odoo („echtes Abo → in Odoo pflegen“) | Phase 4: eigene Abos und wiederkehrende Rechnungen | hängt an Odoo |
+| B1 | Abos mit Positionen ohne Preise, Laufzeiten, Abo-Historie; Karte „Betrieb & Lizenzen“ (`AboImporter`). Ein Abo auf eine Rechnungsadresse oder einen Ansprechpartner geht an den Kunden darüber (08.12.2026) | Import, liest | `sale.order` mit `is_subscription`, `sale.order.line`, `x_studio_startdatum_laufzeit` | Odoo („echtes Abo → in Odoo pflegen“) | Phase 4: eigene Abos und wiederkehrende Rechnungen | hängt an Odoo |
 | B2 | Laufzeitdaten in Bestandsverträgen (Beginn, Mindestlaufzeit, Verlängerung) | Import, liest | wie B1 | Odoo | mit B1 | hängt an Odoo |
 | B3 | World-Check-Lizenzen im Margenrechner | aus B1 | importierte Abos | Odoo | mit B1 | hängt an Odoo |
 | B4 | Angebotsnummer und `{{Angebotsdatum}}` beim Vertrag aus Vorlage | aus B1 | `sale.order.name`, `date_order` | Odoo | Phase 3: eigenes Angebotsmodul | hängt an Odoo |
@@ -215,4 +215,8 @@ Einstellungen: `Odoo.*`, `OdooTest.*`, `Anfragen.OdooUebersprungen`,
 
 Laut Projektdokumenten stehen Tests aus für: Abo-Historie (B1), Projekt-Zuordnung
 (V3), Zahlung buchen (Z2), Anhänge laden (T2), Anfrage anlegen (A2) sowie die
-Annahme, dass `last_reminder` wirklich das Mahndatum ist (Z4).
+Annahme, dass `last_reminder` wirklich das Mahndatum ist (Z4). Der Umbau des
+Kontakte-Imports vom 08.12.2026 (K1: Unterkontakte, doppelt vergebene KundenNr)
+ist am selben Tag im Testsystem gegen die Odoo-Testdatenbank gelaufen (Probelauf
+und speichernd); gegen das echte Odoo steht er aus. Die neue Zuordnung von Abos
+über Rechnungsadresse/Ansprechpartner (B1) ist dabei nicht einzeln geprüft.

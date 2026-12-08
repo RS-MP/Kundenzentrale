@@ -391,6 +391,14 @@
                     Grundlage für die Zahlungswarnung in der Kundenakte.
                 </span>
             </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px">
+                <button class="knopf sekundaer" disabled="@(_chatter?.Laeuft == true)" @onclick='() => ChatterStartenAsync("kontakte-probe")'>Kontakte-Import: Probelauf</button>
+                <span style="color:var(--muted); font-size:12.5px">
+                    Zeigt, was der Odoo-Import der Kontakte ändern würde, ohne etwas zu speichern: welche Kunden als
+                    Rechnungsadresse oder Ansprechpartner eines anderen Kunden ins Archiv gingen und welche Kundennummern
+                    sich änderten (in Odoo doppelt vergebene Nummern).
+                </span>
+            </div>
             @if (_chatter?.Fehler is not null)
             {
                 <div class="krittext" style="margin-top:6px; font-size:13px">@_chatter.Fehler</div>
@@ -1079,6 +1087,7 @@
             "anfragen-probe" => "Probelauf Übernahme der Website-Anfragen",
             "anfragen-import" => "Übernahme der Website-Anfragen",
             "mahn" => "Prüfung des Mahnstatus",
+            "kontakte-probe" => "Probelauf Kontakte-Import",
             _ => "Lauf",
         };
         var kunde = _chatter.Kunde is { Length: > 0 } k ? $" für {k}" : "";

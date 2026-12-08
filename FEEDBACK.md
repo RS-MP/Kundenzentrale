@@ -897,8 +897,14 @@ Status: umgesetzt · im Testsystem (04.12.2026, Stand 10:12 Uhr) · offen: Rück
 - 37 nicht zugeordnete Vertragsdateien manuell erfassen (Liste per
   `vertragsscan --dry-run`; Namens-Zuordnung hat 36 Schweizer Bestellungen
   bereits automatisch erledigt).
-- KundenNr-Dubletten in Odoo bereinigen (13 Stück, siehe Import-Warnungen)
+- KundenNr-Dubletten in Odoo bereinigen. Stand 08.12.2026: 15 Nummern mit Anhang
+  („5599-5870“). Etwa die Hälfte waren keine Dubletten, sondern Rechnungsadressen,
+  die Odoo als Unternehmen meldet — die ordnet der Import jetzt dem Kunden zu und
+  legt den leeren Eintrag ins Archiv. Echte zweite Firmen mit derselben Nummer
+  bleiben in Odoo zu klären; danach zieht der Import die Nummer ohne Anhang nach.
+  Liste vorab: Administration → Odoo → „Kontakte-Import: Probelauf“.
 - Backup-Plan für die Produktiv-DB einrichten (Hinweise in DEPLOYMENT.md)
 - SQL Server 2017 auf RS-W2019-01: Support endet Okt 2027, Upgrade einplanen
-- 7 Odoo-Abos hängen am Ansprechpartner statt an der Firma (Import überspringt
-  sie) — in Odoo umhängen oder Import um commercial_partner erweitern
+- 7 Odoo-Abos hängen am Ansprechpartner statt an der Firma — seit 08.12.2026
+  ordnet der Abo-Import sie dem Kunden zu (über die Odoo-ID des Ansprechpartners
+  bzw. der Rechnungsadresse); nach dem nächsten Import prüfen

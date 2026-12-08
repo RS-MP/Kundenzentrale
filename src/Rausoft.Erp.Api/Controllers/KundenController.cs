@@ -215,6 +215,16 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
         var nummerVorlaeufig = Kundennummern.IstVorlaeufig(kunde.Kundennummer, kunde.OdooId, kunde.KundennummerVergebenAm);
         var kundennummern = HttpContext.RequestServices.GetRequiredService<Dienste.KundennummerDienst>();
         var vergabeEingerichtet = nummerVorlaeufig && await kundennummern.VergabeMoeglichAsync(ct);
+        // Nummer mit Anhang: sagen, mit welcher Firma sie in Odoo doppelt ist (der Anhang ist keine zweite Kundennummer)
+        (string Kurz, string Lang)? doppelt = null;
+        if (Kundennummern.DublettenBasis(kunde.Kundennummer, kunde.OdooId) is { } nummerOhneAnhang)
+        {
+            var andere = await db.Kunden.AsNoTracking()
+                .Where(k => k.Kundennummer == nummerOhneAnhang)
+                .Select(k => new { k.Firmenname, k.Status })
+                .FirstOrDefaultAsync(ct);
+            doppelt = OdooKundenRegeln.DoppeltHinweis(nummerOhneAnhang, andere?.Firmenname, andere?.Status == KundenStatus.Inaktiv);
+        }
         // Verweis auf den Kontakt in Odoo — im Testsystem in die Odoo-Testdatenbank
         var odoo = kunde.OdooId is null
             ? null
@@ -269,7 +279,9 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
             kunde.KundennummerOdooHinweis,
             nummerVorlaeufig && kundennummern.AusAltCrm,
             odoo is { } basis ? $"{basis.Url}/odoo/contacts/{kunde.OdooId}" : null,
-            odoo?.Testdatenbank == true));
+            odoo?.Testdatenbank == true,
+            doppelt?.Kurz,
+            doppelt?.Lang));
     }
 
     /// <summary>

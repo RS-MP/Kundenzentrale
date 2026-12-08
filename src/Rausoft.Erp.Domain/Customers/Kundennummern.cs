@@ -54,6 +54,25 @@ public static class Kundennummern
     public static string Ausweichnummer(int odooId) => $"O{odooId.ToString(CultureInfo.InvariantCulture)}";
 
     /// <summary>
+    /// Die Kundennummer ohne Anhang, wenn der Import sie wegen einer Dublette in Odoo mit der
+    /// Odoo-ID versehen hat („4711-61917“ → „4711“); sonst <c>null</c>. Der Anhang ist keine
+    /// zweite Kundennummer.
+    /// </summary>
+    public static string? DublettenBasis(string? kundennummer, int? odooId)
+    {
+        if (odooId is not { } id || string.IsNullOrEmpty(kundennummer) || IstVorlaeufig(kundennummer, odooId))
+            return null;
+        var anhang = $"-{id.ToString(CultureInfo.InvariantCulture)}";
+        return kundennummer.Length > anhang.Length && kundennummer.EndsWith(anhang, StringComparison.Ordinal)
+            ? kundennummer[..^anhang.Length]
+            : null;
+    }
+
+    /// <summary>Nummer für die Firma, die eine in Odoo doppelt vergebene Kundennummer nicht ohne Anhang bekommt.</summary>
+    public static string MitAnhang(string kundenNr, int odooId) =>
+        $"{kundenNr}-{odooId.ToString(CultureInfo.InvariantCulture)}";
+
+    /// <summary>
     /// Eingerichtet ist die Vergabe, sobald ein Admin die nächste Nummer eingetragen hat. Der
     /// Auslieferungsstand („K00001“) und ein zurückgesetzter Nummernkreis gelten als nicht eingerichtet.
     /// </summary>

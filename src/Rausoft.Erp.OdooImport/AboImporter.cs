@@ -92,12 +92,25 @@ public class AboImporter(OdooClient odoo, bool dryRun, string? verbindung = null
             .GroupBy(v => v.KundeId!.Value)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        int neu = 0, aktualisiert = 0, ohneKunde = 0, vertraegeAngereichert = 0;
+        // Abo auf eine Rechnungsadresse oder einen Ansprechpartner des Kunden: Es gehört dem Kunden.
+        // Vorrang vor dem direkten Treffer, weil frühere Importe solche Unterkontakte auch als eigenen
+        // (inzwischen archivierten) Kunden angelegt haben (OdooKundenRegeln).
+        var kundenNachId = kundenNachOdooId.Values.ToDictionary(k => k.Id);
+        var kundeIdNachUnterkontakt = new Dictionary<int, int>();
+        foreach (var a in await db.Adressen.Where(a => a.OdooId != null).Select(a => new { a.OdooId, a.KundeId }).ToListAsync())
+            kundeIdNachUnterkontakt[a.OdooId!.Value] = a.KundeId;
+        foreach (var a in await db.Ansprechpartner.Where(a => a.OdooId != null).Select(a => new { a.OdooId, a.KundeId }).ToListAsync())
+            kundeIdNachUnterkontakt[a.OdooId!.Value] = a.KundeId;
+
+        int neu = 0, aktualisiert = 0, ohneKunde = 0, ueberUnterkontakt = 0, vertraegeAngereichert = 0;
 
         foreach (var roh in abosRoh)
         {
             var partnerId = roh.GetProperty("partner_id")[0].GetInt32();
-            if (!kundenNachOdooId.TryGetValue(partnerId, out var kunde))
+            Rausoft.Erp.Domain.Customers.Kunde? kunde = null;
+            if (kundeIdNachUnterkontakt.TryGetValue(partnerId, out var besitzerId) && kundenNachId.TryGetValue(besitzerId, out kunde))
+                ueberUnterkontakt++;
+            else if (!kundenNachOdooId.TryGetValue(partnerId, out kunde))
             {
                 ohneKunde++;
                 continue;
@@ -115,6 +128,9 @@ public class AboImporter(OdooClient odoo, bool dryRun, string? verbindung = null
             else
             {
                 aktualisiert++;
+                // Ein vorhandenes Abo bleibt bei seinem Kunden — alles Weitere bezieht sich auf ihn
+                if (abo!.KundeId != kunde.Id && kundenNachId.TryGetValue(abo.KundeId, out var eigentuemer))
+                    kunde = eigentuemer;
             }
 
             abo!.Nummer = Text(roh, "name") ?? $"S{odooId}";
@@ -173,7 +189,8 @@ public class AboImporter(OdooClient odoo, bool dryRun, string? verbindung = null
             }
         }
 
-        Console.WriteLine($"Abos: {neu} neu, {aktualisiert} vorhanden · {ohneKunde} ohne zuordenbaren Kunden");
+        Console.WriteLine($"Abos: {neu} neu, {aktualisiert} vorhanden · {ohneKunde} ohne zuordenbaren Kunden · " +
+            $"{ueberUnterkontakt} über Rechnungsadresse/Ansprechpartner dem Kunden zugeordnet");
         Console.WriteLine($"Bestands-Verträge mit Laufzeit angereichert: {vertraegeAngereichert}");
 
         if (dryRun)
