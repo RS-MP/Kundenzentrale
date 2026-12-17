@@ -75,6 +75,14 @@ else
             Die Angaben pflegen Sie am <a href="kunden/@r.KundeId">Kunden</a>.
         </div>
     }
+    @if (r.XRechnungFehlt is { Count: > 0 } xfehlt)
+    {
+        <div class="kat-hinweis">
+            <b>Noch keine XRechnung:</b>
+            @foreach (var f in xfehlt) { <span> @f</span> }
+            Die Angaben pflegen Sie am <a href="kunden/@r.KundeId">Kunden</a>.
+        </div>
+    }
     @if (_fehler is not null)
     {
         <div class="fehler">@_fehler</div>
@@ -179,6 +187,24 @@ else
                             <b>im PDF enthalten <button type="button" class="mehr" @onclick="XmlAsync" title="Das Rechnungs-XML allein, so wie es im PDF steckt">XML holen</button></b>
                         }
                     </div>
+                    @if (r.LeitwegId is not null)
+                    {
+                        <div>
+                            <span title="Reines XML für Behörden — Leitweg-ID @r.LeitwegId">XRechnung (Behörde)</span>
+                            @if (r.XRechnungFehlt is { Count: > 0 })
+                            {
+                                <b>noch nicht — Angaben fehlen</b>
+                            }
+                            else if (_xrechnungUrl is not null)
+                            {
+                                <b><a href="@_xrechnungUrl" download="@($"{r.Kennung}-xrechnung.xml")">XRechnung speichern</a></b>
+                            }
+                            else
+                            {
+                                <b><button type="button" class="mehr" @onclick="XRechnungAsync" title="Die Rechnung als XRechnung-XML zum Hochladen im Portal der Behörde">XRechnung holen</button></b>
+                            }
+                        </div>
+                    }
                     @if (r.FestgeschriebenAm is { } am) { <div><span>Festgeschrieben</span><b>@am.ToLocalTime().ToString("dd.MM.yyyy HH:mm")@(r.FestgeschriebenVon is not null ? $" von {r.FestgeschriebenVon}" : "")</b></div> }
                 </div>
             </div>
@@ -306,35 +332,39 @@ else
         await JS.InvokeVoidAsync("dateiVorschau.freigeben", url);
     }
 
-    private string? _xmlUrl;
+    private string? _xmlUrl, _xrechnungUrl;
 
-    /// <summary>Holt das Rechnungs-XML und bietet es zum Speichern an.</summary>
-    private async Task XmlAsync()
+    private async Task XmlAsync() => _xmlUrl = await XmlHolenAsync("xml") ?? _xmlUrl;
+
+    private async Task XRechnungAsync() => _xrechnungUrl = await XmlHolenAsync("xrechnung") ?? _xrechnungUrl;
+
+    /// <summary>Holt das Rechnungs-XML (ZUGFeRD oder XRechnung) und bietet es zum Speichern an.</summary>
+    private async Task<string?> XmlHolenAsync(string art)
     {
         _fehler = null;
         try
         {
-            var antwort = await Http.GetAsync($"api/rechnungen/{Id}/xml");
+            var antwort = await Http.GetAsync($"api/rechnungen/{Id}/{art}");
             if (!antwort.IsSuccessStatusCode)
             {
                 _fehler = await VorgangAnzeige.FehlerAsync(antwort);
-                return;
+                return null;
             }
-            _xmlUrl = await JS.InvokeAsync<string>("dateiVorschau.erzeugeUrl", Convert.ToBase64String(await antwort.Content.ReadAsByteArrayAsync()), "application/xml");
+            return await JS.InvokeAsync<string>("dateiVorschau.erzeugeUrl", Convert.ToBase64String(await antwort.Content.ReadAsByteArrayAsync()), "application/xml");
         }
         catch (HttpRequestException)
         {
             _fehler = "Das XML konnte nicht geholt werden.";
+            return null;
         }
     }
 
     private async Task XmlFreigebenAsync()
     {
-        if (_xmlUrl is null)
-            return;
-        var url = _xmlUrl;
-        _xmlUrl = null;
-        await JS.InvokeVoidAsync("dateiVorschau.freigeben", url);
+        foreach (var url in new[] { _xmlUrl, _xrechnungUrl })
+            if (url is not null)
+                await JS.InvokeVoidAsync("dateiVorschau.freigeben", url);
+        _xmlUrl = _xrechnungUrl = null;
     }
 
     public async ValueTask DisposeAsync()

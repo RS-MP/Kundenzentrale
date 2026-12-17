@@ -718,6 +718,10 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<DateTime?>("KundennummerVergebenAm")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("LeitwegId")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<string>("MandantenKennung")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -1854,8 +1858,8 @@ namespace Rausoft.Erp.Data.Migrations
 
                     b.Property<string>("Praefix")
                         .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("nvarchar(10)");
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()

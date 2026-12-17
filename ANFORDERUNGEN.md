@@ -650,6 +650,59 @@ der Prüfung stammt von vor der Korrektur „Menge mit Minus“.
 **Noch nicht geprüft:** ein Probe-Import bei DATEV — gehört vor den ersten echten
 Versand.
 
+### Rechnungsnummern, Lieferdatum und XRechnung — gebaut 17.12.2026
+
+MP 17.12.2026: „Wir haben Behördenkunden und es kann sein, dass die dann XRechnung haben
+wollen. Es sollte zumindest die Option geben.“ — „Aktuell starten wir mit PROBE-2026-0001
+und nächstes Jahr dann mit PROBE-2027-0001.“ — „Was spricht dagegen, wenn wir das
+Startdatum als Lieferdatum nehmen?“
+
+- **Belegnummer beim Festschreiben:** `PROBE-<Jahr>-<0001>`, je Jahr des Belegdatums neu
+  ab 0001 (`Belegregeln.NummernPraefix`, Nummernkreis „Rechnung-<Jahr>“, wird beim ersten
+  Beleg des Jahres von selbst angelegt). Rechnung, Gutschrift und Storno teilen sich eine
+  Zählung. Zähler und Belege werden mit demselben Speichern geschrieben — keine Lücke
+  durch einen Abbruch. Nicht festgeschriebene Rechnungen heißen weiter „Probe-Rechnung n“.
+- **Probe bleibt Probe:** Ein Beleg mit `PROBE-`-Nummer gilt weiter als Probe-Beleg
+  (`Belegregeln.IstProbe`): Stempel „PROBE — NICHT VERSENDEN“, mit dem Probe-Abo löschbar.
+  Dabei entstehen Lücken in den PROBE-Nummern — im Schattenbetrieb gewollt; mit echten
+  Nummern gibt es kein Löschen mehr.
+- **Lieferdatum im XML:** der Beginn des Leistungszeitraums (ohne Zeitraum das
+  Belegdatum). Der Zeitraum selbst steht weiter daneben. Damit entfällt die
+  Mustang-Warnung zum leeren Element.
+- **XRechnung als Option je Kunde:** Feld **Leitweg-ID** am Kunden (Akte → „✎ Merkmale &
+  Server“, steht dann im Kopf der Akte; Verlaufseintrag bei Änderung;
+  `PUT api/kunden/{id}/leitweg-id`). Hat der Kunde eine, zeigt die Rechnung unter
+  „Angaben“ **„XRechnung holen“** (`api/rechnungen/{id}/xrechnung`): reines XML im Profil
+  XRechnung 3.0 (CII) zum Hochladen im Portal der Behörde. Das PDF bleibt daneben eine
+  ZUGFeRD-Rechnung.
+- **Was die XRechnung zusätzlich trägt:** Leitweg-ID als Käuferreferenz, Geschäftsprozess,
+  unsere Ansprechstelle (`Firmendaten.Kontakt`/`Telefon`/`EMail`) und die E-Mail-Adresse
+  des Käufers — der Ansprechpartner mit der Rolle Rechnungsempfang, sonst der
+  Hauptansprechpartner. Fehlt Leitweg-ID oder E-Mail, sagt die Seite der Rechnung, was
+  fehlt. Leitweg-ID und Ansprechstelle stehen auch im ZUGFeRD-XML.
+- Code: `Belegregeln`, `RechnungslaufDienst.NummernVergebenAsync`, `ERechnung.Erzeugen(…,
+  xrechnung)`, `Kunde.LeitwegId`; Migration `NummernUndLeitwegId`. Kein Odoo-Zugriff — die
+  Leitweg-ID wird nur hier gepflegt.
+
+**Geprüft am 17.12.2026 (lokal):** Rechnung und Gutschrift bekamen PROBE-2026-0001 und
+-0002; ihre XRechnung besteht den KoSIT-Validator im Szenario „EN16931 XRechnung (CII)“,
+ihr ZUGFeRD-XML im Szenario „EN16931 (CII)“, beide ohne Warnung; die PDFs sind laut Mustang
+gültig, jetzt ohne Warnung.
+
+**Meine Annahmen — bitte prüfen:**
+
+- Das Jahr der Nummer ist das Jahr des **Belegdatums** (Stichtag des Laufs), nicht das
+  Jahr des Festschreibens.
+- Eine gemeinsame Zählung für Rechnung, Gutschrift und Storno.
+- Ansprechstelle in der XRechnung: „Buchhaltung“, Zentralnummer, info@rausoft.de.
+- XRechnung nur zum Herunterladen; das Hochladen im Portal der Behörde ist Handarbeit.
+- Zum Lieferdatum: Bei einer Dauerleistung gilt die Leistung steuerlich erst mit Ablauf
+  des Zeitraums als erbracht. Weil im Voraus berechnet wird und der Zeitraum im XML steht,
+  halte ich den Beginn für unschädlich — beim Probe-Import mit dem Steuerberater ansehen.
+
+**Versand (noch zu klären, MP 17.12.2026):** vermutlich ein MS365-Postfach wie
+„Rechnung“, heute als Shared Mailbox angelegt.
+
 ### Angebot — PDF gebaut 15.12.2026
 
 Knopf **„PDF ansehen“** auf der Seite des Angebots (`api/eigene-angebote/{id}/pdf`,

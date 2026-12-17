@@ -281,7 +281,8 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
             odoo is { } basis ? $"{basis.Url}/odoo/contacts/{kunde.OdooId}" : null,
             odoo?.Testdatenbank == true,
             doppelt?.Kurz,
-            doppelt?.Lang));
+            doppelt?.Lang,
+            kunde.LeitwegId));
     }
 
     /// <summary>
@@ -316,6 +317,43 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
                 Betreff = wert is null
                     ? $"Merkmal „{alt}“ entfernt"
                     : alt is null ? $"Merkmal „{wert}“ vergeben" : $"Merkmal geändert: „{alt}“ → „{wert}“",
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Leitweg-ID einer Behörde pflegen — mit ihr lässt sich die Rechnung als XRechnung ausgeben.
+    /// Manuell gepflegt, mit Verlaufseintrag.
+    /// </summary>
+    [HttpPut("{id:int}/leitweg-id")]
+    public async Task<IActionResult> LeitwegIdAendern(int id, LeitwegIdAenderung aenderung, CancellationToken ct)
+    {
+        var kunde = await db.Kunden.FirstOrDefaultAsync(k => k.Id == id, ct);
+        if (kunde is null)
+            return NotFound();
+
+        var wert = string.IsNullOrWhiteSpace(aenderung.Wert) ? null : aenderung.Wert.Trim();
+        if (wert is { Length: > 50 })
+            return BadRequest("Die Leitweg-ID darf höchstens 50 Zeichen lang sein.");
+        if (wert is not null && !wert.All(z => char.IsAsciiLetterOrDigit(z) || z == '-'))
+            return BadRequest("Eine Leitweg-ID besteht nur aus Ziffern, Buchstaben und Bindestrichen, z. B. 991-12345-67.");
+
+        var alt = kunde.LeitwegId;
+        kunde.LeitwegId = wert;
+        if (alt != wert)
+        {
+            db.Aktivitaeten.Add(new Domain.Shared.Aktivitaet
+            {
+                KundeId = kunde.Id,
+                Typ = Domain.Shared.AktivitaetsTyp.Notiz,
+                Zeitpunkt = DateTime.UtcNow,
+                MitarbeiterId = await AktuellerMitarbeiterId(ct),
+                Richtung = Domain.Shared.AktivitaetsRichtung.Intern,
+                Betreff = wert is null ? "Leitweg-ID entfernt" : alt is null ? "Leitweg-ID hinterlegt" : "Leitweg-ID geändert",
+                Inhalt = wert,
             });
         }
 

@@ -105,6 +105,10 @@ else
             {
                 <span class="trenn">·</span><span>USt-IdNr. @_kunde.UStIdNr</span>
             }
+            @if (_kunde.LeitwegId is not null)
+            {
+                <span class="trenn">·</span><span title="Behörde: Die Rechnung gibt es auch als XRechnung">Leitweg-ID @_kunde.LeitwegId</span>
+            }
             @if (_kunde.Kundengruppe is not null)
             {
                 <span class="trenn">·</span>@_kunde.Kundengruppe
@@ -118,7 +122,7 @@ else
             }
             @* Merkmale, Server und Individualentwicklung stehen hier oben — also lassen sie sich auch von hier aus ändern *@
             <button class="knopf sekundaer klein" style="margin-left:10px" @onclick="MerkmaleOeffnenAsync"
-                    title="Merkmale (z. B. Insolvenz, Einmalkauf), Server und Mandanten-Kennung, Individualentwicklung ändern">✎ Merkmale &amp; Server</button>
+                    title="Merkmale (z. B. Insolvenz, Einmalkauf), Server und Mandanten-Kennung, Leitweg-ID, Individualentwicklung ändern">✎ Merkmale &amp; Server</button>
         </p>
         @if (_nummerMeldung is not null)
         {
@@ -457,6 +461,19 @@ else
                             <button class="knopf" @onclick="MerkmaleSpeichernAsync">Speichern</button>
                         </div>
                         @if (_merkmalGespeichert)
+                        {
+                            <div style="color:var(--good); font-size:13px; margin-top:4px">✓ gespeichert</div>
+                        }
+                    </div>
+                    <div style="border-top:1px dashed var(--border); margin-top:8px; padding-top:8px">
+                        <div style="color:var(--muted); font-size:12.5px; margin-bottom:6px">
+                            Leitweg-ID — nur bei Behörden: Damit gibt es die Rechnung auch als XRechnung (leer = keine)
+                        </div>
+                        <div style="display:flex; gap:8px; align-items:flex-start">
+                            <input type="text" maxlength="50" style="flex:0 1 320px" @bind="_leitwegId" placeholder="z. B. 991-12345-67" />
+                            <button class="knopf" @onclick="LeitwegIdSpeichernAsync">Speichern</button>
+                        </div>
+                        @if (_leitwegGespeichert)
                         {
                             <div style="color:var(--good); font-size:13px; margin-top:4px">✓ gespeichert</div>
                         }
@@ -873,6 +890,8 @@ else
             _merkmalGespeichert = false;
             _individualentwicklung = _kunde?.Individualentwicklung ?? "";
             _individualGespeichert = false;
+            _leitwegId = _kunde?.LeitwegId ?? "";
+            _leitwegGespeichert = false;
             _verlaufVersion++;   // Verlauf und Kopf der Akte neu laden (Komponente AkteVerlauf)
             var vertraege = await Http.GetFromJsonAsync<SeitenErgebnis<VertragListenEintrag>>(
                 $"api/vertraege?kundeId={Id}&seite=1&proSeite=50");
@@ -1200,6 +1219,31 @@ else
         catch (Exception ex)
         {
             _fehler = $"Merkmal konnte nicht gespeichert werden: {ex.Message}";
+        }
+    }
+
+    private string _leitwegId = "";
+    private bool _leitwegGespeichert;
+
+    private async Task LeitwegIdSpeichernAsync()
+    {
+        _fehler = null;
+        _leitwegGespeichert = false;
+        try
+        {
+            var antwort = await Http.PutAsJsonAsync($"api/kunden/{Id}/leitweg-id",
+                new LeitwegIdAenderung(string.IsNullOrWhiteSpace(_leitwegId) ? null : _leitwegId.Trim()));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            await OnParametersSetAsync();
+            _leitwegGespeichert = true;
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Die Leitweg-ID konnte nicht gespeichert werden.";
         }
     }
 

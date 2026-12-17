@@ -154,6 +154,23 @@ public enum RechnungArt
 /// </summary>
 public static class Belegregeln
 {
+    /// <summary>
+    /// Vor dem Stichtag der Umstellung tragen festgeschriebene Belege eine Probe-Nummer:
+    /// „PROBE-2026-0001“, je Jahr des Belegdatums neu ab 0001 (MP 17.12.2026). Rechnung, Gutschrift
+    /// und Storno teilen sich eine Zählung.
+    /// </summary>
+    public const string ProbePraefix = "PROBE";
+
+    public static string NummernkreisSchluessel(int jahr) => $"Rechnung-{jahr}";
+
+    public static string NummernPraefix(int jahr) => $"{ProbePraefix}-{jahr}-";
+
+    public const string NummernFormat = "D4";
+
+    /// <summary>Ein Probe-Beleg: noch ohne Nummer oder mit Probe-Nummer — er wird nie versendet und lässt sich wegräumen.</summary>
+    public static bool IstProbe(string? nummer) =>
+        string.IsNullOrWhiteSpace(nummer) || nummer.StartsWith(ProbePraefix + "-", StringComparison.OrdinalIgnoreCase);
+
     /// <param name="Reihenfolge">Zeile der Rechnung (<see cref="RechnungPosition.Reihenfolge"/>).</param>
     /// <param name="Betrag">Was gutgeschrieben wird, netto und positiv.</param>
     public sealed record GutschriftZeile(int Reihenfolge, decimal Betrag);

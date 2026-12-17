@@ -354,8 +354,8 @@ public class AbosController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
         await aboEnde.ZuruecknehmenAsync(abo, await angemeldet.IdAsync(ct), ct);
         // Probe-Rechnungen des Abos gehen mit; ein Lauf, der dadurch leer wird, auch
         var rechnungen = await db.Rechnungen.Where(r => r.AboId == id).ToListAsync(ct);
-        if (rechnungen.Any(r => !string.IsNullOrWhiteSpace(r.Nummer)))
-            return BadRequest("Zu diesem Abo gibt es Rechnungen mit Nummer — es lässt sich nicht löschen.");
+        if (rechnungen.Any(r => !Domain.Subscriptions.Belegregeln.IstProbe(r.Nummer)))
+            return BadRequest("Zu diesem Abo gibt es Rechnungen mit echter Nummer — es lässt sich nicht löschen.");
         // Gutschriften und Stornos des Abos gehören keinem Lauf — sie gehen einfach mit
         var laufIds = rechnungen.Where(r => r.RechnungslaufId != null).Select(r => r.RechnungslaufId!.Value).Distinct().ToList();
         db.Rechnungen.RemoveRange(rechnungen);

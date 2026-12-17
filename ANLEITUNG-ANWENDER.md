@@ -350,6 +350,15 @@ das Rechnungs-XML in sich. Fehlt dafür etwas am Kunden (PLZ, Ort, Land, bei Rev
 Charge die USt-IdNr.), steht das oben auf der Seite der Rechnung — bis es ergänzt ist,
 entsteht das PDF ohne XML. Unter „Angaben“ lässt sich das XML einzeln holen.
 
+**Rechnungsnummer:** Mit dem Festschreiben bekommt jeder Beleg seine Nummer —
+im Probebetrieb `PROBE-2026-0001`, je Jahr neu ab 0001.
+
+**XRechnung (Behörden):** In der Kundenakte unter „✎ Merkmale & Server“ die
+**Leitweg-ID** der Behörde eintragen. Danach steht an jeder Rechnung dieses Kunden unter
+„Angaben“ **„XRechnung holen“** — die XML-Datei laden Sie im Portal der Behörde hoch.
+Dafür braucht der Kunde einen Ansprechpartner mit E-Mail-Adresse und der Rolle
+Rechnungsempfang (oder einen Hauptansprechpartner).
+
 **Sprache:** Die Rechnung übernimmt die Sprache des Angebots (Deutsch oder Englisch).
 Bis zum Festschreiben lässt sie sich an der Rechnung umstellen; Gutschrift und Storno
 sprechen die Sprache ihrer Rechnung.

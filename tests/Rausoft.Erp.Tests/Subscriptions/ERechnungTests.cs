@@ -27,7 +27,8 @@ public class ERechnungTests
                 new("Rabatt", null, 1, vz * -50m, null, null),
             ]);
 
-    private static XElement Xml(ERechnungDaten d) => XDocument.Parse(Encoding.UTF8.GetString(ERechnung.Erzeugen(d))).Root!;
+    private static XElement Xml(ERechnungDaten d, bool xrechnung = false) =>
+        XDocument.Parse(Encoding.UTF8.GetString(ERechnung.Erzeugen(d, xrechnung))).Root!;
 
     private static string? Wert(XElement wurzel, params string[] pfad) =>
         pfad.Aggregate((XElement?)wurzel, (e, name) => e?.Descendants(Ram + name).FirstOrDefault())?.Value;
@@ -59,8 +60,9 @@ public class ERechnungTests
         Assert.Equal(new[] { "313.50", "VAT", "1650.00", "S", "19" }, steuer.Elements().Select(e => e.Value));
         Assert.Equal("20280125", Wert(x, "SpecifiedTradePaymentTerms", "DueDateDateTime"));
         Assert.Equal(Firmendaten.Iban, Wert(x, "IBANID"));
-        // Leistungszeitraum statt Lieferdatum
-        Assert.Empty(x.Descendants(Ram + "ActualDeliverySupplyChainEvent"));
+        // Lieferdatum ist der Beginn des Leistungszeitraums
+        Assert.Equal("20280101", Wert(x, "ActualDeliverySupplyChainEvent", "OccurrenceDateTime"));
+        Assert.Empty(x.Descendants(Ram + "BuyerReference"));
     }
 
     [Fact]
@@ -130,6 +132,34 @@ public class ERechnungTests
     [InlineData(3, -99.99, -3, 33.33)]
     public void Menge_und_Preis(decimal menge, decimal betrag, decimal erwarteteMenge, decimal erwarteterPreis) =>
         Assert.Equal((erwarteteMenge, erwarteterPreis), ERechnung.MengeUndPreis(menge, betrag));
+
+    [Fact]
+    public void XRechnung_traegt_Profil_Leitweg_ID_Ansprechstelle_und_Kaeufer_EMail()
+    {
+        var daten = Daten() with { LeitwegId = "991-12345-67", KundeEMail = "rechnung@muster.example" };
+        var x = Xml(daten, xrechnung: true);
+
+        Assert.Equal("urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0", Wert(x, "GuidelineSpecifiedDocumentContextParameter", "ID"));
+        Assert.Equal("991-12345-67", Wert(x, "BuyerReference"));
+        Assert.Equal((Firmendaten.Kontakt, Firmendaten.Telefon, Firmendaten.EMail),
+            (Wert(x, "DefinedTradeContact", "PersonName"), Wert(x, "DefinedTradeContact", "CompleteNumber"), Wert(x, "DefinedTradeContact", "EmailURIUniversalCommunication", "URIID")));
+        Assert.Equal("rechnung@muster.example", Wert(x.Descendants(Ram + "BuyerTradeParty").Single(), "URIUniversalCommunication", "URIID"));
+
+        Assert.Empty(ERechnung.Pruefen(daten, xrechnung: true));
+        Assert.Equal(2, ERechnung.Pruefen(Daten(), xrechnung: true).Count);
+        // Ohne XRechnung stört das Fehlen nicht
+        Assert.Empty(ERechnung.Pruefen(Daten()));
+    }
+
+    [Fact]
+    public void Geschaeftsprozess_steht_nur_in_der_XRechnung()
+    {
+        var daten = Daten() with { LeitwegId = "991-12345-67", KundeEMail = "rechnung@muster.example" };
+        Assert.Equal("urn:fdc:peppol.eu:2017:poacc:billing:01:1.0", Wert(Xml(daten, xrechnung: true), "BusinessProcessSpecifiedDocumentContextParameter", "ID"));
+        Assert.Empty(Xml(daten).Descendants(Ram + "BusinessProcessSpecifiedDocumentContextParameter"));
+        // Die Leitweg-ID steht auch im ZUGFeRD-XML
+        Assert.Equal("991-12345-67", Wert(Xml(daten), "BuyerReference"));
+    }
 
     [Fact]
     public void Ohne_Leistungszeitraum_gilt_das_Belegdatum()

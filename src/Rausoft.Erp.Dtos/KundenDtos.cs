@@ -66,7 +66,9 @@ public record KundeDetail(
     bool OdooLinkTestdatenbank = false,
     // Nummer mit Anhang („5599-5870“): in Odoo doppelt vergeben — kurzer Text zur Anzeige, langer als Erklärung
     string? KundennummerDoppelt = null,
-    string? KundennummerDoppeltHinweis = null);
+    string? KundennummerDoppeltHinweis = null,
+    // Leitweg-ID einer Behörde — damit gibt es die Rechnung auch als XRechnung
+    string? LeitwegId = null);
 
 /// <summary>Ergebnis von „Kundennummer vergeben“ bzw. „Nach Odoo übertragen“.</summary>
 /// <param name="OdooOffen">Die Nummer steht noch nicht im echten Odoo; <paramref name="Meldung"/> sagt, warum.</param>
@@ -123,6 +125,9 @@ public record MerkmaleAenderung(string? Wert);
 
 /// <summary>Individualentwicklung beschreiben; leer/null entfernt das Kennzeichen.</summary>
 public record IndividualentwicklungAenderung(string? Wert);
+
+/// <summary>Leitweg-ID einer Behörde eintragen; leer/null entfernt sie.</summary>
+public record LeitwegIdAenderung(string? Wert);
 
 /// <summary>Neues Merkmal für die Stammliste.</summary>
 public record MerkmalAnlegen(string Name);

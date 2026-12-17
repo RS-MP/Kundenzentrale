@@ -128,7 +128,15 @@ public class RechnungslaufDienst(ErpDbContext db)
             rechnung.FestgeschriebenAm = DateTime.UtcNow;
             rechnung.FestgeschriebenVonId = ich;
         }
-        await db.SaveChangesAsync(ct);
+        await NummernVergebenAsync(offene, ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return NummerVergeben;
+        }
         return null;
     }
 
@@ -159,7 +167,14 @@ public class RechnungslaufDienst(ErpDbContext db)
         else
             await ProtokollAsync(original.AboId, text, ich, ct);
         db.Rechnungen.Add(storno);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return (null, NummerVergeben);
+        }
         return (storno.Id, null);
     }
 
@@ -183,7 +198,14 @@ public class RechnungslaufDienst(ErpDbContext db)
         await ProtokollAsync(original.AboId,
             $"{Kennung(gutschrift.Nummer, gutschrift.ProbeNr, gutschrift.Art)} zu {Kennung(original.Nummer, original.ProbeNr, original.Art)} — {gutschrift.Grund}", ich, ct);
         db.Rechnungen.Add(gutschrift);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return (null, NummerVergeben);
+        }
         return (gutschrift.Id, null);
     }
 
@@ -196,15 +218,15 @@ public class RechnungslaufDienst(ErpDbContext db)
         var rechnung = await db.Rechnungen.Include(r => r.Positionen).FirstOrDefaultAsync(r => r.Id == id, ct);
         if (rechnung is null)
             return "Diese Rechnung gibt es nicht (mehr).";
-        if (!string.IsNullOrWhiteSpace(rechnung.Nummer))
-            return "Eine Rechnung mit Nummer lässt sich nicht löschen.";
+        if (!Belegregeln.IstProbe(rechnung.Nummer))
+            return "Eine Rechnung mit echter Nummer lässt sich nicht löschen.";
         if (rechnung.Art != RechnungArt.Rechnung)
             return "Gutschrift und Storno gehen mit ihrer Rechnung — bitte die Rechnung löschen.";
         if (rechnung.AboId is not null)
             return "Die Probe-Rechnungen eines Abos gehen mit dem Probe-Abo — bitte das Probe-Abo löschen.";
 
         var belege = await db.Rechnungen.Where(r => r.BezugRechnungId == id).ToListAsync(ct);
-        if (belege.Any(b => !string.IsNullOrWhiteSpace(b.Nummer)))
+        if (belege.Any(b => !Belegregeln.IstProbe(b.Nummer)))
             return "Zu dieser Rechnung gibt es Belege mit Nummer — sie lässt sich nicht löschen.";
         // Das Einmalangebot gilt wieder als nicht berechnet — es sei denn, es steht (nach einem Storno mit
         // „neu berechnen“) schon auf einer neuen Rechnung
@@ -235,6 +257,33 @@ public class RechnungslaufDienst(ErpDbContext db)
         beleg.ErstelltAm = DateTime.UtcNow;
         beleg.FestgeschriebenAm = DateTime.UtcNow;
         beleg.FestgeschriebenVonId = ich;
+        await NummernVergebenAsync([beleg], ct);
+    }
+
+    private const string NummerVergeben = "Gleichzeitig wurde an anderer Stelle eine Belegnummer vergeben — bitte noch einmal versuchen.";
+
+    /// <summary>
+    /// Vergibt die Belegnummern aus dem Nummernkreis des Jahres (<see cref="Belegregeln.NummernPraefix"/>) —
+    /// lückenlos, weil Zähler und Belege mit demselben Speichern geschrieben werden. Das Speichern
+    /// macht der Aufrufer; trifft es auf eine gleichzeitige Vergabe, scheitert es als Ganzes.
+    /// </summary>
+    private async Task NummernVergebenAsync(IEnumerable<Rechnung> belege, CancellationToken ct)
+    {
+        foreach (var jahr in belege.Where(b => string.IsNullOrWhiteSpace(b.Nummer)).GroupBy(b => b.Rechnungsdatum.Year).OrderBy(g => g.Key))
+        {
+            var schluessel = Belegregeln.NummernkreisSchluessel(jahr.Key);
+            var kreis = await db.Nummernkreise.FirstOrDefaultAsync(n => n.Schluessel == schluessel, ct);
+            if (kreis is null)
+            {
+                kreis = new Domain.Shared.Nummernkreis
+                {
+                    Schluessel = schluessel, Praefix = Belegregeln.NummernPraefix(jahr.Key), Format = Belegregeln.NummernFormat, NaechsterWert = 1,
+                };
+                db.Nummernkreise.Add(kreis);
+            }
+            foreach (var beleg in jahr.OrderBy(b => b.ProbeNr).ThenBy(b => b.Id))
+                beleg.Nummer = kreis.Formatieren(kreis.NaechsterWert++);
+        }
     }
 
     private async Task<int> NaechsteProbeNrAsync(CancellationToken ct) =>
@@ -437,7 +486,7 @@ public class RechnungslaufDienst(ErpDbContext db)
     };
 
     public static RechnungAnsicht Ansicht(Rechnung r, string kunde, string? kundennummer, DateOnly? laufStichtag) => new(
-        r.Id, Kennung(r.Nummer, r.ProbeNr, r.Art), string.IsNullOrWhiteSpace(r.Nummer), r.RechnungslaufId is null or 0 ? null : r.RechnungslaufId, laufStichtag,
+        r.Id, Kennung(r.Nummer, r.ProbeNr, r.Art), Belegregeln.IstProbe(r.Nummer), r.RechnungslaufId is null or 0 ? null : r.RechnungslaufId, laufStichtag,
         r.KundeId, kunde, kundennummer, r.AboId, r.AboNummer,
         r.Rechnungsdatum, r.LeistungVon, r.LeistungBis, r.Bestellnummer, r.Kundenreferenz,
         r.Steuerfall switch { AngebotSteuerfall.EuAusland => "eu", AngebotSteuerfall.Drittland => "drittland", _ => "inland" },

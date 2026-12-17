@@ -48,6 +48,12 @@ public class Kunde
     public string? UStIdNr { get; set; }
 
     /// <summary>
+    /// Leitweg-ID einer Behörde (z. B. "991-12345-67") — damit lässt sich die Rechnung als XRechnung
+    /// ausgeben. Von Hand gepflegt, kein Import überschreibt sie.
+    /// </summary>
+    public string? LeitwegId { get; set; }
+
+    /// <summary>
     /// Manuell in der Kundenzentrale gepflegte Merkmale (z. B. "Insolvenz"),
     /// mit " · " getrennt. Bleiben stehen, bis sie bewusst geändert werden;
     /// kein Import überschreibt sie.

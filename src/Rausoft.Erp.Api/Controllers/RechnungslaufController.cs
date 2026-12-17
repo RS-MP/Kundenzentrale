@@ -132,6 +132,8 @@ public class RechnungslaufController(ErpDbContext db, AngemeldeterMitarbeiter an
             Rest = r.Art == RechnungArt.Rechnung ? Belegregeln.Rest(r.Netto, belege.Select(x => x.Netto)) : 0,
             NeuBerechnenMoeglich = r.Art == RechnungArt.Rechnung && await dienst.NeuBerechnenMoeglichAsync(r, ct),
             ERechnungFehlt = ERechnung.Pruefen(EDaten(r)),
+            LeitwegId = r.Kunde.LeitwegId,
+            XRechnungFehlt = r.Kunde.LeitwegId is null ? null : ERechnung.Pruefen(EDaten(r), xrechnung: true),
         });
     }
 
@@ -196,7 +198,7 @@ public class RechnungslaufController(ErpDbContext db, AngemeldeterMitarbeiter an
             ? new List<string>()
             : new[] { adresse.Zusatz, adresse.Strasse, $"{adresse.Plz} {adresse.Ort}".Trim(), AngebotRegeln.Land(adresse.Land, r.Sprache) }
                 .Where(z => !string.IsNullOrWhiteSpace(z)).Select(z => z!).ToList();
-        var probe = string.IsNullOrWhiteSpace(r.Nummer);
+        var probe = Belegregeln.IstProbe(r.Nummer);
         // ZUGFeRD: Das XML kommt ins PDF, sobald alle Pflichtangaben da sind — sonst bleibt es ein einfaches PDF
         var eDaten = EDaten(r);
         var pdf = AngebotPdf.RechnungErzeugen(new RechnungPdfDaten(
@@ -226,8 +228,27 @@ public class RechnungslaufController(ErpDbContext db, AngemeldeterMitarbeiter an
         return File(ERechnung.Erzeugen(daten), "application/xml", $"{RechnungslaufDienst.Kennung(r.Nummer, r.ProbeNr, r.Art)}.xml");
     }
 
+    /// <summary>
+    /// Die Rechnung als XRechnung: reines XML für Behörden, die das verlangen. Braucht die Leitweg-ID
+    /// am Kunden und einen Ansprechpartner für den Rechnungsempfang mit E-Mail-Adresse.
+    /// </summary>
+    [HttpGet("/api/rechnungen/{id:int}/xrechnung")]
+    public async Task<IActionResult> XRechnung(int id, CancellationToken ct)
+    {
+        if (!await DarfLesenAsync(ct))
+            return Verboten(NurLesen);
+        var r = await MitAnschriftAsync(id, ct);
+        if (r is null)
+            return NotFound();
+        var daten = EDaten(r);
+        if (ERechnung.Pruefen(daten, xrechnung: true) is { Count: > 0 } fehlt)
+            return BadRequest("Für die XRechnung fehlt noch etwas: " + string.Join(" ", fehlt));
+        return File(ERechnung.Erzeugen(daten, xrechnung: true), "application/xml", $"{RechnungslaufDienst.Kennung(r.Nummer, r.ProbeNr, r.Art)}-xrechnung.xml");
+    }
+
     private Task<Rechnung?> MitAnschriftAsync(int id, CancellationToken ct) =>
-        db.Rechnungen.AsNoTracking().Include(x => x.Kunde).ThenInclude(k => k!.Adressen).Include(x => x.Positionen)
+        db.Rechnungen.AsNoTracking().Include(x => x.Kunde).ThenInclude(k => k!.Adressen).Include(x => x.Kunde).ThenInclude(k => k!.Ansprechpartner)
+            .Include(x => x.Positionen)
             .Include(x => x.Rechnungslauf).Include(x => x.FestgeschriebenVon).Include(x => x.BezugRechnung)
             .FirstOrDefaultAsync(x => x.Id == id, ct);
 
@@ -248,7 +269,15 @@ public class RechnungslaufController(ErpDbContext db, AngemeldeterMitarbeiter an
             r.Steuerfall, r.SteuerProzent, r.Netto, r.Steuer, r.Brutto,
             r.BezugRechnung is { } b ? ImPdf(b) : null, r.BezugRechnung?.Rechnungsdatum, r.Grund,
             r.Positionen.OrderBy(p => p.Reihenfolge).ThenBy(p => p.Id)
-                .Select(p => new ERechnungZeile(p.Bezeichnung, p.Beschreibung, p.Menge, p.Betrag, p.Von, p.Bis)).ToList());
+                .Select(p => new ERechnungZeile(p.Bezeichnung, p.Beschreibung, p.Menge, p.Betrag, p.Von, p.Bis)).ToList(),
+            r.Kunde.LeitwegId,
+            // XRechnung verlangt eine elektronische Adresse des Käufers: der Ansprechpartner für den
+            // Rechnungsempfang, sonst der Hauptansprechpartner
+            r.Kunde.Ansprechpartner
+                .Where(p => p.Aktiv && !string.IsNullOrWhiteSpace(p.Email)
+                            && (p.Rollen & (Domain.Customers.AnsprechpartnerRolle.Rechnungsempfang | Domain.Customers.AnsprechpartnerRolle.Hauptansprechpartner)) != 0)
+                .OrderByDescending(p => p.Rollen.HasFlag(Domain.Customers.AnsprechpartnerRolle.Rechnungsempfang)).ThenBy(p => p.Id)
+                .Select(p => p.Email).FirstOrDefault());
     }
 
     /// <summary>Belege eines Abos oder eines Kunden, jüngste zuerst — für die Seite des Abos und die Kundenakte.</summary>

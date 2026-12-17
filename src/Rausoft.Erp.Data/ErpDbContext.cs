@@ -139,7 +139,7 @@ public class ErpDbContext(
         {
             e.HasIndex(n => n.Schluessel).IsUnique();
             e.Property(n => n.Schluessel).HasMaxLength(50);
-            e.Property(n => n.Praefix).HasMaxLength(10);
+            e.Property(n => n.Praefix).HasMaxLength(20);
             e.Property(n => n.Format).HasMaxLength(20);
             e.Property(n => n.RowVersion).IsRowVersion();
             // Anonyme Typen, damit die rowversion-Spalte nicht mitgeseedet wird.
@@ -593,6 +593,7 @@ public class ErpDbContext(
             e.Property(k => k.Kundennummer).HasMaxLength(20);
             e.Property(k => k.KundennummerOdooHinweis).HasMaxLength(500);
             e.Property(k => k.UStIdNr).HasMaxLength(20);
+            e.Property(k => k.LeitwegId).HasMaxLength(50);
             e.Property(k => k.Merkmale).HasMaxLength(500);
             e.Property(k => k.Individualentwicklung).HasMaxLength(2000);
             e.Property(k => k.MandantenKennung).HasMaxLength(100);

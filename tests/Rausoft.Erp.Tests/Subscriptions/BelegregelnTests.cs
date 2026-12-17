@@ -108,6 +108,17 @@ public class BelegregelnTests
     }
 
     [Fact]
+    public void Probe_Nummern()
+    {
+        Assert.Equal("Rechnung-2026", Belegregeln.NummernkreisSchluessel(2026));
+        Assert.Equal("PROBE-2027-0001", Belegregeln.NummernPraefix(2027) + 1.ToString(Belegregeln.NummernFormat));
+        Assert.True(Belegregeln.IstProbe(null));
+        Assert.True(Belegregeln.IstProbe(" "));
+        Assert.True(Belegregeln.IstProbe("PROBE-2026-0001"));
+        Assert.False(Belegregeln.IstProbe("RE-2028-0001"));
+    }
+
+    [Fact]
     public void Rest_nach_Gutschriften()
     {
         Assert.Equal(1650m, Belegregeln.Rest(1650m, []));

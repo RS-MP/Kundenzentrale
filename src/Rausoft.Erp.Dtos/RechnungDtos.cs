@@ -20,6 +20,8 @@ public record RechnungZeileAnsicht(
 /// <param name="AngebotId">Rechnung ohne Abo: das bestellte Einmalangebot.</param>
 /// <param name="Belege">Gutschriften und Storno zu dieser Rechnung.</param>
 /// <param name="Rest">Was nach allen Gutschriften netto von der Rechnung übrig ist.</param>
+/// <param name="LeitwegId">Leitweg-ID des Kunden (Behörde) — dann gibt es die Rechnung auch als XRechnung.</param>
+/// <param name="XRechnungFehlt">Nur mit Leitweg-ID: was für die XRechnung fehlt; leer = sie lässt sich holen.</param>
 /// <param name="ERechnungFehlt">Was für die E-Rechnung (ZUGFeRD) fehlt; leer = das PDF trägt das Rechnungs-XML.</param>
 /// <param name="NeuBerechnenMoeglich">Beim Storno lässt sich der Stand davor wiederherstellen — der nächste Lauf rechnet dann neu.</param>
 public record RechnungAnsicht(
@@ -32,7 +34,7 @@ public record RechnungAnsicht(
     string Art = "rechnung", string Sprache = "de", DateTime? FestgeschriebenAm = null, string? FestgeschriebenVon = null,
     string? Grund = null, int? BezugId = null, string? BezugKennung = null, int? AngebotId = null, string? AngebotKennung = null,
     List<RechnungKurz>? Belege = null, bool Storniert = false, decimal Rest = 0, bool NeuBerechnenMoeglich = false,
-    List<string>? ERechnungFehlt = null);
+    List<string>? ERechnungFehlt = null, string? LeitwegId = null, List<string>? XRechnungFehlt = null);
 
 public record RechnungZurueckgehalten(int AboId, string AboNummer, int KundeId, string Kunde, string Grund);
 
