@@ -1,0 +1,279 @@
+@page "/tickets/vorlagen"
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<PageTitle>Antwortvorlagen · Kundenzentrale</PageTitle>
+
+<div class="seitenkopf">
+    <h1>Antwortvorlagen</h1>
+    <span class="untertitel">Texte für Antworten auf Tickets — pflegen können sie alle, die Tickets bearbeiten</span>
+    <span style="flex:1"></span>
+    <button class="knopf" disabled="@_laeuft" @onclick="Neu">+ Neue Vorlage</button>
+    <a class="knopf sekundaer" href="tickets">‹ Alle Tickets</a>
+</div>
+
+@if (_fehler is not null)
+{
+    <div class="fehler">@_fehler</div>
+}
+
+@if (_liste is null)
+{
+    @if (_fehler is null) { <div class="leer-hinweis">Lade Vorlagen …</div> }
+}
+else
+{
+    <div class="ticket-vorlagen">
+        <div class="karte">
+            <div class="karte-kopf"><h2>Vorlagen</h2><span class="neben">@_liste.Count</span></div>
+            @if (_liste.Count == 0)
+            {
+                <div class="leer-hinweis">Noch keine Vorlage. Mit „+ Neue Vorlage“ anlegen — oder im Ticket an einer gesendeten Antwort „Als Vorlage übernehmen“ wählen.</div>
+            }
+            @foreach (var v in _liste)
+            {
+                <a class="ticket-vorlage-zeile @(v.Id == _id ? "an" : "")" href="tickets/vorlagen" @onclick="() => OeffnenAsync(v.Id)" @onclick:preventDefault>
+                    <div>@v.Name</div>
+                    <div class="neben">
+                        geändert @v.GeaendertAm.ToLocalTime().ToString("dd.MM.yyyy")@(v.GeaendertVon is null ? "" : $" von {v.GeaendertVon}")@(v.AusOdoo ? " · aus Odoo" : "")
+                    </div>
+                </a>
+            }
+        </div>
+
+        <div class="karte">
+            @if (!_offen)
+            {
+                <div class="leer-hinweis">Links eine Vorlage wählen oder eine neue anlegen.</div>
+            }
+            else
+            {
+                <div class="karte-kopf">
+                    <h2>@(_id is null ? "Neue Vorlage" : "Vorlage bearbeiten")</h2>
+                    @if (_ausAntwort) { <span class="neben">aus einer gesendeten Antwort — noch nicht gespeichert</span> }
+                </div>
+                <div class="karte-koerper">
+                    @if (_ausAntwort)
+                    {
+                        <div class="zert-hinweis">
+                            Anrede und Signatur sind durch Platzhalter ersetzt, soweit sie zu erkennen waren — steht unten noch ein Name, bitte durch
+                            den Platzhalter „{{Mitarbeiter.Signatur}}“ ersetzen. Dann alles herausnehmen, was nur für diesen einen Kunden galt
+                            (Namen, Nummern, Einzelheiten), einen Namen vergeben und speichern.
+                        </div>
+                    }
+                    <label style="display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--ink2); margin-bottom:12px">Name der Vorlage
+                        <input type="text" @bind="_name" @bind:event="oninput" maxlength="150" placeholder="z. B. Passwort zurücksetzen" disabled="@_laeuft" />
+                    </label>
+                    <div class="ticket-leiste" role="toolbar" aria-label="Formatierung und Platzhalter">
+                        <button type="button" title="Fett (Strg+B)" @onclick='() => FormatAsync("bold")'><b>F</b></button>
+                        <button type="button" title="Kursiv (Strg+I)" @onclick='() => FormatAsync("italic")'><i>K</i></button>
+                        <button type="button" title="Unterstrichen (Strg+U)" @onclick='() => FormatAsync("underline")'><u>U</u></button>
+                        <button type="button" title="Aufzählung" @onclick='() => FormatAsync("insertUnorderedList")'>• Liste</button>
+                        <button type="button" title="Nimmt Schrift, Farbe und Größe vom markierten Text" @onclick='() => FormatAsync("removeFormat")'>Formatierung entfernen</button>
+                        <span class="neben" style="align-self:center; margin-left:8px">Platzhalter:</span>
+                        @foreach (var (name, hilfe) in Platzhalter)
+                        {
+                            <button type="button" title="@hilfe" @onclick="() => PlatzhalterAsync(name)">@name</button>
+                        }
+                    </div>
+                    <iframe @ref="_editor" @key="_editorNr" class="ticket-editor" sandbox="allow-same-origin" referrerpolicy="no-referrer"
+                            title="Text der Vorlage" srcdoc="@TicketRahmen.Schreibfeld(_html, 220)" style="height:360px"></iframe>
+                    <div class="hinweis-klein" style="margin-top:6px">
+                        Platzhalter füllt die Kundenzentrale beim Verwenden: die Anrede aus dem Ansprechpartner, die Signatur mit dem Namen dessen,
+                        der antwortet. Fehlt die Signatur in der Vorlage, kommt sie von selbst ans Ende. Der Text bleibt im Ticket vor dem Senden bearbeitbar.
+                    </div>
+                    <div class="formular-aktionen">
+                        <button class="knopf" disabled="@(_laeuft || string.IsNullOrWhiteSpace(_name))" @onclick="SpeichernAsync">@(_laeuft ? "Speichert …" : "Speichern")</button>
+                        @if (_id is not null)
+                        {
+                            <button class="knopf sekundaer" disabled="@_laeuft" @onclick="LoeschenAsync">@(_loeschenSicher ? "Wirklich löschen?" : "Löschen")</button>
+                        }
+                        <button class="knopf sekundaer klein" disabled="@_laeuft" @onclick="Schliessen">Schließen</button>
+                        @if (_gespeichert) { <span class="status gut">Gespeichert</span> }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Kennung einer gesendeten Antwort („Als Vorlage übernehmen“ im Ticket).</summary>
+    [SupplyParameterFromQuery(Name = "ausNachricht")] public int? AusNachricht { get; set; }
+
+    private static readonly (string Name, string Hilfe)[] Platzhalter =
+    [
+        ("{{Briefanrede}}", "„Sehr geehrte Frau …“ / „Sehr geehrter Herr …“ — ohne Ansprechpartner „Sehr geehrte Damen und Herren“"),
+        ("{{Kunde.Firma}}", "Firmenname des Kunden, dem das Ticket zugeordnet ist"),
+        ("{{Ticket.Nummer}}", "Nummer des Tickets, z. B. T-00042"),
+        ("{{Mitarbeiter.Name}}", "Name dessen, der antwortet"),
+        ("{{Mitarbeiter.Signatur}}", "Name dessen, der antwortet, mit den Support-Angaben darunter"),
+    ];
+
+    private List<TicketVorlageZeile>? _liste;
+    private bool _offen;
+    private bool _ausAntwort;
+    private int? _id;
+    private string _name = "";
+    private string _html = "";
+    private ElementReference _editor;
+    private int _editorNr;
+    private string? _fehler;
+    private bool _laeuft, _gespeichert, _loeschenSicher;
+    private int? _uebernommen;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_liste is null)
+            await ListeLadenAsync();
+        if (AusNachricht is { } nachricht && _uebernommen != nachricht && _liste is not null)
+        {
+            _uebernommen = nachricht;
+            await AusAntwortAsync(nachricht);
+        }
+    }
+
+    private async Task ListeLadenAsync()
+    {
+        try
+        {
+            var antwort = await Http.GetAsync("api/tickets/vorlagen");
+            if (antwort.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                _fehler = "Antwortvorlagen pflegen Personen mit der Rolle Support oder Admin.";
+            else if (!antwort.IsSuccessStatusCode)
+                _fehler = await antwort.Content.ReadAsStringAsync();
+            else
+                _liste = await antwort.Content.ReadFromJsonAsync<List<TicketVorlageZeile>>();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Die Vorlagen konnten nicht geladen werden: {ex.Message}";
+        }
+    }
+
+    private void Zeigen(int? id, string name, string html, bool ausAntwort)
+    {
+        (_id, _name, _html, _ausAntwort) = (id, name, html, ausAntwort);
+        _offen = true;
+        _gespeichert = false;
+        _loeschenSicher = false;
+        _fehler = null;
+        // Neuer Schlüssel = neuer Rahmen mit dem neuen Text
+        _editorNr++;
+    }
+
+    private void Neu() => Zeigen(null, "", "<p>{{Briefanrede}},</p>\n<p><br></p>\n<p>Mit freundlichen Grüßen</p>\n<p>{{Mitarbeiter.Signatur}}</p>", false);
+
+    private void Schliessen()
+    {
+        _offen = false;
+        _ausAntwort = false;
+    }
+
+    private async Task OeffnenAsync(int id)
+    {
+        try
+        {
+            var v = await Http.GetFromJsonAsync<TicketVorlage>($"api/tickets/vorlagen/{id}");
+            if (v is not null)
+                Zeigen(v.Id, v.Name, v.Html, false);
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Die Vorlage konnte nicht geladen werden: {ex.Message}";
+        }
+    }
+
+    private async Task AusAntwortAsync(int nachrichtId)
+    {
+        try
+        {
+            var antwort = await Http.GetAsync($"api/tickets/nachrichten/{nachrichtId}/als-vorlage");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = "Diese Antwort gibt es nicht (mehr).";
+                return;
+            }
+            var v = await antwort.Content.ReadFromJsonAsync<TicketVorlage>();
+            if (v is not null)
+                Zeigen(null, v.Name, v.Html, true);
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Die Antwort konnte nicht geladen werden: {ex.Message}";
+        }
+    }
+
+    private async Task SpeichernAsync()
+    {
+        _laeuft = true;
+        _gespeichert = false;
+        _fehler = null;
+        try
+        {
+            var html = await JS.InvokeAsync<string>("ticketEditor.lesen", _editor);
+            var daten = new TicketVorlageSpeichern(_name, html);
+            var antwort = _id is { } id
+                ? await Http.PutAsJsonAsync($"api/tickets/vorlagen/{id}", daten)
+                : await Http.PostAsJsonAsync("api/tickets/vorlagen", daten);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            if (_id is null)
+                _id = await antwort.Content.ReadFromJsonAsync<int>();
+            if (_ausAntwort)
+            {
+                // Die Adresse zeigt nicht länger auf die Antwort — sonst käme der Entwurf beim Neuladen wieder
+                _ausAntwort = false;
+                Navigation.NavigateTo("tickets/vorlagen", replace: true);
+            }
+            await ListeLadenAsync();
+            _gespeichert = true;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Speichern fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _laeuft = false;
+        }
+    }
+
+    private async Task LoeschenAsync()
+    {
+        if (!_loeschenSicher)
+        {
+            _loeschenSicher = true;
+            return;
+        }
+        _laeuft = true;
+        try
+        {
+            var antwort = await Http.DeleteAsync($"api/tickets/vorlagen/{_id}");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            Schliessen();
+            await ListeLadenAsync();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Löschen fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _laeuft = false;
+            _loeschenSicher = false;
+        }
+    }
+
+    private async Task FormatAsync(string befehl) => await JS.InvokeVoidAsync("ticketEditor.befehl", _editor, befehl);
+
+    private async Task PlatzhalterAsync(string name) => await JS.InvokeVoidAsync("ticketEditor.einfuegen", _editor, name);
+}

@@ -24,6 +24,12 @@ public class Vorgangstyp
     /// <summary>Wird bei jeder Änderung der Schritte hochgezählt; der Vorgang merkt sich, nach welchem Stand er angelegt wurde.</summary>
     public int Stand { get; set; } = 1;
 
+    /// <summary>
+    /// Dieser Vorgang wird von selbst angelegt, wenn ein Abo gekündigt wird oder endet — damit der
+    /// Kunde in der Shared Cloud deaktiviert wird (MP 15.12.2026). Höchstens ein Typ trägt den Haken.
+    /// </summary>
+    public bool BeiAboEnde { get; set; }
+
     public DateTime GeaendertAm { get; set; }
     public int? GeaendertVonId { get; set; }
     public Mitarbeiter? GeaendertVon { get; set; }

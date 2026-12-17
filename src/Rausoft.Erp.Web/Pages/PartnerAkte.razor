@@ -122,9 +122,8 @@ else
                             </div>
                         }
                         <div style="display:flex; gap:6px; margin-top:6px">
-                            <input type="search" style="flex:1" placeholder="Kunde suchen (Name oder Nummer) …"
-                                   @bind="_kundenSuche" @bind:event="oninput" @onkeydown="KundenSucheTasteAsync" />
-                            <button class="knopf sekundaer" @onclick="KundenSuchenAsync">Suchen</button>
+                            <input type="search" style="flex:1" placeholder="Kunde: Name oder Nummer tippen …"
+                                   @bind="_kundenSuche" @bind:event="oninput" @bind:after="KundenTippenAsync" @onkeydown="KundenSucheTasteAsync" />
                         </div>
                         @foreach (var treffer in _suchTreffer)
                         {
@@ -211,14 +210,31 @@ else
             await KundenSuchenAsync();
     }
 
+    private CancellationTokenSource? _kundenWarten;
+
+    /// <summary>Vorschläge schon beim Tippen (MP 15.12.2026): ab zwei Zeichen, kurz abgewartet.</summary>
+    private async Task KundenTippenAsync()
+    {
+        _kundenWarten?.Cancel();
+        var warten = _kundenWarten = new CancellationTokenSource();
+        try { await Task.Delay(250, warten.Token); }
+        catch (TaskCanceledException) { return; }
+        await KundenSuchenAsync();
+    }
+
     private async Task KundenSuchenAsync()
     {
-        _suchTreffer = [];
-        if (_kundenSuche.Trim().Length < 2)
+        var begriff = _kundenSuche.Trim();
+        if (begriff.Length < 2)
+        {
+            _suchTreffer = [];
             return;
+        }
         var ergebnis = await Http.GetFromJsonAsync<SeitenErgebnis<KundeListenEintrag>>(
-            $"api/kunden?suche={Uri.EscapeDataString(_kundenSuche.Trim())}&kategorie=alle&seite=1&proSeite=8");
-        _suchTreffer = ergebnis?.Eintraege ?? [];
+            $"api/kunden?suche={Uri.EscapeDataString(begriff)}&kategorie=alle&seite=1&proSeite=8");
+        // Inzwischen weitergetippt: Die Antwort gehört zu einem alten Begriff
+        if (begriff == _kundenSuche.Trim())
+            _suchTreffer = ergebnis?.Eintraege ?? [];
     }
 
     private async Task KundeVerknuepfenAsync(int? kundeId)

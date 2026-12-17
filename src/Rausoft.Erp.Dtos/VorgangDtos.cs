@@ -113,7 +113,12 @@ public record VorgangAnlegen(
     List<int>? EntfernteSchritte,
     /// <summary>Angekreuzte Bedingungen, z. B. „Schulung bestellt".</summary>
     List<string>? ErfuellteBedingungen,
-    List<ManuellerSchrittAnlegen>? ManuelleSchritte);
+    List<ManuellerSchrittAnlegen>? ManuelleSchritte,
+    /// <summary>
+    /// Verkaufschance, die mit diesem Vorgang als gewonnen abgeschlossen wird (oder schon gewonnen
+    /// ist und noch keinen Vorgang hat).
+    /// </summary>
+    int? VerkaufschanceId = null);
 
 /// <summary>Manueller Schritt beim Anlegen; wartet optional auf einen Vorlagenschritt (Nummer).</summary>
 public record ManuellerSchrittAnlegen(string Titel, int BereichId, int FristTage, int? WartetAufNr, int? ZustaendigId);
@@ -178,7 +183,8 @@ public record VorgangstypDetail(
     string? GeaendertVon,
     int LaufendeVorgaenge,
     List<string> Bedingungen,
-    List<VorgangstypSchrittDaten> Schritte);
+    List<VorgangstypSchrittDaten> Schritte,
+    bool BeiAboEnde = false);
 
 public record VorgangstypSchrittDaten(
     int Nr,
@@ -191,7 +197,7 @@ public record VorgangstypSchrittDaten(
     string? Pflichtfeld,
     string AutoAbhaken);
 
-public record VorgangstypSpeichern(string Name, string? Beschreibung, List<VorgangstypSchrittDaten> Schritte);
+public record VorgangstypSpeichern(string Name, string? Beschreibung, List<VorgangstypSchrittDaten> Schritte, bool BeiAboEnde = false);
 
 public record VorgangstypKopieren(string Name);
 

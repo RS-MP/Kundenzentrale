@@ -1,0 +1,521 @@
+@page "/produktkatalog"
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+@* Produktkatalog: Vorlage wählen, Stufe und Volumen markieren — rechts steht, was aufs Angebot käme,
+   samt der abhängigen „Schulung inkl. Einrichtung“. Gerechnet wird mit der importierten Preisliste
+   (Angebotskatalog in den Dtos); gespeichert wird hier nichts. Nur Vertrieb, Admin, Compliance —
+   ohne die Rolle liefert die API 403. *@
+
+<PageTitle>Produktkatalog · Kundenzentrale</PageTitle>
+
+<div class="seitenkopf">
+    <h1>Produktkatalog</h1>
+    <span class="untertitel">
+        Markieren, was der Kunde bekommen soll — rechts stehen die Positionen fürs Angebot.
+        @if (_p is not null)
+        {
+            <text> Preise aus der <a href="wiki/preisliste">Preisliste</a> Version @_p.Version, Stand @_p.Stand.</text>
+        }
+    </span>
+</div>
+
+@if (_keinZugriff)
+{
+    <div class="karte"><div class="karte-koerper">
+        <div class="leer-hinweis">Den Produktkatalog sehen Vertrieb, Admin und Compliance.</div>
+    </div></div>
+}
+else if (_fehler is not null)
+{
+    <div class="fehler">@_fehler</div>
+}
+else if (!_geladen)
+{
+    <div class="leer-hinweis">Lade Produktkatalog …</div>
+}
+else if (_p is null)
+{
+    <div class="karte"><div class="karte-koerper">
+        <div class="leer-hinweis">
+            Es ist noch keine Preisliste importiert. Der Katalog rechnet mit der Preisliste aus dem
+            <a href="wiki/preisliste">Wiki</a> — dort importiert die Wiki-Redaktion die aktuelle Version.
+        </div>
+    </div></div>
+}
+else
+{
+    var p = _p;
+    var frei = _vorlage == VorlageFrei;
+    var ergebnis = frei ? new KatalogErgebnis([], 0, 0, 0, [], false) : Angebotskatalog.Berechnen(p, Auswahl());
+    var saas = _vorlage == Angebotskatalog.VorlageSaas;
+    var stufe = p.Stufen.FirstOrDefault(s => s.Schluessel == _stufe);
+
+    <div class="kat-raster">
+        <div>
+            <div class="karte">
+                <div class="karte-kopf">Vorlage</div>
+                <div class="karte-koerper">
+                    <div class="chips">
+                        <button class="chip @(saas ? "aktiv" : "")" @onclick="() => VorlageSetzen(Angebotskatalog.VorlageSaas)">@p.Produkt</button>
+                        @if (p.Worldcheck is { Pakete.Count: > 0 })
+                        {
+                            <button class="chip @(_vorlage == Angebotskatalog.VorlageWorldcheck ? "aktiv" : "")" @onclick="() => VorlageSetzen(Angebotskatalog.VorlageWorldcheck)"
+                                    title="Für einen Kunden, der das SaaS schon hat">World-Check allein</button>
+                        }
+                        <button class="chip @(frei ? "aktiv" : "")" @onclick="() => VorlageSetzen(VorlageFrei)"
+                                title="Für Produkte außerhalb der Preisliste, etwa ein altes Produkt — die Positionen tragen Sie von Hand ein">Freies Angebot</button>
+                    </div>
+                </div>
+            </div>
+
+            @if (saas)
+            {
+                <div class="karte">
+                    <div class="karte-kopf">Stufe</div>
+                    <div class="karte-koerper">
+                        <div class="kat-stufen">
+                            @foreach (var s in p.Stufen)
+                            {
+                                var schluessel = s.Schluessel;
+                                <button class="kat-stufe @(_stufe == schluessel ? "gewaehlt" : "")" @onclick="() => StufeSetzen(schluessel)">
+                                    <b>@s.Name</b>
+                                    <span>@VolumenText(s)</span>
+                                    <span>@(s.InklusiveBenutzer is { } b ? $"{b} Benutzer enthalten" : "")</span>
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                @if (stufe is not null)
+                {
+                    <div class="karte">
+                        <div class="karte-kopf">Stammdaten-Volumen <span class="hinweis-klein">bis zu … Stammdaten</span></div>
+                        <div class="karte-koerper">
+                            <div class="chips">
+                                @foreach (var v in Angebotskatalog.VolumenFuer(p, stufe.Schluessel))
+                                {
+                                    var menge = v.Stammdaten;
+                                    <button class="chip gross @(_stammdaten == menge ? "aktiv" : "")" @onclick="() => _stammdaten = menge"><b>@(v.Label ?? menge.ToString("N0"))</b></button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (p.BenutzerStaffel is { } staffel)
+                    {
+                        <div class="karte">
+                            <div class="karte-kopf">Benutzer <span class="hinweis-klein">über die @(stufe.InklusiveBenutzer?.ToString() ?? "in der Stufe") enthaltenen hinaus</span></div>
+                            <div class="karte-koerper">
+                                <div class="kat-zeile">
+                                    <label>Zusätzliche Benutzer
+                                        <input type="number" min="0" max="9999" style="width:90px" disabled="@(_pauschale is not null)"
+                                               value="@_zusatzBenutzer" @onchange="e => _zusatzBenutzer = Zahl(e.Value)" />
+                                    </label>
+                                    @{ var benutzerGesamt = _pauschale is null && _zusatzBenutzer > 0 ? (stufe.InklusiveBenutzer ?? 0) + BisherBenutzer + _zusatzBenutzer : 0; }
+                                    @if (Angebotskatalog.BenutzerStufe(p, benutzerGesamt) is { } bs)
+                                    {
+                                        <span class="neben" style="display:inline" title="Für die Staffel zählen alle Benutzer — auch die enthaltenen@(BisherBenutzer > 0 ? " und die schon gebuchten" : "")">Staffel @bs.Von@(bs.Bis is { } bis ? $"–{bis}" : "+") bei @benutzerGesamt Benutzern gesamt</span>
+                                    }
+                                    @foreach (var pauschale in staffel.Pauschalen ?? [])
+                                    {
+                                        var name = pauschale.Name;
+                                        var passt = pauschale.NurStufe is null || pauschale.NurStufe == stufe.Schluessel;
+                                        <label class="kat-haken" title="@(passt ? "" : "nur in einer anderen Stufe")">
+                                            <input type="checkbox" disabled="@(!passt)" checked="@(_pauschale == name)"
+                                                   @onchange="e => _pauschale = e.Value is true ? name : null" />
+                                            @name
+                                        </label>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    @if (p.Addons.Count > 0)
+                    {
+                        <div class="karte">
+                            <div class="karte-kopf">Add-ons</div>
+                            <div class="karte-koerper kat-liste">
+                                @{ var enthalten = p.Addons.Where(x => Angebotskatalog.Inklusive(p, x, stufe.Schluessel)).ToList(); }
+                                @foreach (var addon in p.Addons.Except(enthalten))
+                                {
+                                    var schluessel = addon.Schluessel;
+                                    var verfuegbar = Angebotskatalog.VerfuegbarAb(p, addon.VerfuegbarAb, stufe.Schluessel);
+                                    <label class="kat-haken @(verfuegbar ? "" : "gesperrt")">
+                                        <input type="checkbox" disabled="@(!verfuegbar)" checked="@_addons.Contains(schluessel)"
+                                               @onchange="e => Umschalten(_addons, schluessel, e.Value is true)" />
+                                        <span>
+                                            @addon.Name
+                                            @if (addon.Sichtbarkeit == "intern") { <span class="pl-intern">intern</span> }
+                                            <span class="neben" style="display:inline">
+                                                @if (!verfuegbar) { <text>erst ab @(p.Stufen.FirstOrDefault(s => s.Schluessel == addon.VerfuegbarAb)?.Name ?? addon.VerfuegbarAb)</text> }
+                                                else if (addon.VerfuegbarkeitHinweis is not null) { <text>@addon.VerfuegbarkeitHinweis</text> }
+                                            </span>
+                                        </span>
+                                    </label>
+                                }
+                                @if (enthalten.Count > 0)
+                                {
+                                    @* Was die Stufe schon mitbringt, muss niemand ankreuzen — es steht nur zur Kenntnis da *@
+                                    <div class="neben" style="margin:4px 0 0">In @stufe.Name schon enthalten: @string.Join(", ", enthalten.Select(x => x.Name))</div>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    @if (p.SanktionslistenPakete is { Pakete.Count: > 0 } pakete)
+                    {
+                        <div class="karte">
+                            <div class="karte-kopf">Sanktionslisten-Pakete <span class="hinweis-klein">zusätzlich zu den @pakete.Standardlisten.Count Standardlisten</span></div>
+                            <div class="karte-koerper kat-liste">
+                                @foreach (var paket in pakete.Pakete)
+                                {
+                                    var schluessel = paket.Schluessel;
+                                    var einzeln = paket.Listen.Count == 0;
+                                    <label class="kat-haken">
+                                        <input type="checkbox" checked="@_pakete.ContainsKey(schluessel)"
+                                               @onchange="e => PaketSetzen(schluessel, e.Value is true)" />
+                                        <span>
+                                            @paket.Name
+                                            <span class="neben" style="display:inline">
+                                                @(paket.Listen.Count > 0 ? string.Join(", ", paket.Listen) : paket.Hinweis)
+                                            </span>
+                                        </span>
+                                        @if (einzeln && _pakete.ContainsKey(schluessel))
+                                        {
+                                            <input type="number" min="1" max="99" style="width:70px; margin-left:auto" title="Anzahl Listen"
+                                                   value="@_pakete[schluessel]" @onchange="e => _pakete[schluessel] = Math.Max(1, Zahl(e.Value))" />
+                                        }
+                                    </label>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+            }
+
+            @if (!frei && p.Worldcheck is { Pakete.Count: > 0 } wc && (!saas || stufe is not null))
+            {
+                var wcVerfuegbar = !saas || Angebotskatalog.VerfuegbarAb(p, wc.VerfuegbarAb, stufe?.Schluessel);
+                <div class="karte">
+                    <div class="karte-kopf">World-Check
+                        @if (!wcVerfuegbar) { <span class="hinweis-klein">erst ab @(p.Stufen.FirstOrDefault(s => s.Schluessel == wc.VerfuegbarAb)?.Name ?? wc.VerfuegbarAb)</span> }
+                    </div>
+                    @if (wcVerfuegbar)
+                    {
+                        <div class="karte-koerper">
+                            <div class="chips">
+                                @if (saas)
+                                {
+                                    <button class="chip gross @(_wcPaket is null ? "aktiv" : "")" @onclick="() => WcSetzen(null)">ohne</button>
+                                }
+                                @foreach (var paket in wc.Pakete)
+                                {
+                                    var schluessel = paket.Schluessel;
+                                    <button class="chip gross @(_wcPaket == schluessel ? "aktiv" : "")" @onclick="() => WcSetzen(schluessel)"><b>@paket.Name</b></button>
+                                }
+                            </div>
+                            @if (wc.Pakete.FirstOrDefault(x => x.Schluessel == _wcPaket) is { } gewaehlt)
+                            {
+                                <div class="neben" style="margin:12px 0 6px">Stammdaten, die gegen World-Check geprüft werden — bis zu …</div>
+                                <div class="chips">
+                                    @foreach (var s in gewaehlt.Staffel)
+                                    {
+                                        var menge = s.Stammdaten;
+                                        <button class="chip gross @(_wcStammdaten == menge ? "aktiv" : "")" @onclick="() => _wcStammdaten = menge"><b>@menge.ToString("N0")</b></button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <aside class="karte kat-ergebnis" aria-live="polite">
+            <div class="karte-kopf">@(_abo is null ? "Das käme aufs Angebot" : "Das käme zum Abo dazu")</div>
+            <div class="karte-koerper">
+                @if (_abo is not null)
+                {
+                    <div class="kat-hinweis">
+                        <b>Erweiterung (Upsell)</b> zu <a href="abos/@_abo.Id">Abo @_abo.Nummer</a> von @_abo.Kunde: Markieren Sie nur, was dazukommt.
+                        Im Angebot wird anteilig nach Monaten bis zur Verlängerung@(_abo.NaechsteVerlaengerung is { } termin ? $" am {termin:dd.MM.yyyy}" : "") gerechnet;
+                        @if (BisherGrund is not null)
+                        {
+                            <text>Stufe und Volumen zeigen, was der Kunde hat. <b>Markieren Sie ein anderes Volumen oder eine andere Stufe, wird daraus ein Wechsel</b> — das Angebot zieht das Bisherige ab. Zusätzliche Benutzer: nur die neuen eintragen.</text>
+                        }
+                        else
+                        {
+                            <text>Bitte die Stufe markieren, die der Kunde hat — Grundprodukt und Schulung kommen nicht noch einmal aufs Angebot. Einen Wechsel von Stufe oder Volumen tragen Sie bei einem Abo aus Odoo im Angebot von Hand ein.</text>
+                        }
+                    </div>
+                }
+                @foreach (var hinweis in ergebnis.Hinweise)
+                {
+                    <div class="kat-hinweis">@hinweis</div>
+                }
+                @if (ergebnis.Positionen.Count > 0)
+                {
+                    <table class="liste kat-positionen">
+                        <thead><tr><th>Position</th><th class="kat-zahl">Menge</th><th class="kat-zahl">Einzelpreis</th><th class="kat-zahl">Gesamt</th></tr></thead>
+                        <tbody>
+                            @foreach (var art in new[] { KatalogAbrechnung.Monatlich, KatalogAbrechnung.Einmalig })
+                            {
+                                var zeilen = ergebnis.Positionen.Where(x => x.Abrechnung == art).ToList();
+                                if (zeilen.Count == 0) { continue; }
+                                <tr class="kat-gruppe"><td colspan="4">@(art == KatalogAbrechnung.Monatlich ? "Laufend, je Monat" : "Einmalig")</td></tr>
+                                @foreach (var pos in zeilen)
+                                {
+                                    <tr title="@pos.Schluessel">
+                                        <td>
+                                            @pos.Bezeichnung
+                                            @if (pos.Abhaengig) { <span class="pill ruhig" title="Folgt aus der Auswahl — muss nicht eigens markiert werden">automatisch</span> }
+                                            @if (pos.Zusatz is not null) { <div class="neben">@pos.Zusatz</div> }
+                                        </td>
+                                        <td class="kat-zahl">@pos.Menge.ToString("0.##")</td>
+                                        <td class="kat-zahl">@(pos.Einzelpreis is { } preis ? Eur(preis) : pos.PreisText)</td>
+                                        <td class="kat-zahl">@(pos.Gesamt is { } gesamt ? Eur(gesamt) : "—")</td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                    <div class="kat-summen">
+                        <div><span>Laufend je Monat</span><b>@Eur(ergebnis.SummeMonat)</b></div>
+                        <div><span>Laufend je Jahr</span><b>@Eur(ergebnis.SummeJahr)</b></div>
+                        <div><span>Einmalig</span><b>@Eur(ergebnis.SummeEinmalig)</b></div>
+                    </div>
+                    @if (ergebnis.OhneFestenPreis)
+                    {
+                        <div class="kat-hinweis">Mindestens eine Position hat keinen festen Preis — die Summen sind unvollständig.</div>
+                    }
+                    <div class="neben" style="margin-top:10px">@(p.Konditionen ?? "Netto, zzgl. MwSt.")</div>
+                }
+                else if (frei)
+                {
+                    <div class="neben">Ein freies Angebot beginnt ohne Positionen. Sie tragen sie im Angebot von Hand ein — mit eigenem Text, eigenem Preis, je Monat oder je Jahr.</div>
+                }
+                else if (ergebnis.Hinweise.Count == 0)
+                {
+                    <div class="leer-hinweis">Noch nichts markiert.</div>
+                }
+                @if (_darfAnlegen)
+                {
+                    <div class="kat-anlegen">
+                        <b>@(_abo is null ? "Als Angebot anlegen" : "Als Erweiterung anlegen")</b>
+                        @if (_abo is null && _kundeName is not null && _kundeId == KundeParam)
+                        {
+                            <div class="pl-kunde-gewaehlt"><strong>@_kundeName</strong> <a class="knopf sekundaer klein" href="kunden/@KundeParam">Zurück zur Akte</a></div>
+                        }
+                        else if (_abo is null)
+                        {
+                            <KundeWahl @bind-KundeId="_kundeId" />
+                        }
+                        else
+                        {
+                            <div class="pl-kunde-gewaehlt"><strong>@_abo.Kunde</strong> <a class="knopf sekundaer klein" href="abos/@_abo.Id">Zurück zum Abo</a></div>
+                        }
+                        <label class="kat-haken" title="Englisch nimmt die Bezeichnungen aus der Übersetzung der Preisliste im Wiki">
+                            Sprache des Angebots
+                            <select @bind="_sprache">
+                                <option value="de">Deutsch</option>
+                                <option value="en">Englisch</option>
+                            </select>
+                        </label>
+                        @if (_anlegenFehler is not null)
+                        {
+                            <div class="fehler" style="margin:0">@_anlegenFehler</div>
+                        }
+                        <button class="knopf" disabled="@(_legtAn || _kundeId is null || (!frei && ergebnis.Positionen.Count == 0))" @onclick="AnlegenAsync">
+                            @(_legtAn ? "Legt an …" : _abo is null ? "Angebot anlegen" : "Erweiterung anlegen")
+                        </button>
+                        <span class="neben">Im Angebot lassen sich danach alle Texte, Mengen und Preise ändern — auch der Betrag der Schulung.</span>
+                    </div>
+                }
+            </div>
+        </aside>
+    </div>
+}
+
+@code {
+    private PreislisteDaten? _p;
+    private bool _geladen;
+    private bool _keinZugriff;
+    private string? _fehler;
+
+    /// <summary>Ohne Katalog: Das Angebot beginnt leer, die Positionen kommen von Hand.</summary>
+    private const string VorlageFrei = "frei";
+
+    private bool _darfAnlegen, _legtAn;
+    private int? _kundeId;
+
+    /// <summary>Aufruf vom Abo aus („Erweiterung anbieten“): Das Angebot wird eine Erweiterung zu diesem Abo.</summary>
+    [SupplyParameterFromQuery(Name = "abo")] public int? AboParam { get; set; }
+
+    /// <summary>Aufruf aus der Kundenakte („Neues Angebot“): Der Kunde steht schon fest.</summary>
+    [SupplyParameterFromQuery(Name = "kunde")] public int? KundeParam { get; set; }
+    private string? _kundeName;
+    private AboDetail? _abo;
+
+    /// <summary>Was der Kunde heute hat — aus den Katalog-Schlüsseln seines Abos; ein Abo aus Odoo kennt sie nicht.</summary>
+    private string? BisherGrund => _abo?.Positionen.FirstOrDefault(x => x.GiltHeute && x.KatalogSchluessel?.StartsWith("saas.") == true)?.KatalogSchluessel;
+    private int BisherBenutzer => (int)(_abo?.Positionen.Where(x => x.GiltHeute && x.KatalogSchluessel == "benutzer").Sum(x => x.Menge) ?? 0);
+    private string? _anlegenFehler;
+    private string _sprache = "de";
+
+    private string _vorlage = Angebotskatalog.VorlageSaas;
+    private string? _stufe;
+    private long? _stammdaten;
+    private int _zusatzBenutzer;
+    private string? _pauschale;
+    private readonly HashSet<string> _addons = [];
+    private readonly Dictionary<string, int> _pakete = [];
+    private string? _wcPaket;
+    private long? _wcStammdaten;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var antwort = await Http.GetAsync("api/katalog");
+            if (antwort.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                _keinZugriff = true;
+            else if (!antwort.IsSuccessStatusCode)
+                _fehler = "Der Produktkatalog konnte nicht geladen werden.";
+            else
+                _p = (await antwort.Content.ReadFromJsonAsync<KatalogAnsicht>())?.Daten;
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Der Produktkatalog konnte nicht geladen werden.";
+        }
+        _geladen = true;
+        try { _darfAnlegen = (await Http.GetFromJsonAsync<AngebotZugang>("api/eigene-angebote-zugang"))?.DarfSchreiben == true; }
+        catch { _darfAnlegen = false; /* ohne Antwort kein Knopf — die API sperrt unabhängig davon */ }
+        if (AboParam is null && KundeParam is { } kundeId)
+        {
+            try
+            {
+                _kundeName = (await Http.GetFromJsonAsync<KundeDetail>($"api/kunden/{kundeId}"))?.Firmenname;
+                if (_kundeName is not null)
+                    _kundeId = kundeId;
+            }
+            catch (HttpRequestException) { _kundeName = null; /* dann wählt man den Kunden wie sonst */ }
+        }
+        if (AboParam is { } aboId)
+        {
+            try
+            {
+                _abo = await Http.GetFromJsonAsync<AboDetail>($"api/abos/{aboId}");
+                _kundeId = _abo?.KundeId;
+                // Was der Kunde hat, steht in den Katalog-Schlüsseln seines Abos („saas.professional.5000“) — ein Abo aus Odoo kennt sie nicht
+                if (BisherGrund?.Split('.') is { Length: 3 } teile)
+                {
+                    _stufe = teile[1];
+                    _stammdaten = long.TryParse(teile[2], out var menge) ? menge : null;
+                }
+            }
+            catch (HttpRequestException) { _abo = null; /* ohne Abo bleibt es ein neues Angebot */ }
+        }
+    }
+
+    private async Task AnlegenAsync()
+    {
+        if (_kundeId is not { } kunde)
+            return;
+        _anlegenFehler = null;
+        _legtAn = true;
+        try
+        {
+            var antwort = await Http.PostAsJsonAsync("api/eigene-angebote",
+                new AngebotAnlegen(kunde, null, _vorlage == VorlageFrei ? null : Auswahl(), _sprache,
+                    _abo is null ? "neu" : "erweiterung", _abo?.Id));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _anlegenFehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            Navigation.NavigateTo($"angebote/eigene/{await antwort.Content.ReadFromJsonAsync<int>()}");
+        }
+        catch (HttpRequestException)
+        {
+            _anlegenFehler = "Das Angebot konnte nicht angelegt werden.";
+        }
+        finally
+        {
+            _legtAn = false;
+        }
+    }
+
+    private KatalogAuswahl Auswahl() => new()
+    {
+        Vorlage = _vorlage,
+        Stufe = _stufe,
+        Stammdaten = _stammdaten,
+        ZusatzBenutzer = _zusatzBenutzer,
+        BenutzerPauschale = _pauschale,
+        Addons = [.. _addons],
+        Pakete = _pakete.Select(x => new KatalogPaketWahl(x.Key, x.Value)).ToList(),
+        WorldcheckPaket = _wcPaket,
+        WorldcheckStammdaten = _wcStammdaten,
+        NurZusatz = _abo is not null,
+        BisherGrund = BisherGrund,
+        BisherBenutzer = BisherBenutzer,
+    };
+
+    private void VorlageSetzen(string vorlage)
+    {
+        _vorlage = vorlage;
+    }
+
+    /// <summary>Stufe wechseln: Was es in der neuen Stufe nicht gibt, fällt aus der Auswahl — sonst stünde es unsichtbar weiter drin.</summary>
+    private void StufeSetzen(string stufe)
+    {
+        _stufe = stufe;
+        if (_p is not { } p)
+            return;
+        if (_stammdaten is { } menge && Angebotskatalog.VolumenFuer(p, stufe).All(v => v.Stammdaten != menge))
+            _stammdaten = null;
+        _addons.RemoveWhere(a => p.Addons.FirstOrDefault(x => x.Schluessel == a) is not { } addon
+            || !Angebotskatalog.VerfuegbarAb(p, addon.VerfuegbarAb, stufe) || Angebotskatalog.Inklusive(p, addon, stufe));
+        if (_pauschale is not null && p.BenutzerStaffel?.Pauschalen?.FirstOrDefault(x => x.Name == _pauschale) is { NurStufe: { } nur } && nur != stufe)
+            _pauschale = null;
+        if (!Angebotskatalog.VerfuegbarAb(p, p.Worldcheck?.VerfuegbarAb, stufe))
+            WcSetzen(null);
+    }
+
+    private void WcWaehlen(string paket, long stammdaten)
+    {
+        _wcPaket = paket;
+        _wcStammdaten = stammdaten;
+    }
+
+    private void WcSetzen(string? paket)
+    {
+        if (_wcPaket != paket)
+            _wcStammdaten = null;
+        _wcPaket = paket;
+    }
+
+    private void PaketSetzen(string schluessel, bool an)
+    {
+        if (an) _pakete.TryAdd(schluessel, 1);
+        else _pakete.Remove(schluessel);
+    }
+
+    private static void Umschalten(HashSet<string> menge, string schluessel, bool an)
+    {
+        if (an) menge.Add(schluessel);
+        else menge.Remove(schluessel);
+    }
+
+    private static int Zahl(object? wert) => int.TryParse(wert?.ToString(), out var zahl) ? Math.Clamp(zahl, 0, 9999) : 0;
+
+    private static string VolumenText(PreislisteStufe s) =>
+        s.VolumenHinweis ?? (s.VolumenVon is { } von && s.VolumenBis is { } bis ? $"{von:N0} bis {bis:N0} Stammdaten"
+            : s.VolumenVon is { } ab ? $"ab {ab:N0} Stammdaten" : "");
+
+    private static string Eur(decimal betrag) => betrag.ToString("N2") + " €";
+}

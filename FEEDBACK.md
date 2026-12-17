@@ -887,6 +887,49 @@ Nebenbei behoben: Die Umschalter „je Kunde / einzeln“ zeigten nicht, welche 
 
 Status: umgesetzt · im Testsystem (04.12.2026, Stand 10:12 Uhr) · offen: Rückmeldung MP
 
+### Nr. 31 · Abo, Kundenakte und Lizenzen — Punkte von MP zum Testbetrieb (2026-12-15, MP)
+
+Gesammelt am Abend nach dem ersten Durchsehen; **noch nichts davon umgesetzt** — MP
+liest erst alles durch, weiter am 16.12.2026.
+
+1. **Im Abo ist nicht zu sehen, zu welchem Kunden es gehört.** Der Kunde steht bisher
+   nur klein und grau in der Unterzeile der Überschrift („für … (Kundennummer)“). Er
+   gehört deutlich nach oben — Name, Kundennummer, Sprung in die Akte.
+2. **Lizenzen und Abos sind dasselbe.** Der Kunde hat eine Lizenz „Professional SaaS
+   15.000“ — das ist sein Abo. Mit dem neuen Block „Angebote, Abos & Rechnungen“ steht
+   es in der Akte jetzt zweimal: dort und unter „Betrieb & Lizenzen“.
+   Dazu die Altkunden: **Wartungsvertrag und Sanktionslisten-Abo** plus eine
+   **Kauflizenz** (z. B. GRID oder PLUS) — die Kauflizenz ist kein Abo, gehört aber zu
+   den Lizenzen.
+3. **Später wird alles bei „Lizenzen“ zusammengefasst.** Bis dahin muss deutlicher
+   sichtbar sein, dass die neue Anzeige **nur für den Testbetrieb** ist — sonst sieht es
+   „extrem unübersichtlich“ aus.
+4. **Die rechte Spalte der Akte ist zu lang**, wenn alles offen ist — Beispiel Kunde
+   4393.
+
+5. **Deckblatt des Angebots-PDF:** Hat das Angebot nur monatliche Beträge, füllt der
+   schwarze Kasten „Monatlich“ die ganze Breite — „das sieht nicht schön aus“. Es sollen
+   **immer beide Kästen** dastehen, „Einmalig“ und „Monatlich“ (der leere dann mit 0,00 €).
+   Heute so gebaut in `AngebotPdf.Deckblatt` (ein Kasten über die ganze Breite, wenn eine
+   Art fehlt). Gilt sinngemäß auch für ein reines Einmalangebot.
+
+**Entschieden von MP (15.12.2026):** Die alten Kauflizenzen (samt Wartungsverträgen usw.)
+kommen **aus Odoo**. **Neue Kauflizenzen werden nicht mehr verkauft** — im Katalog und im
+Angebot braucht es dafür nichts; Kauflizenzen sind reiner Bestand der Altkunden.
+Nachsatz von MP: Es kann sein, dass ein Kunde irgendwann „unbedingt die Lizenz kaufen
+will“ — der Verkauf im Ausnahmefall darf also nicht verbaut sein. Heute geht das über das
+„Freie Angebot“ mit einmaliger Position; es fehlt die Kauflizenz als eigene Sache im
+späteren Block „Lizenzen“ (ohne Laufzeit, kein Abo).
+Geklärt außerdem: „Betrieb & Lizenzen“ zeigt heute schon die Positionen des Odoo-Abos —
+Lizenz und Abo sind dasselbe; das eigene Abo ist das künftige Modell, nur die Probe-Abos
+und der zweite Block in der Akte sind Testbetrieb. Offen: An welcher Stelle in Odoo steht
+die Kauflizenz selbst (Position im Wartungs-Abo oder alter Einmalauftrag)? Der Import
+holt bisher nur Abos.
+
+Offen für das Gespräch: Wie sieht „Lizenzen“ am Ende aus (Abo-Lizenzen und Kauflizenzen
+in einem Block)? Soll der Testblock standardmäßig zugeklappt sein, eine eigene Seite
+bekommen oder nur ein Link in der Akte sein?
+
 ## Backlog (Aufgaben beim Nutzer / für später)
 
 - **Entra + IIS:** Klick-Anleitung liegt in `DEPLOYMENT.md` — sobald die

@@ -104,9 +104,12 @@ else
     @* ---------- Neuerungen: was hat sich geändert, wer hat es gelesen ---------- *@
     <WikiNeuerungen @key="_neuerungenSchluessel" Thema="preisliste" DarfBearbeiten="@_ansicht.DarfBearbeiten" />
 
+    @* ---------- Englische Übersetzung der Kundentexte (für englische Angebote) ---------- *@
+    <PreislisteUebersetzung @key="@($"uebersetzung-{_neuerungenSchluessel}")" />
+
     @if (_ansicht.Daten is { } p)
     {
-        var vorhanden = StandardAbschnitte.Where(a => Abschnitt(a.Schluessel, p, false) is not null).Select(a => a.Schluessel).ToHashSet();
+        var vorhanden =StandardAbschnitte.Where(a => Abschnitt(a.Schluessel, p, false) is not null).Select(a => a.Schluessel).ToHashSet();
 
         @* ---------- Automatischer Vergleich mit der Vorversion ---------- *@
         @if (_ansicht.Vergleich is { } vergleich)

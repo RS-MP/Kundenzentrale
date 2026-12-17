@@ -102,4 +102,29 @@ public static class EinstellungsSchluessel
     public const string ZahlungenLetzterLauf = "Zahlungen.LetzterLauf";
     /// <summary>Wann die Zahlungslage für die Warnung in der Akte zuletzt mit Odoo abgeglichen wurde (ISO-Zeitpunkt, automatisch).</summary>
     public const string ZahlungenLetzterLageAbgleich = "Zahlungen.LetzterLageAbgleich";
+
+    // Ticketsystem: Support-Postfach (IMAP/SMTP) — Passwort liegt als Geheimnis (Tickets.Passwort);
+    // gepflegt über Administration → Ticket-Postfach, die Zeilen entstehen beim ersten Speichern
+    public const string TicketsPraefix = "Tickets.";
+    public const string TicketsImapHost = "Tickets.ImapHost";
+    public const string TicketsImapPort = "Tickets.ImapPort";
+    public const string TicketsSmtpHost = "Tickets.SmtpHost";
+    public const string TicketsSmtpPort = "Tickets.SmtpPort";
+    public const string TicketsBenutzer = "Tickets.Benutzer";
+    /// <summary>Adresse, unter der Antworten hinausgehen (z. B. support@idprove.de).</summary>
+    public const string TicketsAdresse = "Tickets.Adresse";
+    public const string TicketsAbsenderName = "Tickets.AbsenderName";
+    /// <summary>Allgemeine Support-Angaben (HTML, gesäubert) unter dem Namen des Mitarbeiters.</summary>
+    public const string TicketsSignaturHtml = "Tickets.SignaturHtml";
+    /// <summary>IMAP-Ordner, in den eingelesene Mails verschoben werden.</summary>
+    public const string TicketsOrdnerVerarbeitet = "Tickets.OrdnerVerarbeitet";
+    /// <summary>„Ja“ = das Postfach wird im Hintergrund abgerufen (nur Produktivsystem).</summary>
+    public const string TicketsAbrufAktiv = "Tickets.AbrufAktiv";
+    /// <summary>„Ja“ = Antworten gehen an den Kunden; sonst Probebetrieb (an den Mitarbeiter selbst).</summary>
+    public const string TicketsAntwortenFreigegeben = "Tickets.AntwortenFreigegeben";
+    public const string TicketsLetzterAbruf = "Tickets.LetzterAbruf";
+    public const string TicketsLetzterFehler = "Tickets.LetzterFehler";
+    /// <summary>Mails erledigter Tickets so viele Tage nach „Erledigt“ aus dem Postfach löschen; 0 = nie. Ohne Wert 30 (MP 09.12.2026).</summary>
+    public const string TicketsAufraeumTage = "Tickets.AufraeumTage";
+    public const string TicketsLetztesAufraeumen = "Tickets.LetztesAufraeumen";
 }

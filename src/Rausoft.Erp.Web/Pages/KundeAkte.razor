@@ -256,6 +256,8 @@ else
                     <button type="button" class="link" @onclick="AnsichtStandardAsync">Standard wiederherstellen</button>
                 }
             </div>
+            @* Eigene Angebote, Abos und Rechnungen (mit Preisen — nur für Vertrieb, Admin, Compliance, Buchhaltung) stehen über „Betrieb & Lizenzen“ *@
+            <AkteVerkauf KundeId="Id" Stil="@($"order:{Platz("abo")}; margin-bottom:12px")" />
             <details class="gruppe" id="akte-abo" open="@Offen("abo")" style="order:@Platz("abo")">
                 <summary @onclick='() => AnsichtAendernAsync(("abo", "klappen"))' @onclick:preventDefault>Betrieb &amp; Lizenzen<span class="zahl">@((_abos?.Count ?? 0) == 0 ? "kein Abo" : $"{_laufendeAbos.Count} Abo{(_laufendeAbos.Count == 1 ? "" : "s")}{AngeboteZusatz()}")</span>@BlockSteuer("abo")</summary>
                 <div class="gruppe-inhalt">

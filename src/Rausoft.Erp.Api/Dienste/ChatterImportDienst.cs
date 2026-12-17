@@ -29,11 +29,17 @@ public class ChatterImportDienst(
     public const string ModusAnfragenImport = "anfragen-import";
     /// <summary>Prüft, über welche Felder Odoo den Mahnstatus hergibt (nur lesen, ohne Kundennamen und Beträge).</summary>
     public const string ModusMahn = "mahn";
+    /// <summary>Produktstamm aus Odoo mit Auswahlwerten und Verwendung (nur lesen, ohne Preise und Kundennamen).</summary>
+    public const string ModusProdukte = "produkte";
     /// <summary>
     /// Kontakte-Import als Probelauf (nur lesen, nichts speichern): zeigt vorab, welche Kunden als
     /// Unterkontakt ins Archiv gingen und welche Kundennummern sich änderten.
     /// </summary>
     public const string ModusKontakteProbe = "kontakte-probe";
+    /// <summary>Offene Verkaufschancen aus Odoo in die Pipeline übernehmen — Probelauf (nur lesen, nichts speichern).</summary>
+    public const string ModusChancenProbe = "chancen-probe";
+    /// <summary>Offene Verkaufschancen aus Odoo in die Pipeline übernehmen (Odoo nur lesen).</summary>
+    public const string ModusChancenImport = "chancen-import";
 
     private readonly object _sperre = new();
     private Puffer _bericht = new();
@@ -84,12 +90,20 @@ public class ChatterImportDienst(
                 case ModusMahn:
                     await new MahnAnalyse(odoo, ausgabe: aus).AusfuehrenAsync();
                     break;
+                case ModusProdukte:
+                    await new ProduktAnalyse(odoo, ausgabe: aus).AusfuehrenAsync();
+                    break;
                 case ModusKontakteProbe:
                     await new OdooImporter(odoo, dryRun: true, verbindung, ausgabe: aus).AusfuehrenAsync();
                     break;
                 case ModusAnfragenProbe:
                 case ModusAnfragenImport:
                     await new AnfragenImporter(odoo, dryRun: modus == ModusAnfragenProbe,
+                        verbindung: verbindung, ausgabe: aus).AusfuehrenAsync();
+                    break;
+                case ModusChancenProbe:
+                case ModusChancenImport:
+                    await new VerkaufschancenImporter(odoo, dryRun: modus == ModusChancenProbe,
                         verbindung: verbindung, ausgabe: aus).AusfuehrenAsync();
                     break;
                 case ModusDryRun:

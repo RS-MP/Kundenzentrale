@@ -7,6 +7,7 @@ using Rausoft.Erp.Domain.Margen;
 using Rausoft.Erp.Domain.Servers;
 using Rausoft.Erp.Domain.Shared;
 using Rausoft.Erp.Domain.Subscriptions;
+using Rausoft.Erp.Domain.Tickets;
 using Rausoft.Erp.Domain.Vorgaenge;
 using Rausoft.Erp.Domain.Wiki;
 using Rausoft.Erp.Domain.Zahlungen;
@@ -43,6 +44,9 @@ public class ErpDbContext(
     public DbSet<Textbaustein> Textbausteine => Set<Textbaustein>();
     public DbSet<TextbausteinAnhang> TextbausteinAnhaenge => Set<TextbausteinAnhang>();
     public DbSet<Ausgangsmail> Ausgangsmails => Set<Ausgangsmail>();
+    public DbSet<Ticket> Tickets => Set<Ticket>();
+    public DbSet<TicketNachricht> TicketNachrichten => Set<TicketNachricht>();
+    public DbSet<TicketAnhang> TicketAnhaenge => Set<TicketAnhang>();
     public DbSet<Bankumsatz> Bankumsaetze => Set<Bankumsatz>();
     public DbSet<AusgeblendeterZahler> AusgeblendeteZahler => Set<AusgeblendeterZahler>();
     public DbSet<Zahlungslage> Zahlungslagen => Set<Zahlungslage>();
@@ -57,6 +61,14 @@ public class ErpDbContext(
     public DbSet<KundenHinweis> KundenHinweise => Set<KundenHinweis>();
     public DbSet<Anfrage> Anfragen => Set<Anfrage>();
     public DbSet<AnfrageOdooAnlage> AnfrageOdooAnlagen => Set<AnfrageOdooAnlage>();
+
+    // Vertrieb (Pipeline)
+    public DbSet<Domain.Vertrieb.Verkaufschance> Verkaufschancen => Set<Domain.Vertrieb.Verkaufschance>();
+    public DbSet<Domain.Vertrieb.VerkaufsStufe> VerkaufsStufen => Set<Domain.Vertrieb.VerkaufsStufe>();
+    public DbSet<Domain.Vertrieb.VerkaufschanceEreignis> VerkaufschanceEreignisse => Set<Domain.Vertrieb.VerkaufschanceEreignis>();
+    public DbSet<Domain.Wiki.PreislistenUebersetzung> PreislistenUebersetzungen => Set<Domain.Wiki.PreislistenUebersetzung>();
+    public DbSet<Domain.Vertrieb.Angebot> Angebote => Set<Domain.Vertrieb.Angebot>();
+    public DbSet<Domain.Vertrieb.AngebotPosition> AngebotPositionen => Set<Domain.Vertrieb.AngebotPosition>();
 
     // Verträge
     public DbSet<Vertrag> Vertraege => Set<Vertrag>();
@@ -84,6 +96,10 @@ public class ErpDbContext(
     // Abos
     public DbSet<Abo> Abos => Set<Abo>();
     public DbSet<AboPosition> AboPositionen => Set<AboPosition>();
+    public DbSet<AboProtokoll> AboProtokolle => Set<AboProtokoll>();
+    public DbSet<Rechnungslauf> Rechnungslaeufe => Set<Rechnungslauf>();
+    public DbSet<Rechnung> Rechnungen => Set<Rechnung>();
+    public DbSet<RechnungPosition> RechnungPositionen => Set<RechnungPosition>();
 
     // Server & Geheimnisse
     public DbSet<Domain.Servers.Server> Server => Set<Domain.Servers.Server>();
@@ -203,6 +219,89 @@ public class ErpDbContext(
             e.HasOne(a => a.WartetAuf).WithMany().HasForeignKey(a => a.WartetAufId).OnDelete(DeleteBehavior.NoAction);
             // Beim Löschen eines Vertrags löst der Vertrags-Controller die Zuordnung selbst (kein zweiter Kaskadenweg über den Kunden)
             e.HasOne(a => a.Vertrag).WithMany().HasForeignKey(a => a.VertragId).OnDelete(DeleteBehavior.NoAction);
+            // Beim Löschen einer Verkaufschance löst der Controller die Zuordnung selbst
+            e.HasOne(a => a.Verkaufschance).WithMany().HasForeignKey(a => a.VerkaufschanceId).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(a => a.VerkaufschanceId).HasFilter("[VerkaufschanceId] IS NOT NULL");
+            e.HasIndex(a => a.AbgeloestOdooId).HasFilter("[AbgeloestOdooId] IS NOT NULL");
+        });
+
+        // --- Vertrieb: Pipeline ------------------------------------------------
+        modelBuilder.Entity<Domain.Vertrieb.VerkaufsStufe>(e =>
+        {
+            e.Property(s => s.Name).HasMaxLength(100);
+            e.HasIndex(s => s.OdooId).IsUnique().HasFilter("[OdooId] IS NOT NULL");
+        });
+
+        modelBuilder.Entity<Domain.Vertrieb.Verkaufschance>(e =>
+        {
+            e.Property(c => c.Titel).HasMaxLength(300);
+            e.Property(c => c.Firma).HasMaxLength(300);
+            e.Property(c => c.Kontakt).HasMaxLength(200);
+            e.Property(c => c.Email).HasMaxLength(320);
+            e.Property(c => c.Telefon).HasMaxLength(50);
+            e.Property(c => c.VerkaeuferName).HasMaxLength(200);
+            e.Property(c => c.VerlustGrund).HasMaxLength(300);
+            e.Property(c => c.ZurueckgestelltGrund).HasMaxLength(300);
+            e.Property(c => c.Notiz).HasColumnType("nvarchar(max)");
+            e.Property(c => c.RowVersion).IsRowVersion();
+            e.HasIndex(c => new { c.Status, c.StufeId });
+            e.HasIndex(c => c.KundeId);
+            e.HasIndex(c => c.OdooLeadId).IsUnique().HasFilter("[OdooLeadId] IS NOT NULL");
+            e.HasIndex(c => c.AnfrageId).IsUnique().HasFilter("[AnfrageId] IS NOT NULL");
+            e.HasOne(c => c.Kunde).WithMany().HasForeignKey(c => c.KundeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(c => c.Stufe).WithMany().HasForeignKey(c => c.StufeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(c => c.Verkaeufer).WithMany().HasForeignKey(c => c.VerkaeuferId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(c => c.ErstelltVon).WithMany().HasForeignKey(c => c.ErstelltVonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(c => c.Anfrage).WithMany().HasForeignKey(c => c.AnfrageId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(c => c.Vorgang).WithMany().HasForeignKey(c => c.VorgangId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Domain.Wiki.PreislistenUebersetzung>(e =>
+        {
+            e.Property(u => u.Schluessel).HasMaxLength(64).IsUnicode(false);
+            e.Property(u => u.Deutsch).HasColumnType("nvarchar(max)");
+            e.Property(u => u.Englisch).HasColumnType("nvarchar(max)");
+            e.HasIndex(u => u.Schluessel).IsUnique();
+            e.HasOne(u => u.GeaendertVon).WithMany().HasForeignKey(u => u.GeaendertVonId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Domain.Vertrieb.Angebot>(e =>
+        {
+            e.Property(a => a.Nummer).HasMaxLength(30);
+            e.Property(a => a.Sprache).HasMaxLength(5);
+            e.Property(a => a.Kundenreferenz).HasMaxLength(100);
+            e.Property(a => a.Bestellnummer).HasMaxLength(100);
+            e.Property(a => a.Text).HasColumnType("nvarchar(max)");
+            e.Property(a => a.RowVersion).IsRowVersion();
+            e.HasIndex(a => a.KundeId);
+            e.HasIndex(a => a.Nummer).IsUnique().HasFilter("[Nummer] IS NOT NULL");
+            e.HasIndex(a => a.VerkaufschanceId).HasFilter("[VerkaufschanceId] IS NOT NULL");
+            e.HasOne(a => a.Kunde).WithMany().HasForeignKey(a => a.KundeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(a => a.Verkaufschance).WithMany().HasForeignKey(a => a.VerkaufschanceId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(a => a.Verkaeufer).WithMany().HasForeignKey(a => a.VerkaeuferId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(a => a.ErstelltVon).WithMany().HasForeignKey(a => a.ErstelltVonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(a => a.AboId).HasFilter("[AboId] IS NOT NULL");
+            // Kein Kaskadieren: Ein Probe-Abo löscht der AbosController und löst die Angebote vorher selbst
+            e.HasOne(a => a.Abo).WithMany().HasForeignKey(a => a.AboId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Domain.Vertrieb.AngebotPosition>(e =>
+        {
+            e.Property(p => p.KatalogSchluessel).HasMaxLength(120);
+            e.Property(p => p.Bezeichnung).HasMaxLength(300);
+            e.Property(p => p.Beschreibung).HasMaxLength(2000);
+            e.Property(p => p.Menge).HasPrecision(9, 2);
+            e.Property(p => p.Einzelpreis).HasPrecision(18, 2);
+            e.Property(p => p.RabattWert).HasPrecision(18, 2);
+            e.HasOne(p => p.Angebot).WithMany(a => a.Positionen).HasForeignKey(p => p.AngebotId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Domain.Vertrieb.VerkaufschanceEreignis>(e =>
+        {
+            e.Property(x => x.Text).HasColumnType("nvarchar(max)");
+            e.HasIndex(x => new { x.VerkaufschanceId, x.Zeitpunkt });
+            e.HasOne(x => x.Verkaufschance).WithMany(c => c.Ereignisse).HasForeignKey(x => x.VerkaufschanceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Mitarbeiter).WithMany().HasForeignKey(x => x.MitarbeiterId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AufgabenEreignis>(e =>
@@ -274,6 +373,8 @@ public class ErpDbContext(
             e.HasOne(t => t.GeaendertVon).WithMany().HasForeignKey(t => t.GeaendertVonId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(t => t.EntferntVon).WithMany().HasForeignKey(t => t.EntferntVonId).OnDelete(DeleteBehavior.NoAction);
             e.HasMany(t => t.Anhaenge).WithOne(a => a.Textbaustein).HasForeignKey(a => a.TextbausteinId).OnDelete(DeleteBehavior.Cascade);
+            // Auslöser für den Stufenwechsel einer Verkaufschance; fällt die Stufe weg, bleibt der Baustein
+            e.HasOne(t => t.VerkaufsStufe).WithMany().HasForeignKey(t => t.VerkaufsStufeId).OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<KundenHinweis>(e =>
@@ -297,10 +398,55 @@ public class ErpDbContext(
             e.Property(m => m.NachrichtenKennung).HasMaxLength(1000);
             e.HasIndex(m => new { m.MitarbeiterId, m.Status });
             e.HasIndex(m => m.KundeId);
+            // Ohne Fremdschlüssel wie TextbausteinId: Beim Löschen einer Chance löst der Controller den Verweis
+            e.HasIndex(m => m.VerkaufschanceId).HasFilter("[VerkaufschanceId] IS NOT NULL");
             e.HasOne(m => m.Kunde).WithMany().HasForeignKey(m => m.KundeId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(m => m.Mitarbeiter).WithMany().HasForeignKey(m => m.MitarbeiterId).OnDelete(DeleteBehavior.NoAction);
             // Kein Kaskadieren über zwei Wege (Kunde → Aktivität → Ausgangsmail): der Eintrag wird von Hand gelöst
             e.HasOne(m => m.Aktivitaet).WithMany().HasForeignKey(m => m.AktivitaetId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<Ticket>(e =>
+        {
+            e.ToTable("Tickets");
+            e.Property(t => t.Betreff).HasMaxLength(500);
+            e.Property(t => t.AbsenderAdresse).HasMaxLength(254);
+            e.Property(t => t.AbsenderName).HasMaxLength(200);
+            e.Property(t => t.CcAdressen).HasMaxLength(2000);
+            e.HasIndex(t => new { t.Status, t.ZustaendigId });
+            e.HasIndex(t => t.KundeId);
+            e.HasIndex(t => t.LetzteNachrichtAm);
+            // Ein Ticket überlebt seinen Kunden und seinen Bearbeiter nicht als Waise: Der Bezug wird geleert
+            e.HasOne(t => t.Kunde).WithMany().HasForeignKey(t => t.KundeId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(t => t.Zustaendig).WithMany().HasForeignKey(t => t.ZustaendigId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<TicketNachricht>(e =>
+        {
+            e.ToTable("TicketNachrichten");
+            e.Property(n => n.Von).HasMaxLength(254);
+            e.Property(n => n.VonName).HasMaxLength(200);
+            e.Property(n => n.An).HasMaxLength(2000);
+            e.Property(n => n.Cc).HasMaxLength(2000);
+            e.Property(n => n.Betreff).HasMaxLength(500);
+            e.Property(n => n.InhaltHtml).HasColumnType("nvarchar(max)");
+            e.Property(n => n.InhaltText).HasColumnType("nvarchar(max)");
+            e.Property(n => n.MessageId).HasMaxLength(400);
+            e.Property(n => n.Hinweis).HasMaxLength(2000);
+            e.HasIndex(n => new { n.TicketId, n.Zeitpunkt });
+            // Keine Mail zweimal: Auch zwei gleichzeitige Abrufe legen sie nur einmal an
+            e.HasIndex(n => n.MessageId).IsUnique().HasFilter("[MessageId] IS NOT NULL");
+            e.HasOne(n => n.Ticket).WithMany(t => t.Nachrichten).HasForeignKey(n => n.TicketId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(n => n.Mitarbeiter).WithMany().HasForeignKey(n => n.MitarbeiterId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<TicketAnhang>(e =>
+        {
+            e.ToTable("TicketAnhaenge");
+            e.Property(a => a.Dateiname).HasMaxLength(255);
+            e.Property(a => a.ContentId).HasMaxLength(400);
+            e.Property(a => a.Inhalt).HasColumnType("varbinary(max)");
+            e.HasOne(a => a.Nachricht).WithMany(n => n.Anhaenge).HasForeignKey(a => a.TicketNachrichtId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<TextbausteinAnhang>(e =>
@@ -381,7 +527,8 @@ public class ErpDbContext(
         {
             e.HasIndex(x => x.Schluessel).IsUnique();
             e.Property(x => x.Schluessel).HasMaxLength(100);
-            e.Property(x => x.Wert).HasMaxLength(1000);
+            // 4000 seit 12/2026: die Support-Signatur des Ticketsystems ist formatierter Text
+            e.Property(x => x.Wert).HasMaxLength(4000);
             e.Property(x => x.Beschreibung).HasMaxLength(500);
             e.HasData(
                 new
@@ -616,6 +763,18 @@ public class ErpDbContext(
             e.Property(a => a.Nummer).HasMaxLength(20);
             e.Property(a => a.OdooStatus).HasMaxLength(20);
             e.Property(a => a.OdooAboStatus).HasMaxLength(20);
+            e.Property(a => a.Kundenreferenz).HasMaxLength(100);
+            e.Property(a => a.Bestellnummer).HasMaxLength(100);
+            e.Property(a => a.FolgeBestellnummer).HasMaxLength(100);
+            e.Property(a => a.KuendigungGrund).HasMaxLength(300);
+            e.HasOne(a => a.EndeVorgang).WithMany().HasForeignKey(a => a.EndeVorgangId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(a => a.KundeId);
+            e.HasOne(a => a.Verkaeufer).WithMany().HasForeignKey(a => a.VerkaeuferId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(a => a.ErneuerungsAufgabe).WithMany().HasForeignKey(a => a.ErneuerungsAufgabeId).OnDelete(DeleteBehavior.SetNull);
+            e.HasMany(a => a.Protokoll).WithOne(p => p.Abo!).HasForeignKey(p => p.AboId).OnDelete(DeleteBehavior.Cascade);
+            // Probe-Abos (vor dem Stichtag hier entstanden) bleiben aus Akte, Lagebild, Vorgängen und
+            // Margenrechner heraus. Nur AbosController und die Bestellung eines Angebots heben den Filter auf.
+            e.HasQueryFilter(a => !a.Probe);
             e.HasOne(a => a.Kunde).WithMany().OnDelete(DeleteBehavior.Restrict);
             e.HasMany(a => a.Positionen).WithOne(p => p.Abo!)
                 .HasForeignKey(p => p.AboId).OnDelete(DeleteBehavior.Cascade);
@@ -624,7 +783,62 @@ public class ErpDbContext(
         modelBuilder.Entity<AboPosition>(e =>
         {
             e.Property(p => p.Produkt).HasMaxLength(300);
+            e.Property(p => p.KatalogSchluessel).HasMaxLength(120);
+            e.Property(p => p.Beschreibung).HasMaxLength(2000);
+            e.Property(p => p.Einzelpreis).HasPrecision(18, 2);
+            e.HasQueryFilter(p => !p.Abo!.Probe);
             e.Property(p => p.Menge).HasPrecision(9, 2);
+        });
+
+        modelBuilder.Entity<Rechnungslauf>(e =>
+        {
+            e.ToTable("Rechnungslaeufe");
+            e.HasOne(l => l.ErstelltVon).WithMany().HasForeignKey(l => l.ErstelltVonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(l => l.Rechnungen).WithOne(r => r.Rechnungslauf!).HasForeignKey(r => r.RechnungslaufId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Rechnung>(e =>
+        {
+            e.ToTable("Rechnungen");
+            e.Property(r => r.Nummer).HasMaxLength(30);
+            e.Property(r => r.Grund).HasMaxLength(500);
+            e.Property(r => r.Sprache).HasMaxLength(5).HasDefaultValue("de");
+            e.HasIndex(r => r.BezugRechnungId);
+            e.HasOne(r => r.BezugRechnung).WithMany().HasForeignKey(r => r.BezugRechnungId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.FestgeschriebenVon).WithMany().HasForeignKey(r => r.FestgeschriebenVonId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(r => r.AboNummer).HasMaxLength(20);
+            e.Property(r => r.Bestellnummer).HasMaxLength(100);
+            e.Property(r => r.Kundenreferenz).HasMaxLength(100);
+            e.Property(r => r.VorherBestellnummer).HasMaxLength(100);
+            e.Property(r => r.VorherFolgeBestellnummer).HasMaxLength(100);
+            e.Property(r => r.Netto).HasPrecision(18, 2);
+            e.Property(r => r.Steuer).HasPrecision(18, 2);
+            e.Property(r => r.Brutto).HasPrecision(18, 2);
+            e.Property(r => r.SteuerProzent).HasPrecision(5, 2);
+            e.HasIndex(r => r.Nummer).IsUnique().HasFilter("[Nummer] IS NOT NULL");
+            e.HasIndex(r => r.KundeId);
+            e.HasOne(r => r.Kunde).WithMany().HasForeignKey(r => r.KundeId).OnDelete(DeleteBehavior.Restrict);
+            // Ein Probe-Abo lässt sich löschen; seine Probe-Rechnungen räumt der AbosController vorher weg
+            e.HasOne(r => r.Abo).WithMany().HasForeignKey(r => r.AboId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(r => r.Positionen).WithOne(p => p.Rechnung!).HasForeignKey(p => p.RechnungId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RechnungPosition>(e =>
+        {
+            e.ToTable("RechnungPositionen");
+            e.Property(p => p.Bezeichnung).HasMaxLength(300);
+            e.Property(p => p.Beschreibung).HasMaxLength(2000);
+            e.Property(p => p.Menge).HasPrecision(9, 2);
+            e.Property(p => p.Einzelpreis).HasPrecision(18, 2);
+            e.Property(p => p.Betrag).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<AboProtokoll>(e =>
+        {
+            e.Property(p => p.Text).HasMaxLength(2000);
+            e.HasIndex(p => new { p.AboId, p.Zeitpunkt });
+            e.HasOne(p => p.Mitarbeiter).WithMany().HasForeignKey(p => p.MitarbeiterId).OnDelete(DeleteBehavior.Restrict);
+            e.HasQueryFilter(p => !p.Abo!.Probe);
         });
 
         modelBuilder.Entity<Vertragsdokument>(e =>
@@ -872,6 +1086,7 @@ public class ErpDbContext(
     // Wert im Audit-JSON. Server: der Healthcheck-Takt würde das Log fluten.
     private static readonly HashSet<Type> NichtAuditieren =
         [typeof(AuditLogEintrag), typeof(Aktivitaet), typeof(AktivitaetAnhang), typeof(AktivitaetTeilnehmer), typeof(AufgabenEreignis), typeof(Nummernkreis),
+         typeof(TicketNachricht), typeof(TicketAnhang),
          typeof(GeheimeEinstellung), typeof(Domain.Servers.Server), typeof(Domain.Servers.ZertifikatEreignis)];
 
     // Eigenschaften, die Hintergrundläufe im Takt pflegen oder die nur Nutzdaten tragen —
@@ -904,6 +1119,8 @@ public class ErpDbContext(
         [typeof(Ausgangsmail)] = [nameof(Ausgangsmail.InhaltHtml)],
         // „Neu“-Kennzeichen kommen und gehen mit jedem „Gesehen“ — was passiert ist, steht im Verlauf der Aufgabe.
         [typeof(Aufgabe)] = [nameof(Aufgabe.NeuesFuerErstellerSeit), nameof(Aufgabe.NeuesFuerZustaendigSeit)],
+        // Was am Ticket passiert, steht in seinem Verlauf — Zeitstempel des Abrufs und das „Neu“-Kennzeichen fluten das Log nur.
+        [typeof(Ticket)] = [nameof(Ticket.NeuesSeit), nameof(Ticket.LetzteNachrichtAm)],
     };
 
     // Einstellungen, die Hintergrundläufe als Zeitstempel fortschreiben (kein Admin-Handeln),
@@ -912,7 +1129,9 @@ public class ErpDbContext(
         [EinstellungsSchluessel.ServicePortalLetzterPush, EinstellungsSchluessel.OdooLetzterImport,
          EinstellungsSchluessel.ZertifikateLetzterWochenbericht, EinstellungsSchluessel.AnfragenOdooVorbelegung,
          EinstellungsSchluessel.VerkaufLetzterBericht, EinstellungsSchluessel.ZahlungenLetzterBericht,
-         EinstellungsSchluessel.ZahlungenLetzterLauf];
+         EinstellungsSchluessel.ZahlungenLetzterLauf,
+         EinstellungsSchluessel.TicketsLetzterAbruf, EinstellungsSchluessel.TicketsLetzterFehler,
+         EinstellungsSchluessel.TicketsLetztesAufraeumen];
 
     private static bool Auditieren(EntityEntry entry) =>
         !NichtAuditieren.Contains(entry.Entity.GetType())

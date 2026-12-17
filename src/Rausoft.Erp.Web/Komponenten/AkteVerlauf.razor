@@ -17,7 +17,9 @@
     var offeneAufgaben = _aufgaben?.Where(a => !a.Erledigt).ToList() ?? [];
     var offeneVorgaenge = _status?.Where(v => v.Offen).ToList() ?? [];
     var offeneVereinbarungen = _vereinbarungen?.Where(v => !v.Erledigt).ToList() ?? [];
-    var offenGesamt = offeneAufgaben.Count + offeneVorgaenge.Count + offeneVereinbarungen.Count;
+    var offeneTickets = _tickets?.Offen ?? [];
+    var offeneChancen = _chancen?.Chancen ?? [];
+    var offenGesamt = offeneAufgaben.Count + offeneVorgaenge.Count + offeneVereinbarungen.Count + offeneTickets.Count + offeneChancen.Count;
     var ueberfaellig = offeneAufgaben.Count(a => a.Faellig is { } f && f < Heute);
     var erledigtGesamt = (_aufgaben?.Count(a => a.Erledigt) ?? 0) + (_status?.Count(v => !v.Offen) ?? 0) + (_vereinbarungen?.Count(v => v.Erledigt) ?? 0);
     var offenZu = IstZu("offen");
@@ -40,6 +42,17 @@
             @BlockSteuer("offen")
         </span>
     </div>
+    @if (offenZu && offeneVereinbarungen.Count > 0)
+    {
+        @* Zugeklappt bleibt nur die Liste weg — was dem Kunden zugesagt ist, steht weiter da (MP 08.12.2026) *@
+        <div class="vb-band zu">
+            <div class="vb-band-kopf">⚑ Mit dem Kunden vereinbart</div>
+            @foreach (var vb in offeneVereinbarungen)
+            {
+                @VereinbarungZeile(vb)
+            }
+        </div>
+    }
     @if (!offenZu)
     {
         @if (_formular == "aufgabe")
@@ -60,10 +73,61 @@
                 </div>
             </div>
         }
-        @if (offenGesamt > 0 || _erledigteZeigen)
+        @* Support-Tickets (MP 09.12.2026): Jeder sieht am Kunden, dass ein Ticket offen oder in Arbeit ist — und kann es lesen *@
+        @if (offeneTickets.Count > 0)
+        {
+            <div class="akte-tickets">
+                <div class="akte-tickets-kopf">Support-Tickets</div>
+                @foreach (var ticket in offeneTickets)
+                {
+                    <div class="akte-ticket" @key="@($"t{ticket.Id}")">
+                        <a href="tickets/@ticket.Id"><strong>@ticket.Nummer</strong> · @ticket.Betreff</a>
+                        <span class="pill ticket-status st-@ticket.Status">@ticket.StatusText</span>
+                        <span class="wer">@(ticket.Zustaendig ?? "im Pool") · zuletzt @ticket.LetzteNachrichtAm.ToLocalTime().ToString("dd.MM.")</span>
+                    </div>
+                }
+            </div>
+        }
+        @* Verkaufschancen (MP 15.12.2026): Jeder sieht am Kunden, dass der Vertrieb an etwas arbeitet — und in welcher Stufe *@
+        @if (offeneChancen.Count > 0)
+        {
+            <div class="akte-tickets">
+                <div class="akte-tickets-kopf">Verkaufschancen</div>
+                @foreach (var chance in offeneChancen)
+                {
+                    <div class="akte-ticket" @key="@($"c{chance.Id}")">
+                        <a href="verkaufschancen/@chance.Id"><strong>@chance.Titel</strong></a>
+                        <span class="pill">@(_chancen?.Stufen.FirstOrDefault(s => s.Id == chance.StufeId)?.Name)</span>
+                        <span class="wer">
+                            @(chance.Verkaeufer ?? "ohne Verkäufer") ·
+                            @if (chance.Zurueckgestellt)
+                            {
+                                <span title="@chance.ZurueckgestelltGrund">zurückgestellt bis @chance.ZurueckgestelltBis?.ToString("dd.MM.yyyy") — @chance.ZurueckgestelltGrund</span>
+                            }
+                            else if (chance.NaechsteAufgabe is { } schritt)
+                            {
+                                <span class="@(schritt.Ueberfaellig ? "krittext" : "")">nächster Schritt: @schritt.Titel@(schritt.Faellig is { } am ? $" ({am:dd.MM.})" : "")</span>
+                            }
+                            else
+                            {
+                                <span class="warntext">kein nächster Schritt geplant</span>
+                            }
+                        </span>
+                        @if (chance.Stationen is { Count: > 0 } stationen)
+                        {
+                            <span class="wer" style="flex-basis:100%" title="Was der Kunde wann angefragt und erhalten hat">
+                                @string.Join("  ·  ", stationen.Select(st => $"{st.Text} {st.Datum:dd.MM.yy}"))
+                            </span>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        @if (offenGesamt - offeneTickets.Count - offeneChancen.Count > 0 || _erledigteZeigen)
         {
             var zeilen = OffenZeilen();
             var sicht = _offenGanz || _erledigteZeigen ? zeilen : zeilen.Take(OffenKurz).ToList();
+            var zeigeVereinbart = offeneVereinbarungen.Count > 0 && _offenArt is "" or "vereinbarung";
             <div class="verlauf-filter">
                 @foreach (var (art, name, anzahl) in new[]
                           {
@@ -77,6 +141,18 @@
                     </button>
                 }
             </div>
+            @* Vereinbarungen stehen vor allem anderen und gehen nie in „weitere Einträge“ unter (MP 08.12.2026):
+               Was dem Kunden zugesagt ist — etwa „Vertrag startet erst am 01.01.“ —, muss jeder zuerst sehen. *@
+            @if (zeigeVereinbart)
+            {
+                <div class="vb-band">
+                    <div class="vb-band-kopf">⚑ Mit dem Kunden vereinbart</div>
+                    @foreach (var vb in offeneVereinbarungen)
+                    {
+                        @VereinbarungZeile(vb)
+                    }
+                </div>
+            }
             <div class="liste-eng st-liste">
                 @foreach (var z in sicht)
                 {
@@ -199,32 +275,10 @@
                     }
                     else if (z.Vereinbarung is { } vb)
                     {
-                        <div class="vb-zeile @(vb.Erledigt ? "erledigt" : "")" @key="@($"e{vb.Id}")">
-                            <span class="fl" title="Vereinbarung">⚑</span>
-                            <div>
-                                <div class="txt">@vb.Text</div>
-                                <div class="woher">
-                                    @if (vb.QuelleArt is not null)
-                                    {
-                                        @($"Vereinbart · {vb.QuelleArt} {vb.QuelleZeitpunkt?.ToLocalTime():dd.MM.}")
-                                        @if (vb.QuelleRausoft.Count > 0 || vb.QuelleKunde.Count > 0)
-                                        {
-                                            <text> · @string.Join(", ", vb.QuelleRausoft.Select(p => p.Name))@(vb.QuelleKunde.Count > 0 ? " ↔ " + string.Join(", ", vb.QuelleKunde.Select(p => p.Name)) : "")</text>
-                                        }
-                                        <text> · </text><button type="button" class="link" @onclick="() => ImVerlaufZeigenAsync(vb.AktivitaetId!.Value)">im Verlauf zeigen</button>
-                                    }
-                                    else
-                                    {
-                                        <text>Vereinbart · festgehalten @vb.ErstelltAm.ToLocalTime().ToString("dd.MM.yyyy")@(vb.ErstelltVon is not null ? " · " + vb.ErstelltVon : "")</text>
-                                    }
-                                </div>
-                            </div>
-                            <button type="button" class="vb-status @(vb.Erledigt ? "erl" : "offen")" title="Status umschalten"
-                                    @onclick="() => VereinbarungErledigtAsync(vb)">@(vb.Erledigt ? "erledigt" : "offen")</button>
-                        </div>
+                        @VereinbarungZeile(vb)
                     }
                 }
-                @if (zeilen.Count == 0)
+                @if (zeilen.Count == 0 && !zeigeVereinbart)
                 {
                     <div class="leer-hinweis">Nichts in dieser Auswahl.</div>
                 }
@@ -677,9 +731,17 @@
                             {
                                 <a href="vertraege/@e.VerweisId">zum Vertrag</a>
                             }
+                            @if (e.VerweisTyp == "Ticket" && e.VerweisId is not null)
+                            {
+                                <a href="tickets/@e.VerweisId">zum Ticket</a>
+                            }
                             @if (e.VerweisTyp == "Anfrage")
                             {
                                 <a href="anfragen">zu den Anfragen</a>
+                            }
+                            @if (e.VerweisTyp == "Verkaufschance" && e.VerweisId is not null)
+                            {
+                                <a href="verkaufschancen/@e.VerweisId">zur Verkaufschance</a>
                             }
                             @if (e.OdooLink is not null)
                             {
@@ -799,7 +861,37 @@
     private string _offenArt = "";
     private bool _offenGanz;
 
-    /// <summary>Offenes zuerst — Aufgaben nach Fälligkeit, dann Vorgänge, dann Vereinbarungen; auf Wunsch dahinter das Abgeschlossene.</summary>
+    /// <summary>Eine Vereinbarung — offen im Band über der Liste, erledigt in der Liste beim Abgeschlossenen.</summary>
+    private RenderFragment VereinbarungZeile(VereinbarungEintrag vb) =>
+        @<div class="vb-zeile @(vb.Erledigt ? "erledigt" : "")" @key="@($"e{vb.Id}")">
+            <span class="fl" title="Vereinbarung">⚑</span>
+            <div>
+                <div class="txt">@vb.Text</div>
+                <div class="woher">
+                    @if (vb.QuelleArt is not null)
+                    {
+                        @($"{(vb.Erledigt ? "Vereinbart · " : "")}{vb.QuelleArt} {vb.QuelleZeitpunkt?.ToLocalTime():dd.MM.yyyy}")
+                        @if (vb.QuelleRausoft.Count > 0 || vb.QuelleKunde.Count > 0)
+                        {
+                            <text> · @string.Join(", ", vb.QuelleRausoft.Select(p => p.Name))@(vb.QuelleKunde.Count > 0 ? " ↔ " + string.Join(", ", vb.QuelleKunde.Select(p => p.Name)) : "")</text>
+                        }
+                        <text> · </text><button type="button" class="link" @onclick="() => ImVerlaufZeigenAsync(vb.AktivitaetId!.Value)">im Verlauf zeigen</button>
+                    }
+                    else
+                    {
+                        <text>@(vb.Erledigt ? "Vereinbart · " : "")festgehalten @vb.ErstelltAm.ToLocalTime().ToString("dd.MM.yyyy")@(vb.ErstelltVon is not null ? " · " + vb.ErstelltVon : "")</text>
+                    }
+                </div>
+            </div>
+            <button type="button" class="vb-status @(vb.Erledigt ? "erl" : "offen")"
+                    title="@(vb.Erledigt ? "Wieder als offen zeigen" : "Erledigt — die Vereinbarung verschwindet aus dieser Liste")"
+                    @onclick="() => VereinbarungErledigtAsync(vb)">@(vb.Erledigt ? "erledigt" : "offen")</button>
+        </div>;
+
+    /// <summary>
+    /// Aufgaben nach Fälligkeit, dann Vorgänge; auf Wunsch dahinter das Abgeschlossene. Offene
+    /// Vereinbarungen stehen nicht hier, sondern im Band darüber.
+    /// </summary>
     private List<OffenZeile> OffenZeilen()
     {
         var zeilen = new List<OffenZeile>();
@@ -809,7 +901,7 @@
                 zeilen.AddRange((_aufgaben ?? []).Where(a => a.Erledigt == erledigte).Select(a => new OffenZeile(Aufgabe: a)));
             if (_offenArt is "" or "vorgang")
                 zeilen.AddRange((_status ?? []).Where(v => v.Offen != erledigte).Select(v => new OffenZeile(Vorgang: v)));
-            if (_offenArt is "" or "vereinbarung")
+            if (erledigte && _offenArt is "" or "vereinbarung")
                 zeilen.AddRange((_vereinbarungen ?? []).Where(v => v.Erledigt == erledigte).Select(v => new OffenZeile(Vereinbarung: v)));
         }
         Hinzu(false);
@@ -864,6 +956,8 @@
     private int _tage = 30;
     private AkteUeberblick? _ueberblick;
     private List<AufgabeEintrag>? _aufgaben;
+    private TicketsDesKunden? _tickets;
+    private PipelineUebersicht? _chancen;
     private List<VereinbarungEintrag>? _vereinbarungen;
     private List<VerlaufEintrag>? _verlauf;
     private Dictionary<string, int>? _zaehler;
@@ -951,6 +1045,8 @@
             _aufgaben = await Http.GetFromJsonAsync<List<AufgabeEintrag>>($"api/kunden/{KundeId}/aufgaben");
             _vereinbarungen = await Http.GetFromJsonAsync<List<VereinbarungEintrag>>($"api/kunden/{KundeId}/vereinbarungen");
             _status = await Http.GetFromJsonAsync<List<AkteStatusVorgang>>($"api/kunden/{KundeId}/status");
+            _tickets = await Http.GetFromJsonAsync<TicketsDesKunden>($"api/tickets/kunde/{KundeId}");
+            _chancen = await Http.GetFromJsonAsync<PipelineUebersicht>($"api/verkaufschancen?kundeId={KundeId}");
         }
         catch (Exception ex)
         {
@@ -968,7 +1064,8 @@
     {
         var offeneAufgaben = _aufgaben?.Where(a => !a.Erledigt).ToList() ?? [];
         return Geladen.InvokeAsync(new AkteZahlen(
-            offeneAufgaben.Count + (_status?.Count(v => v.Offen) ?? 0) + (_vereinbarungen?.Count(v => !v.Erledigt) ?? 0),
+            offeneAufgaben.Count + (_status?.Count(v => v.Offen) ?? 0) + (_vereinbarungen?.Count(v => !v.Erledigt) ?? 0)
+                + (_tickets?.Offen.Count ?? 0) + (_chancen?.Chancen.Count ?? 0),
             offeneAufgaben.Count(a => a.Faellig is { } f && f < Heute),
             _verlauf?.Count ?? 0, _stand));
     }
@@ -1531,6 +1628,7 @@
             "Anruf" => (e.Richtung == "Eingehend" ? "Anruf erhalten" : "Anruf geführt", "☎", "anruf"),
             "Termin" => ("Termin", "◷", "termin"),
             "Aufgabe" => ("Aufgabe erledigt", "✓", "aufgabe"),
+            "Ticket" => ("Support-Ticket", "✚", "notiz"),
             _ => ("Notiz", "✎", "notiz"),
         },
         "Verkauf" => ("Verkauf", "◆", "meilenstein"),

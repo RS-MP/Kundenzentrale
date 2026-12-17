@@ -36,6 +36,13 @@ Aufgaben, Timeline, Angebote/CRM, Tickets und schlanke Fakturierung.
   Umschalter Heute/Vorschlag; von MP am 2026-12-03 entschieden und am selben Tag
   in der App umgesetzt — Stand der Diskussion, nicht weiterpflegen): https://claude.ai/artifact/3fK4QfFHYPFig7Nvz9gfkG
 
+- **Tickets** 12/2026 (`mockup/tickets.html`, Umbau nach dem Feedback aus dem Support:
+  Ticket mit fester Leiste, durchgehendem Verlauf (neueste oben) und Fakten-Spalte,
+  Antwortfenster in zwei umschaltbaren Varianten (seitlich / über der Seite), Ticketliste mit Volltextsuche, Kundenakte mit Tickets in Lage, Offen-Liste und
+  Verlauf; MP hat „über der Seite“ gewählt, am 2026-12-09 in der App umgesetzt — Stand der
+  Diskussion, nicht weiterpflegen):
+  https://claude.ai/artifact/VCstt6F1Dht3h2puxWu7UZ
+
 Bei Updates aus diesem Projekt die jeweilige URL als `url`-Parameter an das
 Artifact-Tool übergeben, sonst entsteht eine neue URL.
 

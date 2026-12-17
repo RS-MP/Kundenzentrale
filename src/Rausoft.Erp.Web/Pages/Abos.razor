@@ -1,0 +1,205 @@
+@page "/abos"
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+@* Laufende Abos: oben, wo etwas zu tun ist (Erneuerungsangebot fällig, Rechnung zurückgehalten),
+   dann die Probe-Abos aus der Kundenzentrale, dann die Abos aus Odoo nach Verlängerungstermin. *@
+
+<PageTitle>Abos · Kundenzentrale</PageTitle>
+
+<div class="seitenkopf">
+    <h1>Abos</h1>
+    <span class="untertitel">laufende Abos mit Verlängerung, Bestellnummer und — soweit hier geführt — Preisen</span>
+    <span style="flex:1"></span>
+    @if (_daten is { DarfSchreiben: true })
+    {
+        <button class="knopf sekundaer" disabled="@_prueft" @onclick="PruefenAsync"
+                title="Legt für Abos mit Ablaufdatum 90 Tage vor dem Ablauf die Aufgabe „Erneuerungsangebot erstellen“ an und meldet abgelaufene Abos ohne Bestellung. Läuft im Produktivsystem stündlich von selbst.">
+            @(_prueft ? "Prüft …" : "Erneuerungen jetzt prüfen")
+        </button>
+    }
+</div>
+
+@if (_keinZugriff)
+{
+    <div class="karte"><div class="leer-hinweis">Abos sehen Vertrieb, Admin, Compliance und Buchhaltung.</div></div>
+}
+else if (_daten is null)
+{
+    <div class="@(_fehler is null ? "leer-hinweis" : "fehler")">@(_fehler ?? "Lade Abos …")</div>
+}
+else
+{
+    <div class="zert-hinweis">
+        Bis zur Umstellung führt Odoo die Abos. <b>Probe-Abos</b> entstehen hier aus einem Probe-Angebot („Kunde hat bestellt“) und dienen zum
+        Durchspielen: Erweiterung, Erneuerung, Bestellnummern. Zu jedem Abo — auch zu einem aus Odoo — lässt sich eine Erweiterung oder
+        Erneuerung als Probe-Angebot anlegen.
+    </div>
+    @if (_fehler is not null)
+    {
+        <div class="fehler">@_fehler</div>
+    }
+    @if (_meldung is not null)
+    {
+        <div class="zert-hinweis">@_meldung</div>
+    }
+
+    var zuTun = _daten.Abos.Where(a => a.Lage is "erneuerung" or "zurueckgehalten").ToList();
+    var probe = _daten.Abos.Where(a => a.Probe && !zuTun.Contains(a)).ToList();
+    var odoo = Gefiltert(_daten.Abos.Where(a => !a.Probe && !zuTun.Contains(a))).ToList();
+
+    @if (zuTun.Count > 0)
+    {
+        <div class="karte" style="margin-bottom:16px">
+            <div class="karte-kopf">Hier ist etwas zu tun <span class="hinweis-klein">Abos mit Ablaufdatum: Der Kunde braucht ein Angebot, um neu zu bestellen</span></div>
+            <div class="karte-koerper eng">@Tabelle(zuTun, true)</div>
+        </div>
+    }
+
+    <div class="karte" style="margin-bottom:16px">
+        <div class="karte-kopf">Probe-Abos aus der Kundenzentrale <span class="hinweis-klein">zum Durchspielen — ohne S-Nummer, ohne Rechnung</span></div>
+        <div class="karte-koerper eng">
+            @if (probe.Count == 0 && !zuTun.Any(a => a.Probe))
+            {
+                <div class="leer-hinweis">Noch kein Probe-Abo. Es entsteht am Angebot mit „Kunde hat bestellt …“.</div>
+            }
+            else if (probe.Count > 0)
+            {
+                @Tabelle(probe, true)
+            }
+            else
+            {
+                <div class="leer-hinweis">Alle Probe-Abos stehen oben unter „Hier ist etwas zu tun“.</div>
+            }
+        </div>
+    </div>
+
+    <div class="karte">
+        <div class="karte-kopf">
+            Laufende Abos aus Odoo <span class="hinweis-klein">nächste Verlängerung zuerst · ohne Preise, bis der Import sie mitbringt</span>
+            <input type="search" style="margin-left:auto; min-width:260px" placeholder="Kunde, Kundennummer oder Abo tippen …"
+                   @bind="_suche" @bind:event="oninput" />
+        </div>
+        <div class="karte-koerper eng">
+            @if (odoo.Count == 0)
+            {
+                <div class="leer-hinweis">@(string.IsNullOrWhiteSpace(_suche) ? "Kein laufendes Abo aus Odoo importiert." : "Kein Abo passt zur Suche.")</div>
+            }
+            else
+            {
+                @Tabelle(odoo.Take(300).ToList(), false)
+                @if (odoo.Count > 300)
+                {
+                    <div class="neben" style="padding:10px 16px">Gezeigt sind die ersten 300 von @odoo.Count — oben suchen, um einzugrenzen.</div>
+                }
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private AboListe? _daten;
+    private bool _keinZugriff, _prueft;
+    private string? _fehler, _meldung;
+    private string _suche = "";
+
+    protected override async Task OnInitializedAsync() => await LadenAsync();
+
+    private async Task LadenAsync()
+    {
+        try
+        {
+            var antwort = await Http.GetAsync("api/abos");
+            if (antwort.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                _keinZugriff = true;
+                return;
+            }
+            antwort.EnsureSuccessStatusCode();
+            _daten = await antwort.Content.ReadFromJsonAsync<AboListe>();
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Die Abos konnten nicht geladen werden.";
+        }
+    }
+
+    private IEnumerable<AboListenEintrag> Gefiltert(IEnumerable<AboListenEintrag> abos)
+    {
+        var s = _suche.Trim();
+        return s.Length == 0
+            ? abos
+            : abos.Where(a => a.Kunde.Contains(s, StringComparison.CurrentCultureIgnoreCase)
+                              || a.Nummer.Contains(s, StringComparison.CurrentCultureIgnoreCase)
+                              || (a.Kundennummer?.Contains(s, StringComparison.CurrentCultureIgnoreCase) ?? false));
+    }
+
+    private async Task PruefenAsync()
+    {
+        _fehler = null;
+        _meldung = null;
+        _prueft = true;
+        try
+        {
+            var antwort = await Http.PostAsync("api/abos/pruefen", null);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            var e = await antwort.Content.ReadFromJsonAsync<AboPruefErgebnis>();
+            _meldung = e is null || e.Aufgaben + e.Meldungen + e.Beendet == 0
+                ? "Geprüft — nichts Neues: keine Aufgabe fällig, kein Abo ohne Bestellung abgelaufen."
+                : $"Geprüft: {e.Aufgaben} {(e.Aufgaben == 1 ? "Aufgabe" : "Aufgaben")} „Erneuerungsangebot erstellen“ angelegt, " +
+                  $"{e.Meldungen} {(e.Meldungen == 1 ? "Nachricht" : "Nachrichten")} zu abgelaufenen Abos, " +
+                  $"{e.Beendet} {(e.Beendet == 1 ? "Abo" : "Abos")} beendet (mit Vorgang zur Deaktivierung).";
+            await LadenAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Die Prüfung ist fehlgeschlagen.";
+        }
+        finally
+        {
+            _prueft = false;
+        }
+    }
+
+    private RenderFragment Tabelle(List<AboListenEintrag> abos, bool mitBetrag) => __builder =>
+    {
+        <table class="liste">
+            <thead>
+                <tr>
+                    <th>Abo</th><th>Kunde</th><th>Verlängerung</th><th>Bestellnummer</th><th>Stand</th>
+                    @if (mitBetrag) { <th class="kat-zahl" title="Betrag für den nächsten Zeitraum — in der Regel ein Jahr">Nächste Rechnung</th> }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var a in abos)
+                {
+                    <tr @onclick="@(() => Navigation.NavigateTo($"abos/{a.Id}"))">
+                        <td><a href="abos/@a.Id" @onclick:stopPropagation>@a.Nummer</a></td>
+                        <td>@a.Kunde <span class="neben" style="display:inline">@a.Kundennummer</span></td>
+                        <td>
+                            @(a.NaechsteVerlaengerung?.ToString("dd.MM.yyyy") ?? "—")
+                            <div class="neben">@(a.Verlaengerung == "bestellung" ? "nur mit Bestellung" : "automatisch")</div>
+                        </td>
+                        <td>@(a.Bestellnummer ?? "—")</td>
+                        <td>
+                            @if (a.Lage == "zurueckgehalten") { <span class="pill kritisch">Rechnung zurückgehalten</span> }
+                            else if (a.Lage == "erneuerung") { <span class="pill warnung">Erneuerungsangebot fällig</span> }
+                            else if (a.Lage == "bestellt") { <span class="pill gut">Bestellung liegt vor</span> }
+                            else if (a.Lage == "gekuendigt") { <span class="pill kritisch">gekündigt</span> }
+                            @if (a.Pausiert) { <span class="pill ruhig">pausiert</span> }
+                            @if (a.Lage is not ("automatisch" or "offen")) { <div class="neben">@a.LageText</div> }
+                        </td>
+                        @if (mitBetrag)
+                        {
+                            <td class="kat-zahl">@(a.Jahresbetrag is { } betrag ? betrag.ToString("N2") + " €" : "—")</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    };
+}

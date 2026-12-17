@@ -69,12 +69,15 @@ public static class MailAnhangName
 
 public record MailAnsprechpartner(int Id, string Name, string Email);
 
-public record MailBaustein(int Id, string Name, string? Verwendung, int Anhaenge);
+/// <param name="Stufe">Stufe der Pipeline, in die eine offene Verkaufschance des Kunden nach dem Senden rückt.</param>
+public record MailBaustein(int Id, string Name, string? Verwendung, int Anhaenge, string? Stufe = null);
 
 /// <param name="An">Eingabe des Mitarbeiters; mehrere Adressen mit Semikolon oder Komma.</param>
 /// <param name="Freitext">Eigener Text (Klartext), steht über dem Baustein.</param>
+/// <param name="KundeId">0 = Mail an den Kontakt einer Verkaufschance ohne Kunden (<paramref name="VerkaufschanceId"/>).</param>
 public record MailZusammenstellen(
-    int KundeId, int? AnsprechpartnerId, int? TextbausteinId, string? An, string? Cc, string? Betreff, string? Freitext, bool MitSignatur);
+    int KundeId, int? AnsprechpartnerId, int? TextbausteinId, string? An, string? Cc, string? Betreff, string? Freitext, bool MitSignatur,
+    int? VerkaufschanceId = null);
 
 /// <summary>Die fertige Mail, so wie sie ins Postfach geht.</summary>
 /// <param name="An">Wirkliche Empfänger — im Testsystem die Umleitungsadresse.</param>
@@ -91,7 +94,9 @@ public record MailAngelegt(
     int KundeId, int? AnsprechpartnerId, int? TextbausteinId, List<string> An, List<string>? Cc, string Betreff, string Html,
     List<string>? Anhaenge, string GraphId, string? NachrichtenKennung, bool Gesendet,
     // Angehängte Vertragsdokumente — damit später feststeht, welchen Entwurf der Kunde bekommen hat
-    List<int>? VertragsdokumentIds = null);
+    List<int>? VertragsdokumentIds = null,
+    // Von der Seite einer Verkaufschance aus geschrieben
+    int? VerkaufschanceId = null);
 
 /// <summary>Was aus einem Entwurf geworden ist — mit der wirklich gesendeten Fassung.</summary>
 /// <param name="Stand">„gesendet“, „geloescht“ oder „entwurf“ (unverändert).</param>

@@ -72,3 +72,24 @@ public class WikiThemaInfo
     public int? GeaendertVonId { get; set; }
     public Mitarbeiter? GeaendertVon { get; set; }
 }
+
+/// <summary>
+/// Englische Fassung eines Kundentexts der Preisliste (MP 15.12.2026). Sie hängt am deutschen Text
+/// (<see cref="Schluessel"/> = SHA-256 des Texts), nicht an einer Preislisten-Version: Was sich in
+/// einer neuen Version nicht ändert, bleibt übersetzt.
+/// </summary>
+public class PreislistenUebersetzung
+{
+    public int Id { get; set; }
+
+    /// <summary>SHA-256 des deutschen Texts als Hex — eindeutig.</summary>
+    public required string Schluessel { get; set; }
+
+    public required string Deutsch { get; set; }
+
+    public required string Englisch { get; set; }
+
+    public DateTime GeaendertAm { get; set; }
+    public int? GeaendertVonId { get; set; }
+    public Mitarbeiter? GeaendertVon { get; set; }
+}

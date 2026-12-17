@@ -14,6 +14,9 @@
     <button class="knopf sekundaer" disabled="@_laedt" @onclick="LadenAsync">@(_laedt ? "Lädt …" : "Aktualisieren")</button>
 </div>
 
+@* Eigene Angebote stehen oben und warten nicht auf Odoo *@
+<EigeneAngeboteListe />
+
 @if (_fehler is not null)
 {
     <div class="fehler">@_fehler</div>

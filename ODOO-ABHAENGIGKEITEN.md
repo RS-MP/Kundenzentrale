@@ -1,6 +1,6 @@
 # Odoo-Abhängigkeiten der Kundenzentrale
 
-Stand: 2026-12-07 (Erstfassung, aus dem Code und den Projektdokumenten erhoben)
+Stand: 2026-12-15 (Erstfassung 2026-12-07, aus dem Code und den Projektdokumenten erhoben)
 
 ## Zweck
 
@@ -31,6 +31,8 @@ Abschnitt 8.
   Das Testsystem liest ausschließlich aus der Odoo-Testdatenbank.
 - **Schreiben:** `OdooSchreibZugang` mit Schreibziel `Aus` / `Test` / `Produktiv`
   (`OdooTest.SchreibZiel`, Standard `Aus`); Regeln in `OdooSchreibRegeln.cs`.
+- **Die Verkaufschancen der Kundenzentrale schreiben nichts nach Odoo** (A4, A5
+  lesen nur).
 - **Geschrieben wird an genau vier Stellen:** Anfrage anlegen (A2),
   Ansprechpartner (K3), Kundennummer (K2), Zahlung buchen (Z2). Alles andere liest nur.
 - **Odoo-Code:** Projekt `src/Rausoft.Erp.OdooImport` (auch von der API zur
@@ -58,7 +60,7 @@ oder Knopf in der Administration) · **Live** = Abfrage im Moment des Aufrufs ·
 
 | Nr. | Funktion | Art / Richtung | Odoo-Daten | Führend heute | Lösung ohne Odoo | Status |
 |---|---|---|---|---|---|---|
-| B1 | Abos mit Positionen ohne Preise, Laufzeiten, Abo-Historie; Karte „Betrieb & Lizenzen“ (`AboImporter`). Ein Abo auf eine Rechnungsadresse oder einen Ansprechpartner geht an den Kunden darüber (08.12.2026) | Import, liest | `sale.order` mit `is_subscription`, `sale.order.line`, `x_studio_startdatum_laufzeit` | Odoo („echtes Abo → in Odoo pflegen“) | Phase 4: eigene Abos und wiederkehrende Rechnungen | hängt an Odoo |
+| B1 | Abos mit Positionen ohne Preise, Laufzeiten, Abo-Historie; Karte „Betrieb & Lizenzen“ (`AboImporter`). Ein Abo auf eine Rechnungsadresse oder einen Ansprechpartner geht an den Kunden darüber (08.12.2026) | Import, liest | `sale.order` mit `is_subscription`, `sale.order.line`, `x_studio_startdatum_laufzeit` | Odoo („echtes Abo → in Odoo pflegen“) | Phase 4: eigene Abos und wiederkehrende Rechnungen. Eigenes Abo-Modell gebaut 15.12.2026 (Probe-Abos ohne Odoo-Zugriff: Preise, Verlängerung, Bestellnummer, Erneuerung, Erweiterung); Rechnungslauf im Schatten für Probe-Abos gebaut 15.12.2026; es fehlen die Preise der Odoo-Abos, der Vergleich mit den Odoo-Rechnungen, PDF/ZUGFeRD und der Versand | hängt an Odoo |
 | B2 | Laufzeitdaten in Bestandsverträgen (Beginn, Mindestlaufzeit, Verlängerung) | Import, liest | wie B1 | Odoo | mit B1 | hängt an Odoo |
 | B3 | World-Check-Lizenzen im Margenrechner | aus B1 | importierte Abos | Odoo | mit B1 | hängt an Odoo |
 | B4 | Angebotsnummer und `{{Angebotsdatum}}` beim Vertrag aus Vorlage | aus B1 | `sale.order.name`, `date_order` | Odoo | Phase 3: eigenes Angebotsmodul | hängt an Odoo |
@@ -87,8 +89,11 @@ oder Knopf in der Administration) · **Live** = Abfrage im Moment des Aufrufs ·
 
 | Nr. | Funktion | Art / Richtung | Odoo-Daten | Führend heute | Lösung ohne Odoo | Status |
 |---|---|---|---|---|---|---|
-| A1 | Alte Website-Anfragen übernehmen, Ausgang offen/gewonnen/verloren nachziehen (`AnfragenImporter`) | Import auf Knopf, liest | `crm.lead` samt Studio-Feldern, `crm.stage` | Odoo für den Ausgang | Phase 3: Verkaufschancen in der Kundenzentrale, Ausgang entsteht hier | hängt an Odoo |
-| A2 | „Anfrage in Odoo anlegen“: Firma, Kontakt, Hauptansprechpartner, Verkaufschance, Aktivität (`AnfrageOdooAnleger`) | Live, liest und **schreibt** | `res.partner`, `crm.lead`, `mail.activity`, `crm.stage`, `crm.tag`, `utm.*`, `res.users` | Erfassung hier, Verkaufschance in Odoo | Phase 3: Anlage direkt im eigenen CRM; Funktion entfällt | hängt an Odoo |
+| A1 | Alte Website-Anfragen übernehmen, Ausgang offen/gewonnen/verloren nachziehen (`AnfragenImporter`) | Import auf Knopf, liest | `crm.lead` samt Studio-Feldern, `crm.stage` | Odoo für den Ausgang | Eigene Pipeline ist gebaut (15.12.2026): Der Ausgang entsteht an der Verkaufschance der Kundenzentrale. Der Lauf wird überflüssig, sobald der Vertrieb umgezogen ist (A4) | Ablösung entschieden |
+| A2 | „Anfrage in Odoo anlegen“: Firma, Kontakt, Hauptansprechpartner, Verkaufschance, Aktivität (`AnfrageOdooAnleger`) | Live, liest und **schreibt** | `res.partner`, `crm.lead`, `mail.activity`, `crm.stage`, `crm.tag`, `utm.*`, `res.users` | Erfassung hier, Verkaufschance in Odoo | Knopf „Verkaufschance anlegen“ an der Anfrage legt die Chance in der eigenen Pipeline an (gebaut 15.12.2026). „In Odoo anlegen“ bleibt bis zum Umzug des Vertriebs daneben stehen und wird dann entfernt | Ablösung entschieden |
+| A4 | Offene Verkaufschancen einmalig in die eigene Pipeline übernehmen: Stufen, Verkäufer, geplante Aktivitäten (`VerkaufschancenImporter`, Lauf „chancen-import“, Probelauf „chancen-probe“) | Import auf Knopf (Administration → Odoo), liest | `crm.lead`, `crm.stage`, `res.partner`, `res.users`, `mail.activity` | Odoo bis zur Übernahme, danach die Kundenzentrale | Einmaliger Lauf zum Umzug des CRM; danach entfällt er. Übernommene Aktivitäten werden eigene Aufgaben (`Aufgabe.AbgeloestOdooId`) und vom Chatter-Import (T3) nicht mehr angefasst | entfällt nach dem Umzug |
+| A6 | Automatischer Stufenwechsel „in Odoo ein Angebot angelegt“ (`VerkaufschancenAutomatik.AngeboteNachziehenAsync`, läuft am Ende des Abo-Imports und stündlich in der Prüfung der offenen Angebote) | aus dem Abo-Import (B1) und aus der Live-Abfrage der offenen Angebote (V2), kein eigener Odoo-Zugriff | `Abo.Nummer`, `OdooStatus`, `Auftragsdatum` | Odoo für Angebote | Mit dem eigenen Angebotsmodul am Stichtag löst das Anlegen des Angebots den Wechsel sofort aus | hängt an Odoo |
+| A5 | Seite der Verkaufschance: „Angebote in Odoo“, „Was der Kunde erhalten hat“ (Angebote) und Hinweis „in Odoo ist Auftrag S… bestätigt“ | aus dem Abo-Import (B1), kein eigener Odoo-Zugriff | `Abo.Nummer`, `OdooStatus`, `Auftragsdatum` | Odoo für Angebote | Mit dem eigenen Angebotsmodul am Stichtag: Angebot und „gewonnen“ hängen direkt zusammen | hängt an Odoo |
 | A3 | Firmendaten anreichern (Adresse, USt-IdNr.) über die Odoo-Anreicherung | Live, über Odoo | `res.partner` `enrich_by_domain`, `autocomplete_by_name`, `enrich_by_duns` (Odoo-IAP, vermutlich kostenpflichtig) | Odoo-Dienst | **Offen:** eigener Anreicherungsdienst oder Handeingabe | hängt an Odoo |
 
 ### Verlauf, Aufgaben, Mailvorlagen
@@ -107,7 +112,7 @@ oder Knopf in der Administration) · **Live** = Abfrage im Moment des Aufrufs ·
 |---|---|---|---|---|
 | W1 | Administration → Odoo: Verbindung, Import-Knöpfe, Chatter-Läufe | Bedienung für K1, B1, T1, A1 | entfällt | entfällt |
 | W2 | Odoo-Testdatenbank und Schreibziel (alle 14 Tage neu einrichten) | Schutz vor Schreiben in die echte Datenbank | entfällt | entfällt |
-| W3 | Auswertungen: Chatter-Analyse, Anfragen-Analyse, Mahnstatus prüfen | Diagnose, liest | entfällt | entfällt |
+| W3 | Auswertungen: Chatter-Analyse, Anfragen-Analyse, Mahnstatus prüfen, **Produkte prüfen** (`ProduktAnalyse`, 15.12.2026: `product.template`, `product.product`, `product.template.attribute.line`, `product.attribute.value`, `product.pricelist.item` nur gezählt, `sale.order`, `sale.order.line`; ohne Preise und Kundennamen — Grundlage für den eigenen Produktkatalog) | Diagnose, liest | entfällt | entfällt |
 | W4 | Produktiv-Reset: setzt voraus, dass die Odoo-Importe den Bestand neu aufbauen | einmalig zum Start | nach der Abschaltung nicht mehr möglich — vorher klären, ob noch gebraucht | hängt an Odoo |
 
 ## 3. Was in Odoo weiterlaufen muss (Abschalt-Sicht)
@@ -122,7 +127,7 @@ abgelöst sind.
 | Abonnements (`is_subscription`, `plan_id`, `subscription_state`) | B1–B3 |
 | Fakturierung (`account.move`, Zahlungen, Journale) | V1, V5, Z1–Z4, T1 |
 | Mahnwesen (Feld `last_reminder`; liefernde Odoo-App nicht geprüft) | Z4 |
-| CRM (`crm.lead`, Stufen, Stichwörter, `utm`) | A1, A2, T1 |
+| CRM (`crm.lead`, Stufen, Stichwörter, `utm`) | A1, A2, A4, T1 |
 | Projekte (`project.project`, `project.task`) | V3 |
 | Diskussion/Chatter und Aktivitäten (`mail.message`, `mail.activity`) | T1–T3, A2 |
 | Mailvorlagen (`mail.template`) | T4 |
@@ -135,6 +140,17 @@ Signatur (T5), Projekte (V3, wenn die Altprojekte beendet sind).
 
 **Zuletzt abschaltbar:** Kontakte, Verkauf, Abonnements, Fakturierung — daran
 hängt der Kern (K1, B1, V1, Z1).
+
+**Umstellung gesamthaft (MP 15.12.2026):** Verkauf, Abonnements und Fakturierung
+werden **zusammen an einem Stichtag** abgelöst, nicht einzeln. Bis dahin bleibt
+Odoo dafür führend und die Kundenzentrale liest nur; es kommt kein neuer
+Schreibweg für Angebote oder Abos nach Odoo hinzu. Die S-Nummern laufen danach in
+der Kundenzentrale weiter. Vor dem Stichtag rechnet die Kundenzentrale im
+Schattenlauf mit und vergleicht mit den Odoo-Rechnungen (braucht dafür die Preise
+der Abo-Positionen aus Odoo — neuer Lesezugriff, wird bei B1 eingetragen, sobald
+gebaut). **CRM (A1, A2) darf früher umziehen.** Odoo ist bis Mitte 2028 bezahlt;
+Stichtag offen (E9). Einzelheiten: `ANFORDERUNGEN.md`, Abschnitt „Umstellung von
+Angebot, Abo und Rechnung“.
 
 ## 4. Eigene Odoo-Felder (Studio), auf die sich der Code verlässt
 
@@ -161,6 +177,8 @@ Herkunftsnachweis stehen, dürfen aber für keine Funktion mehr nötig sein.
 | `Ansprechpartner`, `Adresse`, `Partner`, `Vertrag` | `OdooId`; beim Ansprechpartner zusätzlich `OdooOffen`, `OdooHinweis` |
 | `Abo` | `Nummer` (S…), `OdooId`, `OdooStatus`, `OdooAboStatus`, `VorgaengerOdooId`, `UrsprungOdooId` |
 | `Anfrage`, `AnfrageOdooAnlage` | `OdooLeadId`, `Ergebnis`, `VerlustGrund`; Anlagestand je Odoo-Datenbank |
+| `Verkaufschance`, `VerkaufsStufe` | `OdooLeadId` (macht die Übernahme wiederholbar), `VerkaeuferName` (Odoo-Benutzer ohne Mitarbeiter-Konto); `OdooId` der Stufe |
+| `Aufgabe` | `AbgeloestOdooId`: Odoo-Aktivität, die bei der Übernahme einer Verkaufschance zur eigenen Aufgabe wurde |
 | `Aktivitaet`, `AktivitaetAnhang`, `Aufgabe` | `OdooId`, `OdooModell`, `OdooResId`, Strang-Schlüssel, `Bezug` (z. B. „Auftrag S01194“) |
 | `Textbaustein`, `TextbausteinAnhang` | `OdooId`, `OdooModell`, `OdooStand` |
 | `Vorgang`, `VerkaufsMerker` | `OdooAuftrag` bzw. `Nummer` (S…) |
@@ -198,6 +216,13 @@ Einstellungen: `Odoo.*`, `OdooTest.*`, `Anfragen.OdooUebersprungen`,
 7. Odoo-Verweise, Import-Knöpfe und die Seite Administration → Odoo ausblenden
    (K7, W1–W3).
 
+**Schon zum Umzug des CRM** (vor dem Stichtag, Termin offen — E10): erst den
+Probelauf „Verkaufschancen übernehmen“ ansehen, dann die Übernahme (A4). Ab da
+pflegt der Vertrieb Verkaufschancen und ihre Aufgaben nur noch in der
+Kundenzentrale; „Anfrage in Odoo anlegen“ (A2) wird entfernt. In Odoo fällt damit
+die Verbindung Verkaufschance → Angebot weg; Angebote schreibt der Vertrieb dort
+weiter direkt am Kunden.
+
 ## 8. Offene Entscheidungen
 
 | Nr. | Frage | Betrifft |
@@ -209,9 +234,23 @@ Einstellungen: `Odoo.*`, `OdooTest.*`, `Anfragen.OdooUebersprungen`,
 | E5 | Woher kommt der Mahnstatus nach Odoo — eigenes Mahnwesen oder DATEV? | Z4 |
 | E6 | Ersatz für die Firmen-Anreicherung (Adresse, USt-IdNr.) ohne Odoo? | A3 |
 | E7 | Wird der n8n-Workflow abgeschaltet, sobald A2 produktiv schreibt? | A2 |
-| E8 | In welcher Reihenfolge werden die Odoo-Funktionen abgeschaltet (Vorschlag in Abschnitt 3)? | alle |
+| E8 | In welcher Reihenfolge werden die Odoo-Funktionen abgeschaltet (Vorschlag in Abschnitt 3)? **Teilweise entschieden 15.12.2026:** Verkauf, Abonnements und Fakturierung zusammen an einem Stichtag, CRM früher; Rest offen. | alle |
+| E9 | Stichtag der Gesamtumstellung (Vorschlag: Jahresbeginn 2028; Odoo bezahlt bis Mitte 2028) und Dauer des Schattenlaufs davor? | B1–B4, V1–V5, Z1–Z4 |
+| E10 | Ab wann arbeitet der Vertrieb mit den Verkaufschancen der Kundenzentrale statt mit dem Odoo-CRM (Tag der Übernahme A4)? | A1, A2, A4 |
 
 ## 9. Noch nicht gegen das echte Odoo geprüft
+
+Die Übernahme der Verkaufschancen (A4, gebaut 15.12.2026) ist nur gegen ein
+nachgestelltes Odoo und die lokale Entwicklungsdatenbank gelaufen — weder gegen
+die Odoo-Testdatenbank noch gegen das echte Odoo. Angenommen, nicht gesehen: Feld
+`type` trennt Lead und Verkaufschance, verlorene Chancen sind archiviert,
+`date_last_stage_update` gibt es.
+
+„Produkte prüfen“ (W3, gebaut 15.12.2026) ist ebenfalls nur gegen ein
+nachgestelltes Odoo gelaufen. Angenommen, nicht gesehen: laufendes Abo =
+`state` „sale“ und `subscription_state` „3_progress“; archivierte Produkte kommen
+über `active_test = false` mit; die Auswahl hängt an
+`product.template.attribute.line`.
 
 Laut Projektdokumenten stehen Tests aus für: Abo-Historie (B1), Projekt-Zuordnung
 (V3), Zahlung buchen (Z2), Anhänge laden (T2), Anfrage anlegen (A2) sowie die

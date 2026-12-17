@@ -77,7 +77,9 @@ public record AnfrageEintrag(
     /// <summary>Der zugeordnete Kunde hat heute ein laufendes Abo oder einen aktiven Vertrag (nur in der Liste gefüllt).</summary>
     bool HeuteKunde = false,
     /// <summary>Adresse der Verkaufschance in Odoo (zu <see cref="OdooLeadId"/>); fehlt ohne Verkaufschance oder ohne eingerichtete Odoo-Adresse.</summary>
-    string? OdooLeadLink = null);
+    string? OdooLeadLink = null,
+    /// <summary>Verkaufschance der Kundenzentrale, die aus dieser Anfrage entstanden ist.</summary>
+    int? VerkaufschanceId = null);
 
 public record AnfrageKanalZahl(string Kanal, int Anzahl, int DavonKunden, int Gewonnen = 0, int Verloren = 0);
 

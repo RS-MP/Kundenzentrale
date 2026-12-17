@@ -1,0 +1,72 @@
+@* Eigene Angebote der Kundenzentrale — bis zum Stichtag Probe-Angebote. Ohne Leserecht
+   (Vertrieb, Admin, Compliance, Buchhaltung) zeigt die Komponente nichts. *@
+@inject HttpClient Http
+
+@if (_zugang is { DarfLesen: true })
+{
+    <div class="karte" style="margin-bottom:16px">
+        <div class="karte-kopf">
+            Angebote aus der Kundenzentrale
+            <span class="hinweis-klein">zum Durchspielen — ohne Angebotsnummer, ohne Versand; verbindlich bleibt bis zur Umstellung Odoo</span>
+            @if (_zugang.DarfSchreiben)
+            {
+                <a class="knopf klein" style="margin-left:auto" href="produktkatalog">Neues Angebot</a>
+            }
+        </div>
+        <div class="karte-koerper eng">
+            @if (_liste is null)
+            {
+                <div class="leer-hinweis">@(_fehler ?? "Lade …")</div>
+            }
+            else if (_liste.Count == 0)
+            {
+                <div class="leer-hinweis">Noch kein eigenes Angebot. „Neues Angebot“ führt in den Produktkatalog.</div>
+            }
+            else
+            {
+                <table class="liste">
+                    <thead><tr><th>Angebot</th><th>Kunde</th><th>Datum</th><th>Gültig bis</th><th>Verkäufer</th><th class="kat-zahl">Einmalig</th><th class="kat-zahl">Laufend</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in _liste)
+                        {
+                            <tr>
+                                <td>
+                                    <a href="angebote/eigene/@a.Id">@a.Kennung</a>@(a.Sprache == "en" ? " · EN" : "")
+                                    @if (a.Art == "erweiterung") { <span class="pill ruhig">Erweiterung</span> }
+                                    @if (a.Art == "erneuerung") { <span class="pill ruhig">Erneuerung</span> }
+                                    @if (a.Bestellt) { <span class="pill gut">bestellt</span> }
+                                </td>
+                                <td><a href="kunden/@a.KundeId">@a.Kunde</a> <span class="neben" style="display:inline">@a.Kundennummer</span></td>
+                                <td>@a.Angebotsdatum.ToString("dd.MM.yyyy")</td>
+                                <td>@a.GueltigBis.ToString("dd.MM.yyyy")</td>
+                                <td>@a.Verkaeufer</td>
+                                <td class="kat-zahl">@a.Einmalig.ToString("N2") €</td>
+                                <td class="kat-zahl">@a.Laufend.ToString("N2") € @(a.Preisangabe == "jahr" ? "je Jahr" : "je Monat")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private AngebotZugang? _zugang;
+    private List<AngebotListenEintrag>? _liste;
+    private string? _fehler;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _zugang = await Http.GetFromJsonAsync<AngebotZugang>("api/eigene-angebote-zugang");
+            if (_zugang is { DarfLesen: true })
+                _liste = await Http.GetFromJsonAsync<List<AngebotListenEintrag>>("api/eigene-angebote");
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Die eigenen Angebote konnten nicht geladen werden.";
+        }
+    }
+}

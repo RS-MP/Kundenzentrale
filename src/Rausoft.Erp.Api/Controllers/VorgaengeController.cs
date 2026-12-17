@@ -208,6 +208,22 @@ public partial class VorgaengeController(ErpDbContext db, AngemeldeterMitarbeite
         if (schritte.All(s => s.Status == AufgabenStatus.Entfallen))
             return BadRequest("Mindestens ein Schritt muss bleiben.");
 
+        // Der Vorgang schließt eine Verkaufschance als gewonnen ab (MP 15.12.2026) — oder hängt
+        // sich an eine schon gewonnene, die noch keinen Vorgang hat
+        Domain.Vertrieb.Verkaufschance? chance = null;
+        if (anlage.VerkaufschanceId is { } chanceId)
+        {
+            chance = await db.Verkaufschancen.FirstOrDefaultAsync(c => c.Id == chanceId, ct);
+            if (chance is null)
+                return BadRequest("Die Verkaufschance gibt es nicht (mehr).");
+            if (!await angemeldet.HatRolleAsync(MitarbeiterRolle.Vertrieb | MitarbeiterRolle.Admin, ct))
+                return StatusCode(StatusCodes.Status403Forbidden, "Eine Verkaufschance abschließen dürfen Vertrieb und Admin.");
+            if (chance.VorgangId is not null)
+                return BadRequest("Zu dieser Verkaufschance gibt es schon einen Vorgang.");
+            if (Domain.Vertrieb.VerkaufschancenRegeln.VorgangPruefen(chance.Status, gewinntGerade: true, chance.KundeId, kunde.Id) is { } chanceFehler)
+                return BadRequest(chanceFehler);
+        }
+
         var ich = await angemeldet.IdAsync(ct);
         var jetzt = DateTime.UtcNow;
         var strang = await OdooStrangAsync(kunde.Id, odoo, ct);
@@ -245,7 +261,13 @@ public partial class VorgaengeController(ErpDbContext db, AngemeldeterMitarbeite
             s.StrangSchluessel = vorgang.StrangSchluessel;
             s.Bezug = vorgang.StrangName;
         }
-        Verlauf(vorgang, ich, $"Vorgang angelegt: {titel}", AnlageText(vorgang, typ), AktivitaetsStufe.Meilenstein);
+        Verlauf(vorgang, ich, $"Vorgang angelegt: {titel}",
+            chance is null ? AnlageText(vorgang, typ) : $"Aus der Verkaufschance „{chance.Titel}“\n{AnlageText(vorgang, typ)}",
+            AktivitaetsStufe.Meilenstein);
+        if (chance is { Status: Domain.Vertrieb.VerkaufschanceStatus.Offen })
+            Dienste.VerkaufschancenProtokoll.Gewinnen(db, chance, ich, vorgang, vorgangNeu: true);
+        else if (chance is not null)
+            Dienste.VerkaufschancenProtokoll.VorgangSetzen(chance, ich, vorgang, vorgangNeu: true);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Ok(vorgang.Id);

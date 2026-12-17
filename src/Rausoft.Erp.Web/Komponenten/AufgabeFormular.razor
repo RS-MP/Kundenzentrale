@@ -41,7 +41,7 @@
                     }
                 </select>
             </label>
-            <label>Vorgang
+            <label style="@(VerkaufschanceId is not null ? "display:none" : null)">Vorgang
                 <select @bind="_vorgang" disabled="@(!_darfAuftrag)">
                     <option value="">allgemein</option>
                     @if (_bisherVorgang is { } bv && aw.Vorgaenge.All(v => v.Schluessel != bv.Schluessel))
@@ -76,7 +76,10 @@ else if (_fehler is not null)
 }
 
 @code {
-    [Parameter, EditorRequired] public int KundeId { get; set; }
+    /// <summary>Kunde der Aufgabe; leer nur bei einer Verkaufschance ohne zugeordneten Kunden.</summary>
+    [Parameter] public int? KundeId { get; set; }
+    /// <summary>Aufgabe an einer Verkaufschance (Aktivität, Wiedervorlage) — dann ohne Vorgangsauswahl.</summary>
+    [Parameter] public int? VerkaufschanceId { get; set; }
     /// <summary>Leer = neue Aufgabe anlegen.</summary>
     [Parameter] public int? AufgabeId { get; set; }
     /// <summary>true = gespeichert, false = abgebrochen.</summary>
@@ -97,7 +100,9 @@ else if (_fehler is not null)
     {
         try
         {
-            _auswahl = await Http.GetFromJsonAsync<ErfassungsAuswahl>($"api/kunden/{KundeId}/erfassung");
+            _auswahl = await Http.GetFromJsonAsync<ErfassungsAuswahl>(VerkaufschanceId is { } chance
+                ? $"api/verkaufschancen/{chance}/erfassung"
+                : $"api/kunden/{KundeId}/erfassung");
             if (AufgabeId is { } id)
             {
                 var a = await Http.GetFromJsonAsync<AufgabeDetail>($"api/kunden/aufgaben/{id}");
@@ -146,7 +151,9 @@ else if (_fehler is not null)
         {
             var antwort = AufgabeId is { } id
                 ? await Http.PutAsJsonAsync($"api/kunden/aufgaben/{id}", daten)
-                : await Http.PostAsJsonAsync($"api/kunden/{KundeId}/aufgaben", daten);
+                : VerkaufschanceId is { } chance
+                    ? await Http.PostAsJsonAsync($"api/verkaufschancen/{chance}/aufgaben", daten)
+                    : await Http.PostAsJsonAsync($"api/kunden/{KundeId}/aufgaben", daten);
             if (!antwort.IsSuccessStatusCode)
             {
                 _fehler = await VorgangAnzeige.FehlerAsync(antwort);

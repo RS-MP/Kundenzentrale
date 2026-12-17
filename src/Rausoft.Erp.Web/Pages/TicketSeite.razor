@@ -1,0 +1,877 @@
+@page "/tickets/{Id:int}"
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+@* Ticket nach dem Muster der Kundenakte (Feedback aus dem Support, MP 09.12.2026, mockup/tickets.html):
+   feste Leiste oben, links der ganze Verlauf in einem Bereich (neueste Nachricht oben, jede Mail in voller
+   Höhe), rechts die Fakten. Die Seite ist Ansicht — geschrieben wird im Fenster „Antworten“. Lesen darf
+   jeder Mitarbeiter, bearbeiten nur Support und Admin. *@
+
+@* Das Antwortfenster sperrt die Seite nicht mehr — wer mit begonnenem Text woandershin klickt, wird gefragt *@
+<NavigationLock OnBeforeInternalNavigation="VorVerlassenAsync" ConfirmExternalNavigation="@(_entwurf is not null)" />
+
+<PageTitle>@(_t is null ? "Ticket" : $"{_t.Nummer} {_t.Betreff}") · Kundenzentrale</PageTitle>
+
+<div class="seitenkopf">
+    <h1>@(_t is null ? "Ticket" : $"{_t.Nummer} · {_t.Betreff}")</h1>
+    @if (_t is not null)
+    {
+        <span class="pill ticket-status st-@_t.Status">@_t.StatusText</span>
+    }
+    <span style="flex:1"></span>
+    @if (_t is { DarfBearbeiten: true })
+    {
+        <a class="knopf sekundaer" href="tickets">‹ Alle Tickets</a>
+    }
+    else if (_t?.KundeId is { } zurueck)
+    {
+        <a class="knopf sekundaer" href="kunden/@zurueck">‹ Zur Kundenakte</a>
+    }
+</div>
+
+@if (_fehler is not null)
+{
+    <div class="fehler">@_fehler</div>
+}
+
+@if (_t is null)
+{
+    @if (_fehler is null) { <div class="leer-hinweis">Lade Ticket …</div> }
+}
+else
+{
+    var t = _t;
+    var mails = t.Nachrichten.Count(n => n.Art is "eingehend" or "ausgehend");
+
+    @* ---------- Feste Leiste: bleibt beim Rollen stehen — „Antworten“ ist immer oben erreichbar ---------- *@
+    <div class="akte-leiste ticket-fest">
+        @if (t.DarfBearbeiten)
+        {
+            <button class="knopf" disabled="@(!t.VersandEingerichtet)" @onclick="AntwortOeffnenAsync"
+                    title="@(t.VersandEingerichtet ? "Öffnet das Fenster zum Antworten" : "Das Ticket-Postfach ist nicht eingerichtet (Administration → Ticket-Postfach)")">✉ Antworten</button>
+            <button class="knopf sekundaer" @onclick="() => _notizOffen = !_notizOffen">Interne Notiz</button>
+            @if (t.IchId is { } ich && t.ZustaendigId != ich)
+            {
+                <button class="knopf sekundaer" disabled="@_sende" @onclick="() => ZuweisenAnAsync(ich)">Übernehmen</button>
+            }
+        }
+        else
+        {
+            <span class="neben">Nur zur Ansicht — bearbeiten können Support und Admin.</span>
+        }
+        <span style="flex:1"></span>
+        <span class="neben">@(mails == 1 ? "1 Mail" : $"{mails} Mails") · neueste oben</span>
+        @if (t.Nachrichten.Count(n => n.Art != "ereignis") > 1)
+        {
+            var alleOffen = t.Nachrichten.Where(n => n.Art != "ereignis").All(n => _offen.Contains(n.Id));
+            <button class="knopf sekundaer klein" @onclick="() => AlleAufklappen(!alleOffen)">@(alleOffen ? "Alle zuklappen" : "Alle aufklappen")</button>
+        }
+        @if (t.DarfLoeschen)
+        {
+            <button class="knopf sekundaer klein" disabled="@_sende" @onclick="LoeschenAsync"
+                    title="Löscht das Ticket endgültig, z. B. Spam — auch die Mail im Postfach.">Löschen</button>
+        }
+    </div>
+
+    <div class="ticket-spalten">
+        @* Übersicht statt Rollen (MP 09.12.2026): Nur die neueste Nachricht ist offen, ältere stehen als eine Zeile
+           da; in jeder Mail ist nur der neue Teil zu sehen, zitierte frühere Mails klappen auf Wunsch auf.
+           Wer schreibt, ist am Platz zu sehen: Kunde links, wir eingerückt und farbig, Notizen gelb. *@
+        <div class="ticket-verlauf">
+            @if (_notizOffen)
+            {
+                <div class="ticket-eintrag notiz">
+                    <div class="ticket-eintrag-kopf"><span class="ticket-richtung">Interne Notiz</span><span class="neben">geht nicht an den Kunden</span></div>
+                    <textarea rows="3" style="width:100%" @bind="_notiz" @bind:event="oninput" disabled="@_sende"
+                              placeholder="Was Kollegen zu diesem Ticket wissen sollten …" aria-label="Interne Notiz"></textarea>
+                    <div class="formular-aktionen" style="margin-top:8px">
+                        <button class="knopf klein" disabled="@(_sende || string.IsNullOrWhiteSpace(_notiz))" @onclick="NotizAsync">Notiz speichern</button>
+                        <button class="knopf sekundaer klein" @onclick="() => _notizOffen = false">Abbrechen</button>
+                    </div>
+                </div>
+            }
+            @if (_gesendet is not null)
+            {
+                <div class="ticket-ereignis">✔ @_gesendet</div>
+            }
+            @foreach (var n in t.Nachrichten)
+            {
+                @if (n.Art == "ereignis")
+                {
+                    <div class="ticket-ereignis" @key="n.Id">
+                        @Wann(n.Zeitpunkt) · @n.Text@(n.Mitarbeiter is null ? "" : $" ({n.Mitarbeiter})")
+                    </div>
+                }
+                else if (!_offen.Contains(n.Id))
+                {
+                    @* Zugeklappt: eine Zeile — wer, was, wann *@
+                    <button type="button" class="ticket-eintrag zu @n.Art" @key="n.Id" @onclick="() => _offen.Add(n.Id)"
+                            title="Nachricht aufklappen">
+                        <span class="ticket-richtung">@Richtung(n)</span>
+                        <strong>@Wer(n)</strong>
+                        <span class="ticket-vorschau">@(string.IsNullOrWhiteSpace(n.Vorschau) ? "(kein Text)" : n.Vorschau)</span>
+                        @if (n.Anhaenge.Count > 0) { <span class="neben" title="@(n.Anhaenge.Count == 1 ? "1 Anhang" : $"{n.Anhaenge.Count} Anhänge")">📎 @n.Anhaenge.Count</span> }
+                        <span class="zeit">@Wann(n.Zeitpunkt)</span>
+                    </button>
+                }
+                else
+                {
+                    <div class="ticket-eintrag @n.Art" @key="n.Id">
+                        <button type="button" class="ticket-eintrag-kopf" title="Nachricht zuklappen" @onclick="() => _offen.Remove(n.Id)">
+                            <span class="ticket-richtung">@Richtung(n)</span>
+                            <strong>@Wer(n)</strong>
+                            @if (n.Art == "eingehend" && !string.IsNullOrWhiteSpace(n.VonName)) { <span class="neben">@n.Von</span> }
+                            @if (n.Automatisch) { <span class="pill ruhig">automatische Mail</span> }
+                            @if (n.Art == "notiz") { <span class="neben">geht nicht an den Kunden</span> }
+                            <span class="zeit">@Wann(n.Zeitpunkt)</span>
+                        </button>
+                        @if (n.Art == "ausgehend" || n.Cc is not null)
+                        {
+                            <div class="neben" style="margin-bottom:6px">
+                                @(n.Art == "ausgehend" ? $"an {n.An}" : "")@(n.Cc is null ? "" : $"{(n.Art == "ausgehend" ? " · " : "")}Cc {n.Cc.Replace(";", ",")}")
+                            </div>
+                        }
+                        @if (n.Hinweis is not null)
+                        {
+                            <div class="neben" style="margin-bottom:6px">@n.Hinweis</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(n.Html))
+                        {
+                            <iframe class="ticket-mail" sandbox="allow-same-origin" referrerpolicy="no-referrer"
+                                    title="Text der Nachricht" srcdoc="@TicketRahmen.Anzeige(n.Html!)"></iframe>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(n.Text))
+                        {
+                            <div class="ticket-text">@n.Text</div>
+                        }
+                        else
+                        {
+                            <div class="neben">(kein Text)</div>
+                        }
+                        @if (n.ZitatHtml is not null || n.ZitatText is not null)
+                        {
+                            var zitatOffen = _zitatOffen.Contains(n.Id);
+                            <button type="button" class="ticket-zitat-knopf" aria-expanded="@(zitatOffen ? "true" : "false")"
+                                    @onclick="() => { if (!_zitatOffen.Remove(n.Id)) _zitatOffen.Add(n.Id); }">
+                                @(zitatOffen ? "▾ Frühere Mails ausblenden" : "▸ Frühere Mails anzeigen")
+                            </button>
+                            @if (zitatOffen)
+                            {
+                                @if (n.ZitatHtml is not null)
+                                {
+                                    <iframe class="ticket-mail ticket-zitat" sandbox="allow-same-origin" referrerpolicy="no-referrer"
+                                            title="Zitierte frühere Mails" srcdoc="@TicketRahmen.Anzeige(n.ZitatHtml)"></iframe>
+                                }
+                                else
+                                {
+                                    <div class="ticket-text ticket-zitat">@n.ZitatText</div>
+                                }
+                            }
+                        }
+                        @if (n.Anhaenge.Count > 0 || (n.Art == "ausgehend" && t.DarfBearbeiten))
+                        {
+                            <div class="ticket-anhaenge">
+                                @foreach (var a in n.Anhaenge)
+                                {
+                                    <button class="knopf sekundaer klein" title="Herunterladen" @onclick="() => AnhangAsync(a)">📎 @a.Dateiname (@Groesse(a.Groesse))</button>
+                                }
+                                @if (n.Art == "ausgehend" && t.DarfBearbeiten)
+                                {
+                                    <a class="knopf sekundaer klein" href="tickets/vorlagen?ausNachricht=@n.Id"
+                                       title="Öffnet diese Antwort als Entwurf einer neuen Vorlage — dort verallgemeinern und speichern">Als Vorlage übernehmen …</a>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        </div>
+
+        @* ---------- Rechts: die Fakten, bleiben beim Rollen stehen ---------- *@
+        <div class="ticket-fakten">
+            <div class="karte"><div class="karte-koerper">
+                <div class="ticket-fakt">
+                    <span class="ticket-fakt-name">Status</span>
+                    @* Alle vier Zustände stehen immer da — auch der Weg zurück (Feedback aus dem Support) *@
+                    <div class="ticket-status-wahl">
+                        @foreach (var (schluessel, name) in Zustaende)
+                        {
+                            <button type="button" class="st-@schluessel @(t.Status == schluessel ? "an" : "")" disabled="@(_sende || !t.DarfBearbeiten)"
+                                    aria-pressed="@(t.Status == schluessel ? "true" : "false")" @onclick="() => StatusAsync(schluessel)">@name</button>
+                        }
+                    </div>
+                </div>
+                <div class="ticket-fakt">
+                    <span class="ticket-fakt-name">Zuständig</span>
+                    @if (t.DarfBearbeiten)
+                    {
+                        <select value="@(t.ZustaendigId?.ToString() ?? "")" disabled="@_sende" @onchange="ZuweisenAsync" aria-label="Zuständig">
+                            <option value="">— im Pool —</option>
+                            @foreach (var m in t.Mitarbeiter)
+                            {
+                                <option value="@m.Id">@m.Name</option>
+                            }
+                        </select>
+                    }
+                    else
+                    {
+                        <div>@(t.Zustaendig ?? "im Pool")</div>
+                    }
+                </div>
+                <div class="ticket-fakt">
+                    <span class="ticket-fakt-name">Kunde</span>
+                    @if (t.KundeId is { } kundeId)
+                    {
+                        <div>
+                            <a href="kunden/@kundeId">@t.Kunde</a>
+                            @if (t.Kundennummer is not null) { <span class="neben"> · @t.Kundennummer</span> }
+                        </div>
+                        @if (t.DarfBearbeiten)
+                        {
+                            <div><button class="knopf sekundaer klein" disabled="@_sende" @onclick="() => KundeSetzenAsync(null)">Zuordnung lösen</button></div>
+                        }
+                    }
+                    else if (t.DarfBearbeiten)
+                    {
+                        <input type="search" placeholder="Kunde suchen und zuordnen …" value="@_kundenSuche" @oninput="KundenSuchenAsync"
+                               aria-label="Kunde suchen" style="width:100%" />
+                        @if (_kundenTreffer is { Count: > 0 })
+                        {
+                            <div class="ticket-treffer">
+                                @foreach (var k in _kundenTreffer)
+                                {
+                                    <button class="knopf sekundaer klein" disabled="@_sende" @onclick="() => KundeSetzenAsync(k.Id)">
+                                        @k.Name@(k.Kundennummer is null ? "" : $" · {k.Kundennummer}")
+                                    </button>
+                                }
+                            </div>
+                        }
+                        else if (_kundenTreffer is { Count: 0 })
+                        {
+                            <div class="neben">Kein Kunde gefunden.</div>
+                        }
+                        else
+                        {
+                            <div class="neben">Noch keinem Kunden zugeordnet — in dessen Akte erscheint das Ticket erst danach.</div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="neben">keinem Kunden zugeordnet</div>
+                    }
+                </div>
+                <div class="ticket-fakt">
+                    <span class="ticket-fakt-name">Empfänger der Antworten</span>
+                    @if (_empfaengerOffen)
+                    {
+                        <label class="ticket-feld">An<input type="text" @bind="_an" @bind:event="oninput" disabled="@_sende" /></label>
+                        <label class="ticket-feld">Cc<input type="text" @bind="_cc" @bind:event="oninput" placeholder="mit ; getrennt" disabled="@_sende" /></label>
+                        <div class="formular-aktionen" style="margin-top:4px">
+                            <button class="knopf klein" disabled="@_sende" @onclick="EmpfaengerSpeichernAsync">Speichern</button>
+                            <button class="knopf sekundaer klein" @onclick="EmpfaengerAbbrechen">Abbrechen</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div style="overflow-wrap:anywhere">@(string.IsNullOrWhiteSpace(t.AbsenderName) ? t.Absender : $"{t.AbsenderName} ({t.Absender})")</div>
+                        @if (t.Cc is not null)
+                        {
+                            <div class="neben" style="overflow-wrap:anywhere">Cc: @t.Cc.Replace(";", ",")</div>
+                        }
+                        @if (t.DarfBearbeiten)
+                        {
+                            <div><button class="knopf sekundaer klein" @onclick="() => _empfaengerOffen = true">Ändern …</button></div>
+                        }
+                    }
+                </div>
+                <div class="ticket-fakt">
+                    <span class="ticket-fakt-name">Eröffnet</span>
+                    <div>@t.ErstelltAm.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</div>
+                </div>
+            </div></div>
+
+            @* Ungefragt sichtbar: Hatten wir das bei diesem Kunden schon einmal? *@
+            @if (t.Fruehere.Count > 0)
+            {
+                <div class="karte">
+                    <div class="karte-kopf"><h2>Frühere Tickets</h2><span class="neben">@(t.KundeId is null ? "dieses Absenders" : "dieses Kunden")</span></div>
+                    <div class="ticket-fruehere">
+                        @foreach (var f in t.Fruehere)
+                        {
+                            <a href="tickets/@f.Id">
+                                <div>@f.Nummer · @f.Betreff</div>
+                                <div class="neben"><span class="pill ticket-status st-@f.Status">@f.StatusText</span> @f.LetzteNachrichtAm.ToLocalTime().ToString("dd.MM.yyyy")@(f.Zustaendig is null ? "" : $" · {f.Zustaendig}")</div>
+                            </a>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    @* ---------- Fenster „Antworten“ (MP 09.12.2026, 10.12.2026): über der Seite, verschiebbar und in der Größe
+       änderbar — oder auf breiten Bildschirmen rechts angedockt. Die Seite dahinter bleibt bedienbar.
+       Schließen behält den Text. ---------- *@
+    @if (_entwurf is not null)
+    {
+        <div class="ticket-antwort-schicht @(_antwortOffen ? "offen" : "") @(_angedockt ? "angedockt" : "")">
+            <div class="fenster" role="dialog" aria-label="Antworten">
+                <div class="fenster-kopf">
+                    <h2>Antworten <span class="neben" style="font-weight:400">· @_entwurf.Betreff</span></h2>
+                    <button class="mehr nur-breit" @onclick="AndockenAsync"
+                            title="@(_angedockt ? "Löst das Fenster: Es steht wieder über der Seite und lässt sich am Kopf verschieben" : "Stellt das Fenster rechts neben den Verlauf — für breite Bildschirme")">@(_angedockt ? "Als Fenster" : "Rechts andocken")</button>
+                    <button class="mehr" title="Schließt das Fenster — der Text bleibt, bis er gesendet oder verworfen wird" @onclick="() => _antwortOffen = false">Schließen</button>
+                </div>
+                <div class="fenster-inhalt">
+                    @if (_entwurf.UmleitungHinweis is not null)
+                    {
+                        <div class="zert-hinweis">@_entwurf.UmleitungHinweis</div>
+                    }
+                    @* Empfänger gehören zum Ticket: Was hier steht, gilt für diese und alle weiteren Antworten *@
+                    <div class="ticket-antwort-leiste">
+                        <label>An
+                            <input type="text" @bind="_an" @bind:event="oninput" disabled="@_sende" aria-label="Empfänger" />
+                        </label>
+                        <label style="flex:1">Cc
+                            <input type="text" @bind="_cc" @bind:event="oninput" placeholder="weitere Empfänger, mit ; getrennt" disabled="@_sende" style="width:100%" />
+                        </label>
+                    </div>
+                    <div class="ticket-antwort-leiste">
+                        <label>Vorlage
+                            <select value="@(_bausteinId?.ToString() ?? "")" disabled="@_sende" @onchange="BausteinAsync">
+                                <option value="">— ohne —</option>
+                                @foreach (var b in t.Bausteine)
+                                {
+                                    <option value="@b.Id">@b.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <a class="knopf sekundaer klein" href="tickets/vorlagen" style="margin-bottom:5px">Vorlagen verwalten</a>
+                        <label class="ll-haken">
+                            <input type="checkbox" @bind="_mitZitat" disabled="@_sende" /> Mail des Kunden darunter zitieren
+                        </label>
+                    </div>
+                    @if (_entwurf is { Hinweise.Count: > 0 })
+                    {
+                        <div class="neben" style="margin:6px 0">@string.Join(" ", _entwurf.Hinweise)</div>
+                    }
+                    <div class="ticket-leiste" role="toolbar" aria-label="Formatierung">
+                        <button type="button" title="Fett (Strg+B)" @onclick='() => FormatAsync("bold")'><b>F</b></button>
+                        <button type="button" title="Kursiv (Strg+I)" @onclick='() => FormatAsync("italic")'><i>K</i></button>
+                        <button type="button" title="Unterstrichen (Strg+U)" @onclick='() => FormatAsync("underline")'><u>U</u></button>
+                        <button type="button" title="Aufzählung" @onclick='() => FormatAsync("insertUnorderedList")'>• Liste</button>
+                        <button type="button" title="Nimmt Schrift, Farbe und Größe vom markierten Text — z. B. nach dem Einfügen aus einem anderen Programm" @onclick='() => FormatAsync("removeFormat")'>Formatierung entfernen</button>
+                    </div>
+                    @* Das Antwortfeld: ein Rahmen ohne Skripte, dessen Inhalt sich schreiben lässt — so sieht die Antwort aus, wie sie hinausgeht *@
+                    <iframe @ref="_editor" @key="_editorNr" class="ticket-editor" sandbox="allow-same-origin" referrerpolicy="no-referrer"
+                            title="Text der Antwort" srcdoc="@TicketRahmen.Schreibfeld(_entwurf.Html)"></iframe>
+                    <div class="ticket-anhang-wahl">
+                        <label class="knopf sekundaer klein @(_sende ? "gesperrt" : "")" style="position:relative; overflow:hidden"
+                               title="Dateien an diese Antwort hängen (je Datei höchstens 15 MB, zusammen 18 MB)">
+                            📎 Datei anhängen …
+                            <InputFile @key="_dateiFeld" OnChange="DateienGewaehltAsync" multiple disabled="@_sende"
+                                       style="position:absolute; inset:0; opacity:0; cursor:pointer" aria-label="Datei anhängen" />
+                        </label>
+                        @foreach (var d in _dateien)
+                        {
+                            <span class="ticket-anhang">
+                                @d.Name (@Groesse(d.Inhalt.LongLength))
+                                <button type="button" title="Nicht mitsenden" disabled="@_sende" @onclick="() => _dateien.Remove(d)">✕</button>
+                            </span>
+                        }
+                        @foreach (var a in _entwurf.BausteinAnhaenge ?? [])
+                        {
+                            <label class="ticket-anhang" title="Datei der gewählten Vorlage — abwählen, wenn sie nicht mitgehen soll">
+                                <input type="checkbox" checked="@_bausteinAnhaenge.Contains(a.Id)" disabled="@_sende"
+                                       @onchange="e => BausteinAnhangWaehlen(a.Id, e.Value is true)" />
+                                @a.Dateiname (@Groesse(a.Groesse))
+                            </label>
+                        }
+                    </div>
+                    @if (_sendeFehler is not null)
+                    {
+                        <div class="fehler" style="margin:10px 0 0">@_sendeFehler</div>
+                    }
+                </div>
+                <div class="fenster-fuss">
+                    <button class="knopf" disabled="@_sende" @onclick="SendenAsync"
+                            title="Sendet über das Support-Postfach.">@(_sende ? "Sendet …" : "Senden")</button>
+                    <button class="knopf sekundaer klein" disabled="@_sende" @onclick="VerwerfenAsync">Text verwerfen</button>
+                    <span class="neben">Danach steht das Ticket auf „Wartet auf Kunde“. Erledigt wird von Hand über den Status.</span>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private static readonly (string Schluessel, string Name)[] Zustaende =
+        [("neu", "Neu"), ("inarbeit", "In Arbeit"), ("wartet", "Wartet auf Kunde"), ("erledigt", "Erledigt")];
+
+    private TicketDetail? _t;
+    private TicketEntwurf? _entwurf;
+    private ElementReference _editor;
+    private int _editorNr;
+    private int? _bausteinId;
+    private bool _antwortOffen;
+    /// <summary>Antwortfenster rechts neben dem Verlauf statt über der Seite — merkt sich der Browser (ticket-editor.js).</summary>
+    private bool _angedockt;
+    private bool _notizOffen;
+    private bool _empfaengerOffen;
+    private string? _an;
+    private string? _cc;
+    private bool _mitZitat = true;
+    private string? _notiz;
+    private string? _fehler;
+    private string? _sendeFehler;
+    private string? _gesendet;
+    private bool _sende;
+    private string? _kundenSuche;
+    private List<TicketKundenTreffer>? _kundenTreffer;
+    private int _geladenId;
+
+    // --- Verlauf: was aufgeklappt ist -------------------------------------------------
+
+    /// <summary>Aufgeklappte Nachrichten — beim Öffnen nur die neueste.</summary>
+    private readonly HashSet<int> _offen = [];
+    /// <summary>Nachrichten, deren zitierte frühere Mails zu sehen sind.</summary>
+    private readonly HashSet<int> _zitatOffen = [];
+    private int? _neueste;
+    private int? _neuesteMail;
+
+    /// <summary>
+    /// Offen stehen die neueste Nachricht und die neueste Mail. Das ist nicht dasselbe, sobald über der
+    /// letzten Mail eine Notiz steht: Die Mail, um die es geht, darf dann nicht zugeklappt sein
+    /// (MP 09.12.2026). Kommt eine neue hinzu (gesendet, Notiz, Abruf), klappt sie auf; was von Hand
+    /// auf- oder zugeklappt wurde, bleibt so.
+    /// </summary>
+    private void NeuesteAufklappen()
+    {
+        var neueste = _t?.Nachrichten.FirstOrDefault(n => n.Art != "ereignis")?.Id;
+        if (neueste is { } id && neueste != _neueste)
+            _offen.Add(id);
+        _neueste = neueste;
+        var mail = _t?.Nachrichten.FirstOrDefault(n => n.Art is "eingehend" or "ausgehend")?.Id;
+        if (mail is { } mailId && mail != _neuesteMail)
+            _offen.Add(mailId);
+        _neuesteMail = mail;
+    }
+
+    private void AlleAufklappen(bool auf)
+    {
+        _offen.Clear();
+        if (auf)
+            _offen.UnionWith(_t?.Nachrichten.Where(n => n.Art != "ereignis").Select(n => n.Id) ?? []);
+    }
+
+    private static string Richtung(TicketNachrichtInfo n) => n.Art switch
+    {
+        "eingehend" => "Kunde schreibt",
+        "ausgehend" => "Wir antworten",
+        _ => "Interne Notiz",
+    };
+
+    private static string Wer(TicketNachrichtInfo n) => n.Art switch
+    {
+        "eingehend" => string.IsNullOrWhiteSpace(n.VonName) ? n.Von ?? "unbekannt" : n.VonName,
+        _ => n.Mitarbeiter ?? "Kundenzentrale",
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_geladenId == Id)
+            return;
+        _geladenId = Id;
+        _t = null;
+        _entwurf = null;
+        _bausteinId = null;
+        _antwortOffen = _notizOffen = _empfaengerOffen = false;
+        _offen.Clear();
+        _zitatOffen.Clear();
+        _neueste = _neuesteMail = null;
+        _dateien.Clear();
+        _notiz = null;
+        _gesendet = null;
+        _sendeFehler = null;
+        _kundenSuche = null;
+        _kundenTreffer = null;
+        await LadenAsync();
+        if (_t is null)
+            return;
+        EmpfaengerUebernehmen();
+        // Geöffnet heißt gesehen — das Abzeichen im Menü zieht nach (nur wer Tickets bearbeitet)
+        if (_t.DarfBearbeiten)
+        {
+            try
+            {
+                await Http.PostAsync($"api/tickets/{Id}/gesehen", null);
+                TicketSignal.Melden();
+            }
+            catch (HttpRequestException) { /* das Kennzeichen bleibt dann stehen */ }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Jede Mail so hoch wie ihr Inhalt; Bilder darin lassen sich groß öffnen
+        if (firstRender)
+        {
+            _angedockt = await JS.InvokeAsync<bool>("ticketFenster.angedockt");
+        }
+        if (_t is not null)
+            await JS.InvokeVoidAsync("ticketEditor.hoehen");
+        // Das Antwortfenster an seinen gemerkten Platz setzen und verschiebbar machen
+        if (_entwurf is not null && _antwortOffen)
+            await JS.InvokeVoidAsync("ticketFenster.stand");
+    }
+
+    private async Task LadenAsync()
+    {
+        _fehler = null;
+        try
+        {
+            var antwort = await Http.GetAsync($"api/tickets/{Id}");
+            if (antwort.StatusCode == System.Net.HttpStatusCode.NotFound)
+                _fehler = "Dieses Ticket gibt es nicht.";
+            else if (!antwort.IsSuccessStatusCode)
+                _fehler = await antwort.Content.ReadAsStringAsync();
+            else
+            {
+                _t = await antwort.Content.ReadFromJsonAsync<TicketDetail>();
+                NeuesteAufklappen();
+            }
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Das Ticket konnte nicht geladen werden: {ex.Message}";
+        }
+    }
+
+    // --- Antworten -------------------------------------------------------------------
+
+    /// <summary>Öffnet das Fenster; beim ersten Mal wird das Antwortfeld vorbelegt, danach steht der begonnene Text noch da.</summary>
+    private async Task AntwortOeffnenAsync()
+    {
+        if (_entwurf is null)
+            await EntwurfLadenAsync(null);
+        _antwortOffen = _entwurf is not null;
+        if (_entwurf is null && _sendeFehler is not null)
+            _fehler = _sendeFehler;
+    }
+
+    /// <summary>Füllt das Antwortfeld neu: leer (Anrede und Signatur) oder mit einer Vorlage. Was dort stand, ist danach weg.</summary>
+    private async Task EntwurfLadenAsync(int? bausteinId)
+    {
+        _sendeFehler = null;
+        try
+        {
+            var antwort = await Http.GetAsync($"api/tickets/{Id}/entwurf{(bausteinId is { } b ? $"?bausteinId={b}" : "")}");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _sendeFehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            _entwurf = await antwort.Content.ReadFromJsonAsync<TicketEntwurf>();
+            _bausteinId = bausteinId;
+            // Die Dateien der Vorlage gehen mit, bis man sie abwählt
+            _bausteinAnhaenge = (_entwurf?.BausteinAnhaenge ?? []).Select(a => a.Id).ToHashSet();
+            // Neuer Schlüssel = neuer Rahmen: Der Browser lädt den neuen Text sicher, auch wenn er dem alten gleicht
+            _editorNr++;
+        }
+        catch (Exception ex)
+        {
+            _sendeFehler = $"Der Text konnte nicht vorbereitet werden: {ex.Message}";
+        }
+    }
+
+    /// <summary>Ein begonnener Antworttext geht beim Verlassen der Seite verloren — vorher fragen.</summary>
+    private async Task VorVerlassenAsync(LocationChangingContext ziel)
+    {
+        if (_entwurf is null || !await JS.InvokeAsync<bool>("ticketFenster.geaendert"))
+            return;
+        if (!await Rueckfrage.FragenAsync(
+                "Die begonnene Antwort ist noch nicht gesendet. Beim Verlassen des Tickets geht der Text verloren.",
+                "Ticket verlassen"))
+            ziel.PreventNavigation();
+    }
+
+    private async Task AndockenAsync()
+    {
+        _angedockt = !_angedockt;
+        await JS.InvokeVoidAsync("ticketFenster.andocken", _angedockt);
+    }
+
+    private Task BausteinAsync(ChangeEventArgs e) =>
+        EntwurfLadenAsync(int.TryParse(e.Value?.ToString(), out var id) ? id : null);
+
+    private async Task VerwerfenAsync()
+    {
+        _dateien.Clear();
+        _dateiFeld++;
+        await EntwurfLadenAsync(null);
+    }
+
+    private async Task FormatAsync(string befehl) => await JS.InvokeVoidAsync("ticketEditor.befehl", _editor, befehl);
+
+    private async Task SendenAsync()
+    {
+        if (_entwurf is null)
+            return;
+        _sende = true;
+        _sendeFehler = null;
+        _gesendet = null;
+        try
+        {
+            var html = await JS.InvokeAsync<string>("ticketEditor.lesen", _editor);
+            var antwort = await Http.PostAsJsonAsync($"api/tickets/{Id}/antworten", new TicketAntwort(
+                html, _an, _cc, _mitZitat, _bausteinAnhaenge.ToList(),
+                _dateien.Select(d => new TicketUpload(d.Name, Convert.ToBase64String(d.Inhalt))).ToList()));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _sendeFehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            var ergebnis = await antwort.Content.ReadFromJsonAsync<TicketGesendet>();
+            _gesendet = $"Gesendet an {ergebnis?.An}.{(ergebnis?.Hinweis is null ? "" : " " + ergebnis.Hinweis)}";
+            _dateien.Clear();
+            _dateiFeld++;
+            _antwortOffen = false;
+            // Das Fenster beginnt beim nächsten „Antworten“ wieder leer
+            _entwurf = null;
+            _bausteinId = null;
+            await LadenAsync();
+            EmpfaengerUebernehmen();
+            TicketSignal.Melden();
+        }
+        catch (Exception ex)
+        {
+            _sendeFehler = $"Senden fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+
+    // --- Empfänger -------------------------------------------------------------------
+
+    /// <summary>Die Felder zeigen, was am Ticket gespeichert ist.</summary>
+    private void EmpfaengerUebernehmen()
+    {
+        _an = _t?.Absender;
+        _cc = _t?.Cc;
+    }
+
+    private void EmpfaengerAbbrechen()
+    {
+        EmpfaengerUebernehmen();
+        _empfaengerOffen = false;
+    }
+
+    private Task EmpfaengerSpeichernAsync() =>
+        AusfuehrenAsync(() => Http.PostAsJsonAsync($"api/tickets/{Id}/empfaenger", new TicketEmpfaenger(_an, _cc)), null, () =>
+        {
+            EmpfaengerUebernehmen();
+            _empfaengerOffen = false;
+        });
+
+    // --- Anhänge der Antwort ---------------------------------------------------------
+
+    private sealed record Datei(string Name, byte[] Inhalt);
+
+    private const long MaxDateiBytes = 15L * 1024 * 1024;
+    private const long MaxDateienBytes = 18L * 1024 * 1024;
+    private readonly List<Datei> _dateien = [];
+    private HashSet<int> _bausteinAnhaenge = [];
+    private int _dateiFeld;
+
+    private void BausteinAnhangWaehlen(int id, bool mit)
+    {
+        if (mit) _bausteinAnhaenge.Add(id);
+        else _bausteinAnhaenge.Remove(id);
+    }
+
+    private async Task DateienGewaehltAsync(InputFileChangeEventArgs e)
+    {
+        _sendeFehler = null;
+        try
+        {
+            foreach (var datei in e.GetMultipleFiles(20))
+            {
+                if (datei.Size > MaxDateiBytes)
+                {
+                    _sendeFehler = $"„{datei.Name}“ ist größer als 15 MB und wurde nicht angehängt.";
+                    continue;
+                }
+                if (_dateien.Sum(d => d.Inhalt.LongLength) + datei.Size > MaxDateienBytes)
+                {
+                    _sendeFehler = $"„{datei.Name}“ passt nicht mehr dazu — alle Anhänge zusammen dürfen höchstens 18 MB haben.";
+                    continue;
+                }
+                using var puffer = new MemoryStream();
+                await datei.OpenReadStream(MaxDateiBytes).CopyToAsync(puffer);
+                _dateien.Add(new Datei(datei.Name, puffer.ToArray()));
+            }
+        }
+        catch (Exception ex)
+        {
+            _sendeFehler = $"Die Datei ließ sich nicht lesen: {ex.Message}";
+        }
+        // Dasselbe Feld nimmt danach wieder eine Datei an, auch dieselbe
+        _dateiFeld++;
+    }
+
+    // --- Löschen (Spam) --------------------------------------------------------------
+
+    private async Task LoeschenAsync()
+    {
+        if (_t is null)
+            return;
+        if (!await Rueckfrage.FragenAsync(
+                $"Ticket {_t.Nummer} „{_t.Betreff}“ löschen?\n\nDas Ticket verschwindet mit allen Nachrichten und Anhängen aus der Kundenzentrale" +
+                $"{(_t.KundeId is null ? "" : ", aus der Kundenakte")} und aus dem Postfach. Das lässt sich nicht rückgängig machen.",
+                "Ticket löschen"))
+            return;
+        _sende = true;
+        _fehler = null;
+        try
+        {
+            var antwort = await Http.DeleteAsync($"api/tickets/{Id}");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            TicketSignal.Melden();
+            // Blieb die Mail im Postfach liegen (Postfach nicht erreichbar), sagt die Antwort das
+            var hinweis = antwort.StatusCode == System.Net.HttpStatusCode.OK ? (await antwort.Content.ReadAsStringAsync()).Trim('"') : "";
+            if (hinweis.Length == 0)
+            {
+                Navigation.NavigateTo("tickets");
+                return;
+            }
+            _t = null;
+            _fehler = $"Das Ticket ist gelöscht. {hinweis}";
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Löschen fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+
+    // --- Notiz, Status, Zuweisen, Kunde ----------------------------------------------
+
+    private async Task NotizAsync() =>
+        await AusfuehrenAsync(() => Http.PostAsJsonAsync($"api/tickets/{Id}/notiz", new TicketNotiz(_notiz ?? "")), () =>
+        {
+            _notiz = null;
+            _notizOffen = false;
+        });
+
+    private Task StatusAsync(string status) =>
+        _t?.Status == status ? Task.CompletedTask
+            : AusfuehrenAsync(() => Http.PostAsJsonAsync($"api/tickets/{Id}/status", new TicketStatusSetzen(status)));
+
+    private Task ZuweisenAsync(ChangeEventArgs e) =>
+        ZuweisenAnAsync(int.TryParse(e.Value?.ToString(), out var id) ? id : null);
+
+    private Task ZuweisenAnAsync(int? mitarbeiterId) =>
+        AusfuehrenAsync(() => Http.PostAsJsonAsync($"api/tickets/{Id}/zuweisen", new TicketZuweisen(mitarbeiterId)));
+
+    private Task KundeSetzenAsync(int? kundeId) =>
+        AusfuehrenAsync(() => Http.PostAsJsonAsync($"api/tickets/{Id}/kunde", new TicketKundeSetzen(kundeId)), () =>
+        {
+            _kundenSuche = null;
+            _kundenTreffer = null;
+        });
+
+    /// <summary>Kleine Änderung am Ticket: senden, neu laden, Abzeichen nachziehen. Ein begonnener Antworttext bleibt, wie er ist.</summary>
+    private async Task AusfuehrenAsync(Func<Task<HttpResponseMessage>> aufruf, Action? danach = null, Action? nachLaden = null)
+    {
+        _sende = true;
+        _fehler = null;
+        _gesendet = null;
+        try
+        {
+            var antwort = await aufruf();
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            danach?.Invoke();
+            await LadenAsync();
+            nachLaden?.Invoke();
+            TicketSignal.Melden();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Das hat nicht geklappt: {ex.Message}";
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+
+    private async Task KundenSuchenAsync(ChangeEventArgs e)
+    {
+        _kundenSuche = e.Value?.ToString();
+        var suche = _kundenSuche?.Trim() ?? "";
+        if (suche.Length < 2)
+        {
+            _kundenTreffer = null;
+            return;
+        }
+        try
+        {
+            var treffer = await Http.GetFromJsonAsync<List<TicketKundenTreffer>>($"api/tickets/kunden?suche={Uri.EscapeDataString(suche)}");
+            // Nur das Ergebnis zur letzten Eingabe zählt
+            if (suche == (_kundenSuche?.Trim() ?? ""))
+                _kundenTreffer = treffer;
+        }
+        catch (HttpRequestException) { _kundenTreffer = null; }
+    }
+
+    private async Task AnhangAsync(TicketAnhangInfo anhang)
+    {
+        _fehler = null;
+        try
+        {
+            var antwort = await Http.GetAsync($"api/tickets/anhaenge/{anhang.Id}");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            var bytes = await antwort.Content.ReadAsByteArrayAsync();
+            await JS.InvokeVoidAsync("dateiVorschau.herunterladen", Convert.ToBase64String(bytes), "application/octet-stream", anhang.Dateiname);
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Der Anhang konnte nicht geladen werden: {ex.Message}";
+        }
+    }
+
+    private static string Wann(DateTime utc)
+    {
+        var ort = utc.ToLocalTime();
+        return ort.Date == DateTime.Today ? $"heute {ort:HH:mm}"
+            : ort.Date == DateTime.Today.AddDays(-1) ? $"gestern {ort:HH:mm}"
+            : ort.ToString("dd.MM.yyyy HH:mm");
+    }
+
+    private static string Groesse(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} Byte",
+        < 1024 * 1024 => $"{bytes / 1024.0:0} KB",
+        _ => $"{bytes / (1024.0 * 1024.0):0.0} MB",
+    };
+}

@@ -26,6 +26,8 @@ public static class GeheimnisSchluessel
     public const string OdooTestApiKey = "OdooTest.ApiKey";
     public const string SignaturPfxPasswort = "Signatur.PfxPasswort";
     public const string MailSmtpPasswort = "Mail.SmtpPasswort";
+    /// <summary>Passwort des Support-Postfachs (IMAP und SMTP) für das Ticketsystem.</summary>
+    public const string TicketsPasswort = "Tickets.Passwort";
 }
 
 /// <summary>

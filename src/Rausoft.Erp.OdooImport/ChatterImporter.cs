@@ -310,10 +310,16 @@ public class ChatterImporter(OdooClient odoo, bool dryRun, string? nurKunde = nu
         var vorhanden = await db.Aufgaben
             .Where(a => a.OdooId != null && a.KundeId != null && kundenIds.Contains(a.KundeId.Value))
             .ToDictionaryAsync(a => a.OdooId!.Value);
+        // Aktivitäten übernommener Verkaufschancen sind eigene Aufgaben der Kundenzentrale geworden
+        // (Aufgabe.AbgeloestOdooId) — sie kämen sonst bei jedem Lauf noch einmal als Odoo-Aufgabe
+        var abgeloest = (await db.Aufgaben.Where(a => a.AbgeloestOdooId != null)
+            .Select(a => a.AbgeloestOdooId!.Value).ToListAsync()).ToHashSet();
         var gesehen = new HashSet<int>();
         foreach (var akt in aktivitaeten)
         {
             var id = akt.GetProperty("id").GetInt32();
+            if (abgeloest.Contains(id))
+                continue;
             if (!quellen.TryGetValue((Text(akt, "res_model") ?? "", Zahl(akt, "res_id") ?? 0), out var quelle))
                 continue;
             gesehen.Add(id);

@@ -88,4 +88,18 @@ public class MailZuordnungTests
     [InlineData("unsinn")]
     public void ManifestNurFuerHttpsAdressen(string basis) =>
         Assert.Throws<ArgumentException>(() => OutlookManifest.Erzeugen(basis, false));
+
+    // Kunden selbst wählen: Gesucht wird erst ab zwei Zeichen — ein Buchstabe träfe fast jeden Kunden
+    [Theory]
+    [InlineData("  Muster  ", "Muster")]
+    [InlineData("47", "47")]
+    [InlineData("M", null)]
+    [InlineData("   ", null)]
+    [InlineData(null, null)]
+    public void Suchbegriff_OhneRand_AbZweiZeichen(string? eingabe, string? erwartet) =>
+        Assert.Equal(erwartet, MailZuordnung.Suchbegriff(eingabe));
+
+    [Fact]
+    public void Suchbegriff_ZuLang_WirdNichtGesucht() =>
+        Assert.Null(MailZuordnung.Suchbegriff(new string('x', 101)));
 }

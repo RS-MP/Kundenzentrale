@@ -1,0 +1,833 @@
+@page "/angebote/eigene/{Id:int}"
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@* Ein eigenes Angebot: Kopf (Sprache, Daten, Steuerfall, Preisangabe) und Positionen. Alles ist
+   von Hand änderbar — Texte, Mengen, Preise, auch Abzüge und befristete Positionen. Bis zum
+   Stichtag ein Probe-Angebot: ohne S-Nummer, ohne Versand. Das PDF kommt als nächster Schritt. *@
+
+<PageTitle>@(_a?.Kennung ?? "Angebot") · Kundenzentrale</PageTitle>
+
+@if (_keinZugriff)
+{
+    <div class="karte"><div class="karte-koerper">
+        <div class="leer-hinweis">Angebote sehen Vertrieb, Admin, Compliance und Buchhaltung.</div>
+    </div></div>
+}
+else if (_a is null)
+{
+    <div class="@(_fehler is null ? "leer-hinweis" : "fehler")">@(_fehler ?? "Lade Angebot …")</div>
+}
+else
+{
+    var a = _a;
+    var summen = Summen();
+    var einheit = _preisangabe == "jahr" ? "je Jahr" : "je Monat";
+    var bestellt = a.BestelltAm is not null;
+    var darfAendern = a.DarfSchreiben && !bestellt;
+    // Einmalangebot: nur einmalige Positionen — kein Abo, die Rechnung kommt aus dem nächsten Rechnungslauf
+    var einmalAngebot = a.Art == "neu" && _positionen.Count > 0 && _positionen.All(x => x.Art == "einmalig");
+
+    <div class="seitenkopf">
+        <h1>Angebot @a.Kennung</h1>
+        @if (a.Art == "erweiterung") { <span class="pill akzent" title="Zusätzliche Positionen zum laufenden Abo — anteilig bis zur nächsten Verlängerung">Erweiterung (Upsell)</span> }
+        @if (a.Art == "erneuerung") { <span class="pill akzent" title="Die Positionen des Abos für den nächsten Zeitraum">Erneuerung</span> }
+        @if (bestellt) { <span class="pill gut">bestellt</span> }
+        <span class="untertitel">
+            für <a href="kunden/@a.KundeId">@a.Kunde</a> (@a.Kundennummer)
+            @if (a.VerkaufschanceId is { } chance) { <text> · <a href="verkaufschancen/@chance">@a.Verkaufschance</a></text> }
+            @if (a.AboId is { } aboId && a.Art != "neu") { <text> · zu <a href="abos/@aboId">Abo @a.AboNummer</a></text> }
+            · angelegt @a.ErstelltAm.ToLocalTime().ToString("dd.MM.yyyy")@(a.ErstelltVon is not null ? $" von {a.ErstelltVon}" : "")
+        </span>
+        <span style="flex:1"></span>
+        <a class="knopf sekundaer" href="angebote">Zur Liste</a>
+        <button class="knopf sekundaer" disabled="@(_speichert || _laedtVorschau)" @onclick="VorschauAsync"
+                title="@(darfAendern ? "Speichert Ihre Änderungen und zeigt das Angebot als PDF, so wie es der Kunde bekäme" : "Zeigt das Angebot als PDF")">
+            @(_laedtVorschau ? "Erzeugt PDF …" : darfAendern ? "Speichern und Vorschau" : "Vorschau")
+        </button>
+        @if (darfAendern)
+        {
+            <button class="knopf" disabled="@_speichert" @onclick="() => SpeichernAsync()">@(_speichert ? "Speichert …" : "Speichern")</button>
+            <button class="knopf" disabled="@_speichert" @onclick="BestellungOeffnenAsync"
+                    title="@(einmalAngebot ? "Einmalangebot: kein Abo — der nächste Rechnungslauf stellt die Positionen in Rechnung" : a.Art == "neu" ? "Aus den laufenden Positionen entsteht das Abo" : a.Art == "erweiterung" ? "Die Positionen kommen zum laufenden Abo dazu" : "Das Abo geht mit diesen Positionen in den nächsten Zeitraum")">Kunde hat bestellt …</button>
+        }
+    </div>
+
+    @if (a.Probe)
+    {
+        <div class="zert-hinweis">
+            <b>Probe-Angebot.</b> Bis zur Umstellung führt Odoo die Angebote — dieses hier dient zum Durchspielen,
+            hat keine Angebotsnummer und wird nicht versendet.
+        </div>
+    }
+    @if (a.Art == "erweiterung")
+    {
+        <div class="zert-hinweis">
+            <b>Erweiterung (Upsell)</b> zum laufenden <a href="abos/@a.AboId">Abo @a.AboNummer</a>: Hier steht nur, was dazukommt.
+            @if (a.AboVerlaengerungAm is { } termin && a.Restmonate is { } monate)
+            {
+                <text> Bis zur regulären Verlängerung am @termin.ToString("dd.MM.yyyy") wird für @monate @(monate == 1 ? "Abo-Monat" : "Abo-Monate") berechnet. Gerechnet wird in ganzen Monaten ab dem Tag des Startdatums, nie taggenau; verbindlich wird der Beginn mit der Bestellung.</text>
+            }
+        </div>
+    }
+    else if (a.Art == "erneuerung")
+    {
+        <div class="zert-hinweis">
+            <b>Erneuerung</b> von <a href="abos/@a.AboId">Abo @a.AboNummer</a>@(a.AboVerlaengerungAm is { } ab ? $" für den Zeitraum ab {ab:dd.MM.yyyy}" : ""):
+            die Positionen des Abos für das nächste Jahr. Mit der Bestellung trägt das Abo die neue Bestellnummer des Kunden.
+        </div>
+    }
+    @if (bestellt)
+    {
+        <div class="zert-hinweis">
+            <b>Bestellt am @a.BestelltAm!.Value.ToLocalTime().ToString("dd.MM.yyyy").</b> Das Angebot ist nicht mehr änderbar.
+            @if (a.AboId is { } zumAbo) { <a href="abos/@zumAbo">Zum Abo @a.AboNummer</a> }
+            else if (a.EinmaligBerechnet)
+            {
+                <text>Einmalangebot ohne Abo — die Positionen stehen auf einer Rechnung (siehe <a href="kunden/@a.KundeId">Kundenakte</a> oder <a href="rechnungslauf">Rechnungslauf</a>).</text>
+            }
+            else
+            {
+                <text>Einmalangebot ohne Abo@(a.Bestellnummer is not null ? $", Bestellnummer {a.Bestellnummer}" : "") — der nächste <a href="rechnungslauf">Rechnungslauf</a> stellt die Positionen in Rechnung.</text>
+                @if (a.DarfSchreiben && a.Probe)
+                {
+                    <button class="knopf sekundaer klein" style="margin-left:8px" @onclick="BestellungZuruecknehmenAsync"
+                            title="Das Angebot ist danach wieder offen und änderbar">Bestellung zurücknehmen</button>
+                }
+            }
+        </div>
+    }
+    @if (_fehler is not null)
+    {
+        <div class="fehler">@_fehler</div>
+    }
+    @if (_meldung is not null)
+    {
+        <div class="zert-hinweis">@_meldung</div>
+    }
+
+    <fieldset class="ang-raster" disabled="@(!darfAendern)">
+        <div>
+            <div class="karte">
+                <div class="karte-kopf">Positionen <span class="hinweis-klein">netto · zum Ändern eine Position anklicken</span></div>
+                <div class="karte-koerper eng">
+                    @if (_positionen.Count == 0)
+                    {
+                        <div class="neben" style="padding:14px 16px 0">Noch keine Position — unten eine laufende oder einmalige Position hinzufügen.</div>
+                    }
+                    @foreach (var (art, titel) in new[] { ("einmalig", "Einmalig"), ("laufend", $"Laufend {einheit}") })
+                    {
+                        var gruppe = _positionen.Select((p, i) => (Pos: p, Idx: i)).Where(x => x.Pos.Art == art).ToList();
+                        if (gruppe.Count == 0) { continue; }
+                        <div class="ang-gruppe">
+                            <span>@titel</span>
+                            <b>@Eur(gruppe.Sum(x => Netto(x.Pos)))</b>
+                        </div>
+                        @foreach (var (pos, idx) in gruppe)
+                        {
+                            var betrag = Netto(pos);
+                            @if (ReferenceEquals(_offen, pos))
+                            {
+                                @* Bearbeiten: nur die angeklickte Position zeigt ihre Felder *@
+                                <div class="ang-position">
+                                    <div class="ang-zeile">
+                                        <input type="text" class="ang-bezeichnung" maxlength="300" placeholder="Bezeichnung" @bind="pos.Bezeichnung" />
+                                        <label>Menge<input type="number" step="any" min="0" @bind="pos.Menge" @bind:after="Geaendert" /></label>
+                                        <label>Einzelpreis €<input type="number" step="0.01" @bind="pos.Einzelpreis" @bind:after="Geaendert" /></label>
+                                    </div>
+                                    <textarea rows="@(string.IsNullOrEmpty(pos.Beschreibung) ? 2 : Math.Min(6, pos.Beschreibung.Split('\n').Length + 1))" maxlength="2000"
+                                              placeholder="Erläuterung (optional, auch mehrzeilig)" @bind="pos.Beschreibung"></textarea>
+                                    <div class="ang-zeile ang-neben" title="Rabatt auf diese Position: in Prozent oder als fester Betrag für die ganze Position. Im PDF steht er als eigene Zeile darunter.">
+                                        <label>Rabatt <input type="number" step="0.01" min="0" style="width:90px" placeholder="—" value="@(pos.RabattWert == 0 ? "" : pos.RabattWert.ToString(System.Globalization.CultureInfo.InvariantCulture))"
+                                                             @onchange="e => RabattSetzen(pos, e.Value)" /></label>
+                                        <select @bind="pos.Rabatt" @bind:after="Geaendert">
+                                            <option value="prozent">%</option>
+                                            <option value="betrag">€ fest</option>
+                                        </select>
+                                        @if (pos.Art == "laufend" && pos.RabattWert != 0)
+                                        {
+                                            <label title="Leer = der Rabatt gilt dauerhaft. 12 = nur im ersten Jahr.">
+                                                gilt <input type="number" min="1" max="120" style="width:70px" placeholder="dauerhaft" @bind="pos.RabattMonate" @bind:after="Geaendert" /> Monate
+                                            </label>
+                                        }
+                                        @if (pos.RabattWert != 0) { <span class="neben" style="margin:0">= − @Eur(RabattBetrag(pos))</span> }
+                                    </div>
+                                    <div class="ang-zeile ang-neben">
+                                        <select @bind="pos.Art" @bind:after="Geaendert">
+                                            <option value="laufend">laufend (@einheit)</option>
+                                            <option value="einmalig">einmalig</option>
+                                        </select>
+                                        @if (pos.Art == "laufend")
+                                        {
+                                            <label title="Für Positionen, die nur eine Zeit lang gelten — etwa die Verrechnung einer alten Lizenz über 24 Monate">
+                                                befristet auf <input type="number" min="1" max="120" style="width:70px" placeholder="—" @bind="pos.BefristetMonate" @bind:after="Geaendert" /> Monate
+                                            </label>
+                                        }
+                                        <span style="flex:1"></span>
+                                        <button type="button" class="knopf sekundaer klein" disabled="@(idx == 0)" title="nach oben" @onclick="() => Verschieben(idx, -1)">▲</button>
+                                        <button type="button" class="knopf sekundaer klein" disabled="@(idx == _positionen.Count - 1)" title="nach unten" @onclick="() => Verschieben(idx, 1)">▼</button>
+                                        <button type="button" class="knopf sekundaer klein" @onclick="() => Entfernen(idx)">Entfernen</button>
+                                        <button type="button" class="knopf klein" @onclick="() => _offen = null">Fertig</button>
+                                    </div>
+                                </div>
+                            }
+                            else
+                            {
+                                <button type="button" class="ang-lesezeile" title="Anklicken zum Ändern" @onclick="() => _offen = pos">
+                                    <span class="ang-l-text">
+                                        <b>@(string.IsNullOrWhiteSpace(pos.Bezeichnung) ? "(ohne Bezeichnung)" : pos.Bezeichnung)</b>
+                                        @if (!string.IsNullOrWhiteSpace(pos.Beschreibung))
+                                        {
+                                            <small>@pos.Beschreibung</small>
+                                        }
+                                        @if (pos.Art == "laufend" && pos.BefristetMonate is { } monate)
+                                        {
+                                            <small>befristet auf @monate Monate</small>
+                                        }
+                                        @if (pos.RabattWert != 0)
+                                        {
+                                            <small>@RabattZeile(pos)</small>
+                                        }
+                                        @if (pos.Einzelpreis == 0)
+                                        {
+                                            <small class="warntext" title="Laut Preisliste „auf Anfrage“ oder inklusive — bitte prüfen, ob hier ein Preis hingehört">Preis 0 € — bitte prüfen</small>
+                                        }
+                                    </span>
+                                    <span class="ang-l-menge">@(pos.Menge == 1 ? "" : pos.Menge.ToString("0.##") + " × " + Eur(pos.Einzelpreis))</span>
+                                    <span class="ang-l-betrag">@Eur(betrag)</span>
+                                </button>
+                            }
+                        }
+                    }
+                    <div class="ang-zeile" style="padding:12px 16px 14px">
+                        <button type="button" class="knopf sekundaer klein" @onclick='() => Hinzufuegen("laufend")'>+ Laufende Position</button>
+                        <button type="button" class="knopf sekundaer klein" @onclick='() => Hinzufuegen("einmalig")'>+ Einmalige Position</button>
+                        <button type="button" class="knopf sekundaer klein" disabled="@(_positionen.Count == 0)" @onclick="RabattFensterOeffnen"
+                                title="Prozent auf mehrere Positionen auf einmal — oder ein fester Betrag als eigene Zeile. World-Check ist zunächst ausgenommen.">Rabatt …</button>
+                        <span class="neben" style="margin:0">Ein Abzug ist eine Position mit negativem Preis.</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="karte">
+                <div class="karte-kopf">Text unter den Positionen</div>
+                <div class="karte-koerper">
+                    <textarea rows="5" maxlength="4000" style="width:100%" @bind="_text"
+                              placeholder="@a.StandardText"></textarea>
+                    <div class="ang-zeile" style="margin-top:6px">
+                        @if (string.IsNullOrWhiteSpace(_text))
+                        {
+                            <button type="button" class="knopf sekundaer klein" @onclick="() => _text = a.StandardText"
+                                    title="Setzt den Standardtext ins Feld, damit Sie nur die Stelle ändern, die anders sein soll">Standardtext zum Ändern übernehmen</button>
+                            <span class="neben" style="margin:0">Solange das Feld leer ist, gilt der Standardtext (grau).</span>
+                        }
+                        else
+                        {
+                            <button type="button" class="knopf sekundaer klein" @onclick="() => _text = null"
+                                    title="Verwirft den eigenen Text — es gilt wieder der Standardtext">Zurück zum Standardtext</button>
+                            <span class="neben" style="margin:0">Eigener Text — er ersetzt den Standardtext.</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <aside>
+            <div class="karte">
+                <div class="karte-kopf">Summen</div>
+                <div class="karte-koerper">
+                    @{ var nurEinmalig = _positionen.Count > 0 && _positionen.All(x => x.Art == "einmalig"); }
+                    <div class="kat-summen" style="border-top:none; margin-top:0; padding-top:0">
+                        <div><span>Einmalig</span><b>@Eur(summen.Einmalig)</b></div>
+                        @if (!nurEinmalig)
+                        {
+                            <div><span>Laufend @einheit</span><b>@Eur(summen.Laufend)</b></div>
+                            @if (a.Art == "erweiterung" && a.Restmonate is { } rest)
+                            {
+                                <div title="Die Erweiterung wird bis zur regulären Verlängerung des Abos anteilig nach Monaten berechnet; danach läuft sie mit dem Abo mit."><span>Anteilig bis zur Verlängerung (@rest @(rest == 1 ? "Monat" : "Monate"))</span><b>@Eur(summen.Jahr)</b></div>
+                            }
+                            else
+                            {
+                                <div title="Das Abo wird je Laufzeit im Voraus berechnet — egal, ob die Preise je Monat oder je Jahr angegeben sind. Befristete Positionen zählen nur für ihre Monate."><span>@(_laufzeit == 12 ? "Abo-Rechnung im ersten Jahr" : $"Abo-Rechnung für die ersten {_laufzeit} Monate")</span><b>@Eur(summen.Jahr)</b></div>
+                            }
+                        }
+                    </div>
+                    <div class="neben" style="margin-top:8px">
+                        netto@(_steuerfall == "inland" ? ", zzgl. 19 % MwSt." : ", 0 % USt")
+                        @(nurEinmalig ? " · Einmalangebot: nur einmalige Positionen, es entsteht kein Abo und keine jährliche Rechnung" : _laufzeit == 12 ? " · berechnet wird jährlich im Voraus" : $" · berechnet wird für {_laufzeit} Monate im Voraus")
+                    </div>
+                </div>
+            </div>
+
+            <div class="karte">
+                <div class="karte-kopf">Angaben</div>
+                <div class="karte-koerper ang-angaben">
+                    @if (a.Art == "neu")
+                    {
+                        <label title="Die Regel sind 12 Monate. Ganz selten wünscht ein Kunde 6 — dann wird für 6 Monate im Voraus berechnet, und das Abo verlängert sich um jeweils 6 Monate.">Laufzeit des Abos
+                            <select @bind="_laufzeit" @bind:after="Geaendert">
+                                <option value="12">12 Monate</option>
+                                <option value="6">6 Monate</option>
+                                @if (_laufzeit is not (6 or 12 or 24 or 36)) { <option value="@_laufzeit">@_laufzeit Monate</option> }
+                                <option value="24">24 Monate</option>
+                                <option value="36">36 Monate</option>
+                            </select>
+                        </label>
+                    }
+                    <label>Preisangabe
+                        <select @bind="_preisangabe" @bind:after="Geaendert">
+                            <option value="monat">je Monat</option>
+                            <option value="jahr">je Jahr</option>
+                        </select>
+                    </label>
+                    <label>Sprache
+                        <select @bind="_sprache">
+                            <option value="de">Deutsch</option>
+                            <option value="en">Englisch</option>
+                        </select>
+                    </label>
+                    <label>Angebotsdatum<input type="date" @bind="_datum" /></label>
+                    <label>Gültig bis<input type="date" @bind="_gueltigBis" /></label>
+                    <label>Verkäufer
+                        <select @bind="_verkaeufer">
+                            <option value="0">— niemand —</option>
+                            @foreach (var m in a.Mitarbeiter)
+                            {
+                                <option value="@m.Id">@m.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Kundenreferenz<input type="text" maxlength="100" @bind="_referenz" placeholder="optional" /></label>
+                    <label>Zahlungsziel (Tage)<input type="number" min="0" max="365" @bind="_zahlungsziel" /></label>
+                    <label>Steuer
+                        <select @bind="_steuerfall" @bind:after="Geaendert">
+                            <option value="inland">Inland — 19 % USt</option>
+                            <option value="eu">EU-Ausland mit USt-IdNr. — 0 %</option>
+                            <option value="drittland">Drittland — 0 %</option>
+                        </select>
+                    </label>
+                    <label class="kat-haken" title="Die erste Seite mit Kunde, Angebotsnummer und den Summen. Abwählen, wo sie keinen Sinn ergibt — dann beginnt das PDF mit der Angebotsseite.">
+                        <input type="checkbox" @bind="_deckblatt" /> mit Deckblatt (erste Seite)
+                    </label>
+                    <label class="kat-haken" title="Die Nachschaltseiten zeigen Leistungsumfang und Preise des SaaS — bei einem alten Produkt passen sie nicht.">
+                        <input type="checkbox" @bind="_nachschaltseiten" /> mit Nachschaltseiten (Leistungsumfang &amp; Preise)
+                    </label>
+                </div>
+            </div>
+
+            @if (darfAendern && a.Probe)
+            {
+                <button type="button" class="knopf sekundaer" @onclick="LoeschenAsync">Probe-Angebot löschen</button>
+            }
+        </aside>
+    </fieldset>
+
+    @if (_bestellung)
+    {
+        @* Ein Klick neben das Fenster schließt es bewusst nicht — sonst wäre die Eingabe weg *@
+        <div class="vorschau-overlay">
+            <div class="fenster" style="width:min(620px, 100%)">
+                <div class="fenster-kopf">
+                    <h2>Kunde hat bestellt — Angebot @a.Kennung</h2>
+                    <button class="mehr" disabled="@_bestellt" @onclick="() => _bestellung = false">Schließen</button>
+                </div>
+                <div class="fenster-inhalt ang-angaben">
+                    <div class="neben" style="margin:0">
+                        @if (einmalAngebot)
+                        {
+                            <text><b>Einmalangebot:</b> Es entsteht kein Abo. Der nächste Rechnungslauf stellt die Positionen einmal in Rechnung — als Probe-Rechnung zum Durchspielen, nichts geht nach Odoo.</text>
+                        }
+                        else if (a.Art == "neu")
+                        {
+                            <text>Aus den laufenden Positionen entsteht das Abo <b>@a.Kennung</b> mit <b>@_laufzeit Monaten Laufzeit</b> — ein Probe-Abo zum Durchspielen, nichts geht nach Odoo. Einmalige Positionen gehören nicht zum Abo.</text>
+                        }
+                        else if (a.Art == "erweiterung")
+                        {
+                            <text>Die laufenden Positionen kommen zum Abo <b>@a.AboNummer</b> dazu und werden bis zur Verlängerung in ganzen Abo-Monaten berechnet — ab dem Beginn des Abo-Monats, in den der Tag fällt. Eine Abzugsposition („abzüglich bisher“) beendet im Abo, was sie ersetzt.</text>
+                        }
+                        else
+                        {
+                            <text>Das Abo <b>@a.AboNummer</b> geht mit den Positionen dieses Angebots in den nächsten Zeitraum@(a.AboVerlaengerungAm is { } ab ? $" ab {ab:dd.MM.yyyy}" : "").</text>
+                        }
+                    </div>
+                    @if (a.Art != "erneuerung" && !einmalAngebot)
+                    {
+                        <label>@(a.Art == "neu" ? "Beginn des Abos" : "Die Erweiterung gilt ab")<input type="date" @bind="_bBeginn" /></label>
+                    }
+                    <label>
+                        @(a.Art == "erneuerung" ? "Neue Bestellnummer des Kunden" : "Bestellnummer des Kunden")
+                        <input type="text" maxlength="100" @bind="_bNummer" placeholder="leer, wenn der Kunde keine nennt" />
+                        <span>Vorbelegt mit der Kundenreferenz des Angebots — beides kann gleich sein, muss es aber nicht.</span>
+                    </label>
+                    @if (a.Art == "neu" && !einmalAngebot)
+                    {
+                        <div style="display:grid; gap:6px">
+                            <span style="font-size:12px; color:var(--muted)">Wie geht das Abo ins nächste Jahr?</span>
+                            <label class="kat-haken"><input type="radio" name="verl" checked="@(_bArt == "auto")" @onchange='() => _bArt = "auto"' />
+                                <span><b>Automatisch</b> — jedes Jahr eine Rechnung, ohne Angebot und Bestellung@(string.IsNullOrWhiteSpace(_bNummer) ? "" : "; die Bestellnummer gilt nur für das erste Jahr")</span></label>
+                            <label class="kat-haken" title="@(string.IsNullOrWhiteSpace(_bNummer) ? "Dafür oben die Bestellnummer eintragen" : "")">
+                                <input type="radio" name="verl" disabled="@string.IsNullOrWhiteSpace(_bNummer)" checked="@(_bArt == "dauerhaft")" @onchange='() => _bArt = "dauerhaft"' />
+                                <span><b>Automatisch, Bestellnummer gilt dauerhaft</b> — sie steht auf jeder Rechnung, auch in den Folgejahren</span></label>
+                            <label class="kat-haken"><input type="radio" name="verl" checked="@(_bArt == "bestellung")" @onchange='() => _bArt = "bestellung"' />
+                                <span><b>Nur mit neuer Bestellung</b> — Abo mit Ablaufdatum: 90 Tage vorher entsteht die Aufgabe „Erneuerungsangebot erstellen“, die Rechnung wartet auf die neue Bestellnummer</span></label>
+                        </div>
+                    }
+                    @if (_bFehler is not null)
+                    {
+                        <div class="fehler" style="margin:0">@_bFehler</div>
+                    }
+                </div>
+                <div class="fenster-fuss">
+                    <button class="knopf" disabled="@_bestellt" @onclick="BestellenAsync">@(_bestellt ? "Trägt ein …" : a.Art == "neu" && !einmalAngebot ? "Abo anlegen" : "Bestellung eintragen")</button>
+                    <button class="knopf sekundaer" disabled="@_bestellt" @onclick="() => _bestellung = false">Abbrechen</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_rabattFenster)
+    {
+        <div class="vorschau-overlay">
+            <div class="fenster" style="width:min(640px, 100%)">
+                <div class="fenster-kopf">
+                    <h2>Rabatt</h2>
+                    <button class="mehr" @onclick="() => _rabattFenster = false">Schließen</button>
+                </div>
+                <div class="fenster-inhalt ang-angaben">
+                    <div style="display:grid; gap:6px">
+                        <label class="kat-haken"><input type="radio" name="rart" checked="@(_rArt == "prozent")" @onchange='() => _rArt = "prozent"' />
+                            <span><b>Prozent</b> auf die angekreuzten Positionen — jede Position zeigt ihren Rabatt</span></label>
+                        <label class="kat-haken"><input type="radio" name="rart" checked="@(_rArt == "betrag")" @onchange='() => _rArt = "betrag"' />
+                            <span><b>Fester Betrag</b> auf das ganze Angebot — als eigene Zeile „Rabatt“</span></label>
+                    </div>
+                    <label>@(_rArt == "prozent" ? "Rabatt in %" : $"Betrag in € ({(_rFestArt == "einmalig" ? "einmalig" : einheit)})")
+                        <input type="number" step="0.01" min="0" @bind="_rWert" /></label>
+                    @if (_rArt == "betrag")
+                    {
+                        <label>Der Betrag wird abgezogen
+                            <select @bind="_rFestArt">
+                                <option value="laufend">laufend (@einheit)</option>
+                                <option value="einmalig">einmalig</option>
+                            </select></label>
+                    }
+                    @if (_rArt == "prozent" || _rFestArt == "laufend")
+                    {
+                        <label>Gilt für (Monate)
+                            <input type="number" min="1" max="120" @bind="_rMonate" placeholder="leer = dauerhaft · 12 = nur im ersten Jahr" />
+                            <span>Einmalige Positionen bekommen den Rabatt ohnehin nur einmal.</span></label>
+                    }
+                    @if (_rArt == "prozent")
+                    {
+                        <div style="display:grid; gap:4px">
+                            <span style="font-size:12px; color:var(--muted)">Für diese Positionen — World-Check ist zunächst ausgenommen</span>
+                            @foreach (var p in _positionen.Where(x => x.Einzelpreis > 0))
+                            {
+                                <label class="kat-haken">
+                                    <input type="checkbox" checked="@_rAuswahl.Contains(p)" @onchange="e => { if (e.Value is true) _rAuswahl.Add(p); else _rAuswahl.Remove(p); }" />
+                                    <span>@p.Bezeichnung <span class="neben" style="display:inline">@(p.Art == "einmalig" ? "einmalig" : einheit) · @Eur(Math.Round(p.Menge * p.Einzelpreis, 2, MidpointRounding.AwayFromZero))</span></span>
+                                </label>
+                            }
+                        </div>
+                    }
+                    @if (_rFehler is not null) { <div class="fehler" style="margin:0">@_rFehler</div> }
+                </div>
+                <div class="fenster-fuss">
+                    <button class="knopf" @onclick="RabattAnwenden">Übernehmen</button>
+                    <button class="knopf sekundaer" @onclick="() => _rabattFenster = false">Abbrechen</button>
+                    <span class="neben" style="margin:0">Gespeichert wird erst mit „Speichern“.</span>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_vorschauUrl is not null)
+    {
+        <div class="vorschau-overlay" @onclick="VorschauSchliessenAsync">
+            <div class="fenster ang-vorschau" @onclick:stopPropagation>
+                <div class="fenster-kopf">
+                    <h2>Vorschau — Angebot @a.Kennung</h2>
+                    <a class="knopf sekundaer klein" href="@_vorschauUrl" target="_blank">In neuem Tab öffnen</a>
+                    <a class="knopf sekundaer klein" href="@_vorschauUrl" download="@($"Angebot {a.Kennung}.pdf")">Herunterladen</a>
+                    <button type="button" class="knopf klein" @onclick="VorschauSchliessenAsync">Schließen</button>
+                </div>
+                <iframe src="@_vorschauUrl" title="Vorschau des Angebots als PDF"></iframe>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private AngebotDetail? _a;
+    private bool _keinZugriff, _speichert;
+    private string? _fehler, _meldung;
+
+    private string _sprache = "de", _steuerfall = "inland", _preisangabe = "monat";
+    private string? _referenz, _text;
+    private DateOnly _datum, _gueltigBis;
+    private int _verkaeufer, _zahlungsziel, _laufzeit = 12;
+    private bool _nachschaltseiten, _deckblatt = true, _laedtVorschau;
+    private string? _vorschauUrl;
+    private List<Zeile> _positionen = [];
+
+    private sealed class Zeile
+    {
+        public string? KatalogSchluessel { get; set; }
+        public string Bezeichnung { get; set; } = "";
+        public string? Beschreibung { get; set; }
+        public decimal Menge { get; set; } = 1;
+        public decimal Einzelpreis { get; set; }
+        public string Art { get; set; } = "laufend";
+        public int? BefristetMonate { get; set; }
+        /// <summary>„prozent“ oder „betrag“ — wirksam erst mit einem Wert.</summary>
+        public string Rabatt { get; set; } = "prozent";
+        public decimal RabattWert { get; set; }
+        public int? RabattMonate { get; set; }
+    }
+
+    protected override async Task OnParametersSetAsync() => await LadenAsync();
+
+    private async Task LadenAsync()
+    {
+        try
+        {
+            var antwort = await Http.GetAsync($"api/eigene-angebote/{Id}");
+            if (antwort.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                _keinZugriff = true;
+                return;
+            }
+            if (antwort.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                _fehler = "Dieses Angebot gibt es nicht (mehr).";
+                return;
+            }
+            antwort.EnsureSuccessStatusCode();
+            _a = await antwort.Content.ReadFromJsonAsync<AngebotDetail>();
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Das Angebot konnte nicht geladen werden.";
+            return;
+        }
+        if (_a is not { } a)
+            return;
+        _sprache = a.Sprache;
+        _steuerfall = a.Steuerfall;
+        _preisangabe = a.Preisangabe;
+        _referenz = a.Kundenreferenz;
+        _text = a.Text;
+        _datum = a.Angebotsdatum;
+        _gueltigBis = a.GueltigBis;
+        _verkaeufer = a.VerkaeuferId ?? 0;
+        _zahlungsziel = a.ZahlungszielTage;
+        _nachschaltseiten = a.MitNachschaltseiten;
+        _deckblatt = a.MitDeckblatt;
+        _laufzeit = a.LaufzeitMonate;
+        _positionen = a.Positionen.Select(p => new Zeile
+        {
+            KatalogSchluessel = p.KatalogSchluessel, Bezeichnung = p.Bezeichnung, Beschreibung = p.Beschreibung,
+            Menge = p.Menge, Einzelpreis = p.Einzelpreis, Art = p.Einmalig ? "einmalig" : "laufend", BefristetMonate = p.BefristetMonate,
+            Rabatt = p.Rabatt == "betrag" ? "betrag" : "prozent", RabattWert = p.RabattWert, RabattMonate = p.RabattMonate,
+        }).ToList();
+    }
+
+    /// <summary>Dieselbe Rechnung wie auf dem Server (AngebotRegeln.Summen) — hier nur zur Anzeige vor dem Speichern.</summary>
+    private (decimal Einmalig, decimal Laufend, decimal Jahr) Summen()
+    {
+        decimal einmalig = 0, laufend = 0, jahr = 0;
+        foreach (var p in _positionen)
+        {
+            var betrag = Math.Round(p.Menge * p.Einzelpreis, 2, MidpointRounding.AwayFromZero);
+            var rabatt = RabattBetrag(p);
+            if (p.Art == "einmalig")
+            {
+                einmalig += betrag - rabatt;
+                continue;
+            }
+            laufend += betrag - rabatt;
+            var basis = _a is { Art: "erweiterung", Restmonate: { } rest } ? rest : _laufzeit;
+            var monate = Math.Clamp(p.BefristetMonate ?? basis, 0, basis);
+            // Der Rabatt zählt für seine Monate, höchstens so lange wie die Position
+            var rabattMonate = Math.Clamp(p.RabattMonate ?? monate, 0, monate);
+            jahr += _preisangabe == "monat"
+                ? betrag * monate - rabatt * rabattMonate
+                : Math.Round(betrag * monate / 12m, 2, MidpointRounding.AwayFromZero) - Math.Round(rabatt * rabattMonate / 12m, 2, MidpointRounding.AwayFromZero);
+        }
+        return (einmalig, laufend, jahr);
+    }
+
+    /// <summary>Die eine Position, die gerade zum Bearbeiten aufgeklappt ist; alle anderen stehen als ruhige Zeile da.</summary>
+    private Zeile? _offen;
+
+    private void Geaendert() => _meldung = null;
+
+    private void Hinzufuegen(string art)
+    {
+        // Eine neue Position ist gleich zum Ausfüllen aufgeklappt
+        _positionen.Add(_offen = new Zeile { Art = art });
+        _meldung = null;
+    }
+
+    private void Entfernen(int index)
+    {
+        if (ReferenceEquals(_offen, _positionen[index]))
+            _offen = null;
+        _positionen.RemoveAt(index);
+        _meldung = null;
+    }
+
+    private void Verschieben(int index, int richtung)
+    {
+        var ziel = index + richtung;
+        if (ziel < 0 || ziel >= _positionen.Count)
+            return;
+        (_positionen[index], _positionen[ziel]) = (_positionen[ziel], _positionen[index]);
+        _meldung = null;
+    }
+
+    /// <returns>true, wenn gespeichert wurde.</returns>
+    private async Task<bool> SpeichernAsync()
+    {
+        _fehler = null;
+        _meldung = null;
+        _speichert = true;
+        try
+        {
+            var daten = new AngebotSpeichern(_sprache, _datum, _gueltigBis, _verkaeufer > 0 ? _verkaeufer : null, _referenz,
+                _zahlungsziel, _steuerfall, _preisangabe, _nachschaltseiten, _text,
+                _positionen.Select(p => new AngebotPositionDaten(p.KatalogSchluessel, p.Bezeichnung, p.Beschreibung, p.Menge,
+                    p.Einzelpreis, p.Art == "einmalig", p.Art == "einmalig" ? null : p.BefristetMonate,
+                    p.RabattWert == 0 ? "" : p.Rabatt, p.RabattWert, p.Art == "einmalig" || p.RabattWert == 0 ? null : p.RabattMonate)).ToList(), _deckblatt, _laufzeit);
+            var antwort = await Http.PutAsJsonAsync($"api/eigene-angebote/{Id}", daten);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return false;
+            }
+            await LadenAsync();
+            _meldung = "Gespeichert.";
+            return true;
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Speichern fehlgeschlagen.";
+            return false;
+        }
+        finally
+        {
+            _speichert = false;
+        }
+    }
+
+    /// <summary>
+    /// Vorschau (MP 15.12.2026): erst speichern, damit das PDF die Änderungen zeigt, dann das PDF in
+    /// einem Fenster über der Seite. Schlägt das Speichern fehl, gibt es keine Vorschau — sie zeigte
+    /// sonst einen alten Stand.
+    /// </summary>
+    private async Task VorschauAsync()
+    {
+        if (_a is { DarfSchreiben: true, BestelltAm: null } && !await SpeichernAsync())
+            return;
+        _laedtVorschau = true;
+        try
+        {
+            var pdf = await Http.GetByteArrayAsync($"api/eigene-angebote/{Id}/pdf");
+            await VorschauSchliessenAsync();
+            _vorschauUrl = await JS.InvokeAsync<string>("dateiVorschau.erzeugeUrl", Convert.ToBase64String(pdf), "application/pdf");
+            _meldung = null;
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Das PDF konnte nicht erzeugt werden.";
+        }
+        finally
+        {
+            _laedtVorschau = false;
+        }
+    }
+
+    private async Task VorschauSchliessenAsync()
+    {
+        if (_vorschauUrl is null)
+            return;
+        var url = _vorschauUrl;
+        _vorschauUrl = null;
+        await JS.InvokeVoidAsync("dateiVorschau.freigeben", url);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await VorschauSchliessenAsync(); }
+        catch (JSDisconnectedException) { /* Seite schon verlassen */ }
+    }
+
+    // --- Rabatte ----------------------------------------------------------------------
+
+    private static decimal RabattBetrag(Zeile p)
+    {
+        var betrag = Math.Round(p.Menge * p.Einzelpreis, 2, MidpointRounding.AwayFromZero);
+        return p.RabattWert == 0 ? 0 : p.Rabatt == "betrag" ? Math.Round(p.RabattWert, 2, MidpointRounding.AwayFromZero)
+            : Math.Round(betrag * p.RabattWert / 100m, 2, MidpointRounding.AwayFromZero);
+    }
+
+    private static decimal Netto(Zeile p) => Math.Round(p.Menge * p.Einzelpreis, 2, MidpointRounding.AwayFromZero) - RabattBetrag(p);
+
+    private static string RabattZeile(Zeile p) =>
+        $"Rabatt {(p.Rabatt == "betrag" ? Eur(p.RabattWert) : p.RabattWert.ToString("0.##") + " %")}" +
+        (p.Art == "einmalig" ? "" : p.RabattMonate is { } m ? $" · für {m} {(m == 1 ? "Monat" : "Monate")}" : " · dauerhaft");
+
+    private void RabattSetzen(Zeile p, object? wert)
+    {
+        p.RabattWert = decimal.TryParse(wert?.ToString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var zahl) && zahl > 0 ? zahl : 0;
+        _meldung = null;
+    }
+
+    // Fenster „Rabatt …“: Prozent auf die angekreuzten Positionen oder ein fester Betrag als eigene Zeile
+    private bool _rabattFenster;
+    private string _rArt = "prozent", _rFestArt = "laufend";
+    private decimal _rWert;
+    private int? _rMonate;
+    private string? _rFehler;
+    private readonly HashSet<Zeile> _rAuswahl = [];
+
+    /// <summary>World-Check ist zunächst ausgenommen (MP 15.12.2026), ebenso Abzüge und Positionen ohne Preis.</summary>
+    private static bool RabattVorgabe(Zeile p) =>
+        p.Einzelpreis > 0 && p.KatalogSchluessel?.StartsWith("worldcheck.") != true
+        && !p.Bezeichnung.Contains("World-Check", StringComparison.OrdinalIgnoreCase) && !p.Bezeichnung.Contains("Worldcheck", StringComparison.OrdinalIgnoreCase);
+
+    private void RabattFensterOeffnen()
+    {
+        _rAuswahl.Clear();
+        foreach (var p in _positionen.Where(RabattVorgabe))
+            _rAuswahl.Add(p);
+        _rArt = "prozent";
+        _rWert = 0;
+        _rMonate = null;
+        _rFehler = null;
+        _rabattFenster = true;
+    }
+
+    private void RabattAnwenden()
+    {
+        if (_rWert <= 0 || (_rArt == "prozent" && _rWert > 100))
+        {
+            _rFehler = _rArt == "prozent" ? "Bitte einen Prozentsatz zwischen 0 und 100 eintragen." : "Bitte einen Betrag eintragen.";
+            return;
+        }
+        if (_rMonate is < 1 or > 120)
+        {
+            _rFehler = "Die Dauer liegt zwischen 1 und 120 Monaten — oder bleibt leer für dauerhaft.";
+            return;
+        }
+        if (_rArt == "prozent")
+        {
+            if (_rAuswahl.Count == 0)
+            {
+                _rFehler = "Bitte mindestens eine Position ankreuzen.";
+                return;
+            }
+            foreach (var p in _positionen.Where(_rAuswahl.Contains))
+            {
+                p.Rabatt = "prozent";
+                p.RabattWert = _rWert;
+                p.RabattMonate = p.Art == "einmalig" ? null : _rMonate;
+            }
+        }
+        else
+            // Fester Betrag gesamt: eine eigene Zeile mit negativem Preis — befristet, wenn der Rabatt nicht dauerhaft gilt
+            _positionen.Add(new Zeile
+            {
+                Bezeichnung = _sprache == "en" ? "Discount" : "Rabatt", Menge = 1, Einzelpreis = -_rWert, Art = _rFestArt,
+                BefristetMonate = _rFestArt == "einmalig" ? null : _rMonate,
+            });
+        _rabattFenster = false;
+        _meldung = null;
+    }
+
+    // --- „Kunde hat bestellt“ ---------------------------------------------------------
+    private bool _bestellung, _bestellt;
+    private string? _bNummer, _bFehler;
+    private string _bArt = "auto";
+    private DateOnly _bBeginn;
+
+    /// <summary>Erst speichern — bestellt wird der gespeicherte Stand —, dann das Fenster.</summary>
+    private async Task BestellungOeffnenAsync()
+    {
+        if (!await SpeichernAsync() || _a is not { } a)
+            return;
+        _meldung = null;
+        _bNummer = a.Kundenreferenz;
+        _bArt = "auto";
+        _bBeginn = DateOnly.FromDateTime(DateTime.Now);
+        _bFehler = null;
+        _bestellung = true;
+    }
+
+    private async Task BestellenAsync()
+    {
+        if (_a is not { } a)
+            return;
+        _bFehler = null;
+        _bestellt = true;
+        try
+        {
+            var dauerhaft = _bArt == "dauerhaft" && !string.IsNullOrWhiteSpace(_bNummer);
+            var antwort = await Http.PostAsJsonAsync($"api/eigene-angebote/{Id}/bestellt",
+                new AngebotBestellt(_bNummer, dauerhaft, _bArt == "bestellung" ? "bestellung" : "automatisch", _bBeginn));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _bFehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            // 0 = Einmalangebot: kein Abo, die Seite zeigt den bestellten Stand
+            if (await antwort.Content.ReadFromJsonAsync<int>() is var aboId and > 0)
+                Navigation.NavigateTo($"abos/{aboId}");
+            else
+            {
+                _bestellung = false;
+                await LadenAsync();
+                _meldung = "Bestellung eingetragen — der nächste Rechnungslauf stellt die Positionen in Rechnung.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _bFehler = "Die Bestellung konnte nicht eingetragen werden.";
+        }
+        finally
+        {
+            _bestellt = false;
+        }
+    }
+
+    private async Task BestellungZuruecknehmenAsync()
+    {
+        if (!await Rueckfrage.FragenAsync($"Bestellung zu Angebot {_a?.Kennung} zurücknehmen? Das Angebot ist danach wieder offen.", "Bestellung zurücknehmen"))
+            return;
+        _fehler = null;
+        var antwort = await Http.DeleteAsync($"api/eigene-angebote/{Id}/bestellt");
+        if (antwort.IsSuccessStatusCode)
+        {
+            await LadenAsync();
+            _meldung = "Bestellung zurückgenommen.";
+        }
+        else
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+    }
+
+    private async Task LoeschenAsync()
+    {
+        if (!await Rueckfrage.FragenAsync($"Angebot {_a?.Kennung} für {_a?.Kunde} löschen?", "Angebot löschen"))
+            return;
+        var antwort = await Http.DeleteAsync($"api/eigene-angebote/{Id}");
+        if (antwort.IsSuccessStatusCode)
+            Navigation.NavigateTo("angebote");
+        else
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+    }
+
+    private static string Eur(decimal betrag) => betrag.ToString("N2") + " €";
+}

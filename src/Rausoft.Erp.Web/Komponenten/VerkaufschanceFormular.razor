@@ -1,0 +1,215 @@
+@* Verkaufschance anlegen (ChanceId leer) oder ändern. Der Kunde wird gesucht und zugeordnet;
+   ohne Kunden reicht der Firmenname — die Zuordnung lässt sich später nachholen. *@
+@inject HttpClient Http
+
+<div class="erfassen">
+    <label>Titel<input type="text" @bind="_titel" maxlength="300" placeholder="z. B. Infomappe – Muster GmbH (leer = wird aus Firma bzw. Anfrage gebildet)" /></label>
+
+    <div class="feld">
+        Kunde
+        @if (_kundeId is not null)
+        {
+            <div class="pl-kunde-gewaehlt">
+                <strong>@_kundenname</strong>
+                <button type="button" class="knopf sekundaer klein" @onclick="KundeLoesen">Zuordnung lösen</button>
+            </div>
+        }
+        else
+        {
+            <div class="reihe" style="align-items:center">
+                <input type="text" style="flex:1 1 220px" placeholder="Im Kundenbestand: Name oder Kundennummer tippen …"
+                       @bind="_suche" @bind:event="oninput" @bind:after="TippenAsync" @onkeydown="SucheTasteAsync" />
+            </div>
+            @if (_treffer.Count > 0)
+            {
+                <div class="pl-treffer">
+                    @foreach (var k in _treffer)
+                    {
+                        <button type="button" @onclick="() => KundeWaehlen(k)">@k.Firmenname <span class="neben">@k.Kundennummer</span></button>
+                    }
+                </div>
+            }
+            else if (_gesucht)
+            {
+                <div class="neben">Kein Kunde gefunden — die Verkaufschance kann mit dem Firmennamen beginnen.</div>
+            }
+        }
+    </div>
+
+    <div class="reihe">
+        <label style="flex:1 1 220px">Firma@(_kundeId is null ? "" : " (wie der Interessent sie nannte, optional)")
+            <input type="text" @bind="_firma" maxlength="300" />
+        </label>
+        <label style="flex:1 1 180px">Kontakt<input type="text" @bind="_kontakt" maxlength="200" placeholder="Vor- und Nachname" /></label>
+    </div>
+    <div class="reihe">
+        <label style="flex:1 1 220px">E-Mail<input type="text" @bind="_email" maxlength="320" /></label>
+        <label style="flex:1 1 160px">Telefon<input type="text" @bind="_telefon" maxlength="50" /></label>
+    </div>
+    <div class="reihe">
+        @if (ChanceId is null)
+        {
+            <label>Stufe
+                <select @bind="_stufe">
+                    @foreach (var s in Stufen.Where(s => s.Aktiv))
+                    {
+                        <option value="@s.Id">@s.Name</option>
+                    }
+                </select>
+            </label>
+        }
+        <label>Verkäufer
+            <select @bind="_verkaeufer">
+                <option value="0">— niemand —</option>
+                @foreach (var m in Mitarbeiter)
+                {
+                    <option value="@m.Id">@m.Name@(m.Zusatz is not null ? $" ({m.Zusatz})" : "")</option>
+                }
+            </select>
+        </label>
+    </div>
+    <label>Notiz<textarea @bind="_notiz" rows="3" maxlength="4000" placeholder="optional — worum es geht, was der Interessent braucht"></textarea></label>
+    @if (_fehler is not null)
+    {
+        <div class="fehler" style="margin:0">@_fehler</div>
+    }
+    <div class="reihe knoepfe">
+        <button type="button" class="knopf sekundaer" @onclick="() => Fertig.InvokeAsync(null)">Abbrechen</button>
+        <button type="button" class="knopf" disabled="@_speichert" @onclick="SpeichernAsync">@(ChanceId is null ? "Verkaufschance anlegen" : "Speichern")</button>
+    </div>
+</div>
+
+@code {
+    /// <summary>Leer = neue Verkaufschance.</summary>
+    [Parameter] public int? ChanceId { get; set; }
+    /// <summary>Vorbelegung beim Ändern.</summary>
+    [Parameter] public VerkaufschanceDetail? Bisher { get; set; }
+    [Parameter, EditorRequired] public List<VerkaufsStufeEintrag> Stufen { get; set; } = [];
+    [Parameter, EditorRequired] public List<AuswahlEintrag> Mitarbeiter { get; set; } = [];
+    [Parameter] public int? IchId { get; set; }
+    /// <summary>Nummer der gespeicherten Chance; leer = abgebrochen.</summary>
+    [Parameter] public EventCallback<int?> Fertig { get; set; }
+
+    private string _titel = "", _firma = "", _kontakt = "", _email = "", _telefon = "", _notiz = "", _suche = "";
+    private int? _kundeId;
+    private string? _kundenname, _fehler;
+    private int _stufe, _verkaeufer;
+    private bool _speichert, _gesucht;
+    private List<KundeListenEintrag> _treffer = [];
+
+    protected override void OnInitialized()
+    {
+        if (Bisher is { } b)
+        {
+            _titel = b.Titel;
+            _firma = b.Firma ?? "";
+            _kontakt = b.Kontakt ?? "";
+            _email = b.Email ?? "";
+            _telefon = b.Telefon ?? "";
+            _notiz = b.Notiz ?? "";
+            _kundeId = b.KundeId;
+            _kundenname = b.Kundenname;
+            _verkaeufer = b.VerkaeuferId ?? 0;
+        }
+        else
+        {
+            _stufe = Stufen.FirstOrDefault(s => s.Aktiv)?.Id ?? 0;
+            _verkaeufer = IchId is { } ich && Mitarbeiter.Any(m => m.Id == ich) ? ich : 0;
+        }
+    }
+
+    private CancellationTokenSource? _warten;
+
+    /// <summary>Vorschläge schon beim Tippen (MP 15.12.2026): ab zwei Zeichen, kurz abgewartet, damit nicht jeder Buchstabe eine Anfrage auslöst.</summary>
+    private async Task TippenAsync()
+    {
+        _warten?.Cancel();
+        var warten = _warten = new CancellationTokenSource();
+        try { await Task.Delay(250, warten.Token); }
+        catch (TaskCanceledException) { return; }
+        await SuchenAsync();
+    }
+    private async Task SucheTasteAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await SuchenAsync();
+    }
+
+    private async Task SuchenAsync()
+    {
+        var begriff = _suche.Trim();
+        if (begriff.Length < 2)
+        {
+            _treffer = [];
+            _gesucht = false;
+            return;
+        }
+        try
+        {
+            var ergebnis = await Http.GetFromJsonAsync<SeitenErgebnis<KundeListenEintrag>>(
+                $"api/kunden?suche={Uri.EscapeDataString(begriff)}&kategorie=alle&seite=1&proSeite=8");
+            // Inzwischen weitergetippt: Die Antwort gehört zu einem alten Begriff
+            if (begriff != _suche.Trim())
+                return;
+            _treffer = ergebnis?.Eintraege ?? [];
+            _gesucht = true;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Die Kundensuche ist fehlgeschlagen: {ex.Message}";
+        }
+    }
+
+    private void KundeWaehlen(KundeListenEintrag k)
+    {
+        _kundeId = k.Id;
+        _kundenname = $"{k.Firmenname} ({k.Kundennummer})";
+        _treffer = [];
+        _suche = "";
+        _gesucht = false;
+    }
+
+    private void KundeLoesen()
+    {
+        _kundeId = null;
+        _kundenname = null;
+    }
+
+    private async Task SpeichernAsync()
+    {
+        _fehler = null;
+        if (_kundeId is null && string.IsNullOrWhiteSpace(_firma) && string.IsNullOrWhiteSpace(_kontakt))
+        {
+            _fehler = "Bitte einen Kunden wählen oder Firma bzw. Kontakt eintragen.";
+            return;
+        }
+        if (ChanceId is not null && string.IsNullOrWhiteSpace(_titel))
+        {
+            _fehler = "Bitte einen Titel angeben.";
+            return;
+        }
+        var daten = new VerkaufschanceSpeichern(_titel, _kundeId, _firma, _kontakt, _email, _telefon,
+            ChanceId is null && _stufe > 0 ? _stufe : null, _verkaeufer > 0 ? _verkaeufer : null, _notiz);
+        _speichert = true;
+        try
+        {
+            var antwort = ChanceId is { } id
+                ? await Http.PutAsJsonAsync($"api/verkaufschancen/{id}", daten)
+                : await Http.PostAsJsonAsync("api/verkaufschancen", daten);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            await Fertig.InvokeAsync(ChanceId ?? await antwort.Content.ReadFromJsonAsync<int>());
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Speichern fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _speichert = false;
+        }
+    }
+}

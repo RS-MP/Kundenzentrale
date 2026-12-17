@@ -148,8 +148,9 @@ public static class VerlaufKategorien
         _ => typ switch
         {
             AktivitaetsTyp.EMail => VerlaufKategorie.EMails,
-            // Gespräche und Aufgaben gehören zur Kommunikation
-            AktivitaetsTyp.Notiz or AktivitaetsTyp.Anruf or AktivitaetsTyp.Termin or AktivitaetsTyp.Aufgabe => VerlaufKategorie.Notizen,
+            // Gespräche, Aufgaben und Support-Tickets gehören zur Kommunikation — ein Ticket soll in der
+            // Akte ohne Umschalten zu sehen sein (MP 09.12.2026)
+            AktivitaetsTyp.Notiz or AktivitaetsTyp.Anruf or AktivitaetsTyp.Termin or AktivitaetsTyp.Aufgabe or AktivitaetsTyp.Ticket => VerlaufKategorie.Notizen,
             AktivitaetsTyp.Angebot => VerlaufKategorie.Verkauf,
             // Vertrags-, Rechnungs- und Systemereignisse der Kundenzentrale
             _ => VerlaufKategorie.Meilensteine,
@@ -176,11 +177,11 @@ public static class VerlaufKategorien
             || (meilensteine && a.Typ != AktivitaetsTyp.Angebot && (a.Stufe == AktivitaetsStufe.Meilenstein
                 || (a.Stufe == AktivitaetsStufe.Wesentlich && a.Typ != AktivitaetsTyp.EMail
                     && a.Typ != AktivitaetsTyp.Notiz && a.Typ != AktivitaetsTyp.Anruf
-                    && a.Typ != AktivitaetsTyp.Termin && a.Typ != AktivitaetsTyp.Aufgabe)))
+                    && a.Typ != AktivitaetsTyp.Termin && a.Typ != AktivitaetsTyp.Aufgabe && a.Typ != AktivitaetsTyp.Ticket)))
             || (mails && a.Stufe == AktivitaetsStufe.Wesentlich && a.Typ == AktivitaetsTyp.EMail)
             || (notizen && a.Stufe == AktivitaetsStufe.Wesentlich
                 && (a.Typ == AktivitaetsTyp.Notiz || a.Typ == AktivitaetsTyp.Anruf
-                    || a.Typ == AktivitaetsTyp.Termin || a.Typ == AktivitaetsTyp.Aufgabe));
+                    || a.Typ == AktivitaetsTyp.Termin || a.Typ == AktivitaetsTyp.Aufgabe || a.Typ == AktivitaetsTyp.Ticket));
     }
 }
 
@@ -224,4 +225,6 @@ public enum AktivitaetsVerweisTyp
     Vorgang = 6,
     /// <summary>Anfrage aus einem Website-Formular (<see cref="Customers.Anfrage"/>).</summary>
     Anfrage = 7,
+    /// <summary>Verkaufschance der Pipeline (<see cref="Vertrieb.Verkaufschance"/>).</summary>
+    Verkaufschance = 8,
 }

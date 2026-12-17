@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tickets – Ansicht, Liste und Kundenakte</title>
+<meta name="claude:search" content="Klickbares Mockup für das Ticketsystem der Kundenzentrale. Es zeigt die Ticket-Ansicht mit fester Leiste, durchgehendem Mailverlauf und Fakten-Spalte, das Antwortfenster in zwei umschaltbaren Varianten, die Ticketliste mit Volltextsuche und die Kundenakte mit Tickets in Lage, Offen-Liste und Verlauf. Alle Daten sind erfunden.">
+<style>
+  /* Farben und Schrift der laufenden Kundenzentrale (app.css) */
+  :root{
+    --bg:#F3F4F6; --surface:#FFFFFF; --surface2:#ECEEF1; --border:#DDE1E6; --border-strong:#C3CBD4;
+    --ink:#18222C; --ink2:#42566A; --muted:#5F7080;
+    --accent:#0B6875; --accent-strong:#084F5A; --accent-soft:#DCEEF1; --accent-line:#AFD8DE; --knopf-text:#FFFFFF;
+    --good:#1B7A44; --good-bg:#E0F1E7; --warn:#8A6100; --warn-bg:#F8EFD6; --crit:#B23730; --crit-bg:#FAE6E4;
+    --technik:#6D45B5; --technik-bg:#EFE8FB; --vertrieb:#1D5FB8; --vertrieb-bg:#E3ECF8; --office:#5C6A12; --office-bg:#EEF1D8;
+    --shadow:0 1px 2px rgba(20,30,40,.05),0 8px 24px rgba(20,30,40,.06);
+    --schrift:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",sans-serif;
+  }
+  @media (prefers-color-scheme: dark){ :root{
+    --bg:#0F141A; --surface:#161D25; --surface2:#1C242E; --border:#2B3543; --border-strong:#404E5F;
+    --ink:#E9EEF3; --ink2:#B4C1CD; --muted:#8D9BA8;
+    --accent:#56BDCB; --accent-strong:#8AD4DF; --accent-soft:#0F3138; --accent-line:#1D4A53; --knopf-text:#08252B;
+    --good:#59C78F; --good-bg:#132A1E; --warn:#E3B75E; --warn-bg:#2C2312; --crit:#EB8078; --crit-bg:#341B18;
+    --technik:#C4B5FD; --technik-bg:#241B3A; --vertrieb:#8BB8F2; --vertrieb-bg:#14253A; --office:#C5D27C; --office-bg:#23280F;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3); color-scheme:dark; } }
+
+  *{box-sizing:border-box}
+  body{margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 var(--schrift)}
+  button,input,select,textarea{font:inherit; color:inherit}
+  button{cursor:pointer}
+  a{color:var(--accent); text-decoration:none} a:hover{text-decoration:underline}
+  :focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  h1{font-size:21px; font-weight:650; letter-spacing:-.01em; margin:0; text-wrap:balance}
+  h2{font-size:14px; font-weight:650; margin:0}
+  .seite{max-width:1180px; margin:0 auto; padding:14px 16px 80px; display:flex; flex-direction:column; gap:12px}
+  .neben{color:var(--muted); font-size:12.5px}
+  [hidden]{display:none !important}
+
+  /* Leiste des Mockups: gehört nicht zur App */
+  .mock{border:1px dashed var(--border-strong); border-radius:10px; padding:8px 12px; display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; font-size:13px; color:var(--ink2)}
+  .mock b{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+  .mock label{display:flex; gap:6px; align-items:center; flex-wrap:wrap}
+  .seg{display:inline-flex; gap:3px; background:var(--surface2); padding:3px; border-radius:9px; flex-wrap:wrap}
+  .seg button{border:0; background:transparent; padding:3px 10px; border-radius:7px; color:var(--ink2); font-size:13px}
+  .seg button.an{background:var(--surface); color:var(--ink); box-shadow:var(--shadow); font-weight:600}
+
+  .karte{background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); min-width:0}
+  .karte-kopf{display:flex; align-items:center; gap:8px 10px; flex-wrap:wrap; padding:11px 16px; border-bottom:1px solid var(--border)}
+  .karte-kopf .rechts{margin-left:auto}
+  .karte-inhalt{padding:14px 16px}
+  .knopf{border:0; background:var(--accent); color:var(--knopf-text); padding:6px 14px; border-radius:8px; font-weight:600}
+  .knopf:hover{background:var(--accent-strong)}
+  .knopf.zwei{background:var(--surface2); color:var(--ink2); border:1px solid var(--border-strong); font-weight:500}
+  .knopf.zwei:hover{background:var(--border)}
+  .knopf.klein{padding:3px 10px; font-size:12.5px}
+  .pill{display:inline-block; border:1px solid var(--border-strong); border-radius:999px; padding:0 9px; font-size:12px; color:var(--ink2); white-space:nowrap}
+  .pill.neu{color:var(--accent); border-color:var(--accent); background:var(--accent-soft); font-weight:600}
+  .pill.ruhig{color:var(--muted)}
+  .pill.technik{color:var(--technik); border-color:var(--technik); background:var(--technik-bg)}
+  input[type=text],input[type=search],select,textarea{background:var(--surface); border:1px solid var(--border-strong); border-radius:8px; padding:6px 9px}
+
+  /* ---------- Ticket ---------- */
+  .kopf{display:flex; gap:10px; align-items:baseline; flex-wrap:wrap}
+  .leiste{position:sticky; top:0; z-index:5; background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow);
+    padding:8px 12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+  .leiste .rechts{margin-left:auto}
+  .zwei-spalten{display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:12px; align-items:start}
+  .fakten{position:sticky; top:62px; display:flex; flex-direction:column; gap:12px}
+  .fakt{display:flex; flex-direction:column; gap:4px}
+  .fakt + .fakt{margin-top:12px; padding-top:12px; border-top:1px solid var(--border)}
+  .fakt > span:first-child{font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted)}
+  .status-wahl{display:flex; flex-direction:column; gap:3px}
+  .status-wahl button{text-align:left; border:1px solid transparent; background:transparent; border-radius:7px; padding:4px 9px; color:var(--ink2)}
+  .status-wahl button:hover{background:var(--surface2)}
+  .status-wahl button.an{background:var(--accent-soft); border-color:var(--accent-line); color:var(--accent-strong); font-weight:600}
+  .status-wahl button.an::before{content:"● "}
+  .frueher a{display:block; padding:5px 0; border-bottom:1px solid var(--border); color:inherit}
+  .frueher a:last-child{border-bottom:0}
+
+  .nachricht{padding:14px 16px; border-bottom:1px solid var(--border)}
+  .nachricht:last-child{border-bottom:0}
+  .nachricht.aus{border-left:3px solid var(--accent)}
+  .nachricht.notiz{border-left:3px solid var(--warn); background:var(--warn-bg)}
+  .n-kopf{display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; margin-bottom:6px}
+  .n-kopf strong{font-weight:650}
+  .n-kopf .zeit{margin-left:auto}
+  .mailtext{background:#fff; color:#222; border:1px solid var(--border); border-radius:8px; padding:12px 14px}
+  .mailtext p{margin:0 0 9px} .mailtext p:last-child{margin-bottom:0}
+  .mailtext blockquote{margin:8px 0 0 6px; padding-left:10px; border-left:2px solid #bbb; color:#555}
+  .bild{display:inline-block; border:1px solid #ccc; border-radius:6px; overflow:hidden; cursor:zoom-in; padding:0; background:#fff; max-width:260px}
+  .bild svg{display:block; width:100%; height:auto}
+  .ereignis{padding:6px 16px; color:var(--muted); font-size:12.5px; text-align:center; border-bottom:1px solid var(--border)}
+  .anhaenge{display:flex; gap:6px; flex-wrap:wrap; margin-top:9px}
+
+  /* Antwortfenster: zwei Varianten */
+  .schleier{position:fixed; inset:0; background:rgba(10,15,20,.45); z-index:20}
+  .antwort{position:fixed; z-index:21; background:var(--surface); border:1px solid var(--border-strong); box-shadow:0 12px 48px rgba(0,0,0,.35); display:flex; flex-direction:column}
+  .antwort.seitlich{top:0; right:0; bottom:0; width:min(520px, 100vw); border-radius:0}
+  .antwort.mitte{top:5vh; left:50%; transform:translateX(-50%); width:min(760px, calc(100vw - 24px)); max-height:90vh; border-radius:12px}
+  .antwort-kopf{display:flex; align-items:center; gap:10px; padding:11px 16px; border-bottom:1px solid var(--border)}
+  .antwort-kopf button{margin-left:auto}
+  .antwort-inhalt{padding:14px 16px; overflow:auto; display:flex; flex-direction:column; gap:10px; flex:1}
+  .antwort-fuss{padding:11px 16px; border-top:1px solid var(--border); display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+  .feld{display:flex; flex-direction:column; gap:3px; font-size:13px; color:var(--ink2)}
+  .format{display:flex; gap:4px; flex-wrap:wrap}
+  .format button{border:1px solid var(--border-strong); background:var(--surface2); border-radius:6px; padding:2px 9px; font-size:12.5px; color:var(--ink2)}
+  .schreibfeld{background:#fff; color:#222; border:1px solid var(--border-strong); border-radius:8px; padding:12px 14px; min-height:210px; flex:1}
+  .schreibfeld p{margin:0 0 9px}
+  .gross{position:fixed; inset:0; z-index:30; background:rgba(5,8,12,.86); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:20px}
+  .gross svg{max-width:min(1100px, 96vw); max-height:80vh; width:100%; height:auto; background:#fff; border-radius:8px}
+  .gross .zeile{display:flex; gap:8px}
+
+  /* ---------- Liste ---------- */
+  .werkzeug{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+  .werkzeug input{min-width:min(360px, 100%); flex:1}
+  .zeile{display:grid; grid-template-columns:92px minmax(0,1fr) auto; gap:4px 14px; padding:11px 16px; border-bottom:1px solid var(--border); color:inherit; cursor:pointer}
+  .zeile:last-child{border-bottom:0}
+  .zeile:hover{background:var(--surface2); text-decoration:none}
+  .zeile.meins{box-shadow:inset 3px 0 0 var(--accent)}
+  .z-nr{font-weight:600; font-variant-numeric:tabular-nums}
+  .z-titel{font-weight:600; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap}
+  .z-meta{color:var(--ink2); font-size:13px}
+  .fund{font-size:12.5px; color:var(--ink2); margin-top:3px}
+  mark{background:var(--warn-bg); color:inherit; padding:0 2px; border-radius:3px}
+  .leer{padding:26px 16px; text-align:center; color:var(--muted)}
+
+  /* ---------- Akte ---------- */
+  .lage{display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px}
+  .lage > div{border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--surface)}
+  .lage .bereich{font-size:11px; letter-spacing:.06em; text-transform:uppercase; font-weight:650}
+  .lage .t{border-color:var(--technik); background:var(--technik-bg)} .lage .t .bereich{color:var(--technik)}
+  .lage .v .bereich{color:var(--vertrieb)} .lage .o .bereich{color:var(--office)}
+  .offen-zeile{display:flex; gap:10px; align-items:baseline; padding:9px 16px; border-bottom:1px solid var(--border); flex-wrap:wrap}
+  .offen-zeile:last-child{border-bottom:0}
+  .offen-zeile .wer{margin-left:auto}
+  .v-eintrag{display:grid; grid-template-columns:88px minmax(0,1fr); gap:2px 12px; padding:10px 16px; border-bottom:1px solid var(--border)}
+  .v-eintrag:last-child{border-bottom:0}
+  .v-eintrag.ticket{background:color-mix(in srgb, var(--technik-bg) 55%, transparent)}
+  .neu-marke{font-size:11px; font-weight:650; color:var(--technik); letter-spacing:.05em; text-transform:uppercase}
+
+  @media (max-width:860px){ .zwei-spalten{grid-template-columns:1fr} .fakten{position:static} .lage{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<div class="seite">
+
+  <div class="mock">
+    <b>Mockup</b>
+    <label>Ansicht
+      <span class="seg" id="ansichtWahl">
+        <button data-ansicht="ticket">Ticket</button>
+        <button data-ansicht="liste">Ticketliste</button>
+        <button data-ansicht="akte">Kundenakte</button>
+      </span>
+    </label>
+    <label id="fensterLabel">Antwortfenster
+      <span class="seg" id="fensterWahl">
+        <button data-fenster="seitlich" class="an">seitlich neben dem Verlauf</button>
+        <button data-fenster="mitte">über der Seite</button>
+      </span>
+    </label>
+    <span>Erfundene Daten. Klickbar: Antworten, Notiz, Status, Bilder, Suche.</span>
+  </div>
+
+  <!-- ====================== TICKET ====================== -->
+  <section id="ticket" hidden>
+    <div class="kopf">
+      <h1>T-00042 · Export schlägt fehl</h1>
+      <span class="pill" id="statusPill">In Arbeit</span>
+      <span style="flex:1"></span>
+      <a href="#liste" class="knopf zwei">‹ Alle Tickets</a>
+    </div>
+
+    <!-- Feste Leiste: bleibt beim Rollen stehen, „Antworten“ ist immer oben erreichbar -->
+    <div class="leiste">
+      <button class="knopf" id="antwortenKnopf">✉ Antworten</button>
+      <button class="knopf zwei" id="notizKnopf">Interne Notiz</button>
+      <button class="knopf zwei" id="uebernehmenKnopf">Übernehmen</button>
+      <span class="neben rechts">3 Mails · 1 Notiz · neueste oben</span>
+    </div>
+
+    <div class="zwei-spalten">
+      <!-- Links: der ganze Verlauf in einem Bereich, jede Mail in voller Höhe -->
+      <div class="karte" id="verlauf">
+        <div class="nachricht notiz" id="notizFeld" hidden>
+          <div class="n-kopf"><strong>Interne Notiz</strong><span class="pill ruhig">geht nicht an den Kunden</span></div>
+          <textarea rows="3" style="width:100%" id="notizText" placeholder="Was Kollegen zu diesem Ticket wissen sollten …"></textarea>
+          <div style="margin-top:8px; display:flex; gap:8px"><button class="knopf klein" id="notizSpeichern">Notiz speichern</button><button class="knopf zwei klein" id="notizZu">Abbrechen</button></div>
+        </div>
+
+        <div id="neueEintraege"></div>
+
+        <div class="nachricht">
+          <div class="n-kopf"><strong>Erika Beispiel</strong><span class="neben">erika.beispiel@musterhandel.example</span><span class="pill neu">ungelesen</span><span class="neben zeit">heute 09:41</span></div>
+          <div class="mailtext">
+            <p>Guten Morgen,</p>
+            <p>nach dem Leeren des Zwischenspeichers kommt jetzt eine andere Meldung, siehe Bild. Der Export bricht nach etwa 200 Datensätzen ab.</p>
+            <p><button class="bild" data-bild="1" title="Bild groß ansehen">
+              <svg viewBox="0 0 520 300" role="img" aria-label="Bildschirmfoto mit Fehlermeldung"><rect width="520" height="300" fill="#f4f6f8"/><rect width="520" height="34" fill="#2b3a4a"/><text x="14" y="22" font-size="13" fill="#fff" font-family="Segoe UI,Arial">Export – Musterhandel</text><rect x="90" y="86" width="340" height="140" rx="8" fill="#fff" stroke="#c9d0d8"/><circle cx="122" cy="124" r="13" fill="#c0392b"/><text x="117" y="130" font-size="17" fill="#fff" font-family="Arial" font-weight="bold">!</text><text x="146" y="121" font-size="14" fill="#222" font-family="Segoe UI,Arial" font-weight="bold">Export abgebrochen</text><text x="146" y="143" font-size="12" fill="#444" font-family="Segoe UI,Arial">Zeitüberschreitung nach 200 Datensätzen</text><text x="146" y="162" font-size="12" fill="#444" font-family="Segoe UI,Arial">(Fehler 504)</text><rect x="330" y="184" width="80" height="26" rx="5" fill="#0b6875"/><text x="358" y="201" font-size="12" fill="#fff" font-family="Segoe UI,Arial">OK</text></svg>
+            </button></p>
+            <p>Viele Grüße<br>Erika Beispiel</p>
+          </div>
+          <div class="anhaenge"><button class="knopf zwei klein">📎 export-protokoll.txt (4 KB)</button></div>
+        </div>
+
+        <div class="nachricht notiz">
+          <div class="n-kopf"><strong>Interne Notiz von Jonas Hilfreich</strong><span class="pill ruhig">geht nicht an den Kunden</span><span class="neben zeit">gestern 16:20</span></div>
+          <div>Gleicher Fehler wie im März (T-00017) — damals lag es an der Größe der Exportdatei. Technik fragen, ob das Limit wieder greift.</div>
+        </div>
+
+        <div class="nachricht aus">
+          <div class="n-kopf"><strong>Antwort von Jonas Hilfreich</strong><span class="neben">an erika.beispiel@musterhandel.example · Cc einkauf@musterhandel.example</span><span class="neben zeit">gestern 15:02</span></div>
+          <div class="mailtext">
+            <p>Sehr geehrte Frau Beispiel,</p>
+            <p>bitte leeren Sie einmal den Zwischenspeicher des Browsers und versuchen Sie den Export erneut.</p>
+            <p>Mit freundlichen Grüßen</p>
+            <p>Jonas Hilfreich<br>Support · support@beispiel.example · Telefon 0123 456</p>
+          </div>
+          <div class="anhaenge"><button class="knopf zwei klein">Als Vorlage übernehmen …</button></div>
+        </div>
+
+        <div class="ereignis">gestern 14:55 · Übernommen (Jonas Hilfreich)</div>
+
+        <div class="nachricht">
+          <div class="n-kopf"><strong>Erika Beispiel</strong><span class="neben">erika.beispiel@musterhandel.example</span><span class="neben zeit">gestern 14:31</span></div>
+          <div class="neben" style="margin-bottom:6px">Weitergeleitet von Paula Vertrieb.</div>
+          <div class="mailtext">
+            <p>Hallo Frau Vertrieb,</p>
+            <p>seit heute Morgen schlägt bei uns der Export fehl. Können Sie das an den Support geben?</p>
+            <p>Viele Grüße<br>Erika Beispiel</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Rechts: Fakten, bleiben beim Rollen stehen -->
+      <div class="fakten">
+        <div class="karte"><div class="karte-inhalt">
+          <div class="fakt"><span>Status</span>
+            <div class="status-wahl" id="statusWahl">
+              <button data-status="Neu">Neu</button>
+              <button data-status="In Arbeit" class="an">In Arbeit</button>
+              <button data-status="Wartet auf Kunde">Wartet auf Kunde</button>
+              <button data-status="Erledigt">Erledigt</button>
+            </div>
+          </div>
+          <div class="fakt"><span>Zuständig</span>
+            <select id="zustaendig"><option>— im Pool —</option><option selected>Jonas Hilfreich</option><option>Mira Technik</option><option>Sie</option></select>
+          </div>
+          <div class="fakt"><span>Kunde</span>
+            <div><a href="#akte">Musterhandel GmbH</a> <span class="neben">· 20417</span></div>
+          </div>
+          <div class="fakt"><span>Empfänger der Antworten</span>
+            <div>erika.beispiel@musterhandel.example</div>
+            <div class="neben">Cc: einkauf@musterhandel.example</div>
+            <div><button class="knopf zwei klein" id="empfKnopf">Ändern …</button></div>
+          </div>
+        </div></div>
+
+        <div class="karte">
+          <div class="karte-kopf"><h2>Frühere Tickets</h2><span class="neben rechts">dieses Kunden</span></div>
+          <div class="karte-inhalt frueher" style="padding-top:6px; padding-bottom:6px">
+            <a href="#ticket"><div>T-00017 · Export bricht ab</div><div class="neben">erledigt 14.03. · Jonas Hilfreich</div></a>
+            <a href="#ticket"><div>T-00031 · Neuer Benutzer anlegen</div><div class="neben">erledigt 02.09. · Mira Technik</div></a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================== LISTE ====================== -->
+  <section id="liste" hidden>
+    <div class="kopf"><h1>Tickets</h1><span class="neben">Anfragen aus dem Support-Postfach</span><span style="flex:1"></span>
+      <button class="knopf zwei">Antwortvorlagen</button><button class="knopf zwei">Postfach abrufen</button></div>
+    <div class="werkzeug">
+      <span class="seg" id="sichtWahl">
+        <button data-sicht="offen" class="an">Alle offenen (4)</button>
+        <button data-sicht="meine">Meine (1)</button>
+        <button data-sicht="pool">Pool (2)</button>
+        <button data-sicht="erledigt">Erledigt</button>
+      </span>
+      <input type="search" id="suche" placeholder="Alle Tickets durchsuchen – auch erledigte und den Text der Mails … (z. B. Export)" aria-label="Tickets durchsuchen">
+    </div>
+    <div class="neben" id="suchHinweis" hidden></div>
+    <div class="karte" id="zeilen"></div>
+  </section>
+
+  <!-- ====================== AKTE ====================== -->
+  <section id="akte" hidden>
+    <div class="kopf"><h1>Musterhandel GmbH</h1><span class="neben">Kundennummer 20417 · Ausschnitt der Kundenakte</span></div>
+
+    <div class="lage">
+      <div class="v"><div class="bereich">Vertrieb</div><div>Angebot S01234 offen seit 12 Tagen</div></div>
+      <div class="t"><div class="bereich">Technik &amp; Support <span class="neu-marke">· neu</span></div>
+        <div><strong>2 Tickets offen</strong> · 1 in Arbeit, 1 wartet auf Kunde</div>
+        <div class="neben">zuletzt heute 09:41 · 2 erledigte in den letzten 12 Monaten</div></div>
+      <div class="o"><div class="bereich">BackOffice</div><div>Alle Rechnungen bezahlt</div></div>
+    </div>
+
+    <div class="karte">
+      <div class="karte-kopf"><h2>Offen bei diesem Kunden</h2><span class="neben rechts">3</span></div>
+      <div class="offen-zeile"><span class="pill technik">Ticket</span><a href="#ticket"><strong>T-00042</strong> · Export schlägt fehl</a><span class="pill">In Arbeit</span><span class="neben wer">Jonas Hilfreich · seit gestern</span></div>
+      <div class="offen-zeile"><span class="pill technik">Ticket</span><a href="#ticket"><strong>T-00045</strong> · Zugang für neue Kollegin</a><span class="pill">Wartet auf Kunde</span><span class="neben wer">Mira Technik · seit 3 Tagen</span></div>
+      <div class="offen-zeile"><span class="pill">Aufgabe</span><span>Angebot S01234 nachfassen</span><span class="neben wer">Paula Vertrieb · fällig morgen</span></div>
+    </div>
+
+    <div class="karte">
+      <div class="karte-kopf"><h2>Verlauf</h2>
+        <span class="seg rechts" id="filterWahl">
+          <button data-filter="alle" class="an">Alle</button>
+          <button data-filter="vertrieb">Vertrieb</button>
+          <button data-filter="technik">Technik &amp; Support</button>
+          <button data-filter="office">BackOffice</button>
+        </span>
+      </div>
+      <!-- Ein Eintrag je Ticket (nicht je Mail), auch erledigte -->
+      <div class="v-eintrag ticket" data-b="technik"><div class="neben">gestern</div><div><span class="pill technik">Ticket</span> <a href="#ticket"><strong>T-00042</strong> · Export schlägt fehl</a> <span class="pill">In Arbeit</span><div class="neben">eröffnet gestern 14:31 · Jonas Hilfreich · 3 Mails, zuletzt heute 09:41</div></div></div>
+      <div class="v-eintrag ticket" data-b="technik"><div class="neben">06.12.</div><div><span class="pill technik">Ticket</span> <a href="#ticket"><strong>T-00045</strong> · Zugang für neue Kollegin</a> <span class="pill">Wartet auf Kunde</span><div class="neben">eröffnet 06.12. · Mira Technik · 2 Mails</div></div></div>
+      <div class="v-eintrag" data-b="vertrieb"><div class="neben">27.11.</div><div><span class="pill">E-Mail</span> Angebot S01234 gesendet<div class="neben">Paula Vertrieb an erika.beispiel@musterhandel.example</div></div></div>
+      <div class="v-eintrag" data-b="office"><div class="neben">15.10.</div><div><span class="pill">Rechnung</span> RE/2026/0931 bezahlt</div></div>
+      <div class="v-eintrag ticket" data-b="technik"><div class="neben">02.09.</div><div><span class="pill technik">Ticket</span> <a href="#ticket"><strong>T-00031</strong> · Neuer Benutzer anlegen</a> <span class="pill ruhig">Erledigt</span><div class="neben">eröffnet 01.09. · erledigt 02.09. von Mira Technik · 4 Mails</div></div></div>
+      <div class="v-eintrag ticket" data-b="technik"><div class="neben">14.03.</div><div><span class="pill technik">Ticket</span> <a href="#ticket"><strong>T-00017</strong> · Export bricht ab</a> <span class="pill ruhig">Erledigt</span><div class="neben">eröffnet 12.03. · erledigt 14.03. von Jonas Hilfreich · 6 Mails</div></div></div>
+    </div>
+    <div class="neben">Alle Mitarbeiter sehen die Tickets in der Akte und können sie lesen. Bearbeiten (antworten, zuweisen, Status) können Support und Admin.</div>
+  </section>
+</div>
+
+<!-- Antwortfenster -->
+<div class="schleier" id="schleier" hidden></div>
+<div class="antwort seitlich" id="antwort" hidden role="dialog" aria-label="Antworten">
+  <div class="antwort-kopf"><h2>Antworten</h2><span class="neben">AW: Export schlägt fehl [T-00042]</span><button class="knopf zwei klein" id="antwortZu">Schließen</button></div>
+  <div class="antwort-inhalt">
+    <label class="feld">An<input type="text" value="erika.beispiel@musterhandel.example"></label>
+    <label class="feld">Cc<input type="text" value="einkauf@musterhandel.example"></label>
+    <label class="feld">Vorlage<select><option>— ohne —</option><option>Export: Dateigröße prüfen</option><option>Passwort zurücksetzen</option><option>Rückfrage: Bildschirmfoto erbeten</option></select></label>
+    <div class="format"><button><b>F</b></button><button><i>K</i></button><button><u>U</u></button><button>• Liste</button><button>Formatierung entfernen</button></div>
+    <div class="schreibfeld" contenteditable="true" id="schreibfeld">
+      <p>Sehr geehrte Frau Beispiel,</p><p><br></p><p>Mit freundlichen Grüßen</p><p>Jonas Hilfreich<br>Support · support@beispiel.example · Telefon 0123 456</p>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap"><button class="knopf zwei klein">📎 Datei anhängen …</button><label class="neben"><input type="checkbox" checked> Mail des Kunden darunter zitieren</label></div>
+  </div>
+  <div class="antwort-fuss">
+    <button class="knopf" id="senden">Senden</button>
+    <button class="knopf zwei klein" id="verwerfen">Text verwerfen</button>
+    <span class="neben">Danach steht das Ticket auf „Wartet auf Kunde“. Erledigt wird von Hand über den Status.</span>
+  </div>
+</div>
+
+<!-- Bild groß -->
+<div class="gross" id="gross" hidden>
+  <div id="grossBild"></div>
+  <div class="zeile"><button class="knopf zwei">Herunterladen</button><button class="knopf" id="grossZu">Schließen</button></div>
+</div>
+
+<script>
+(() => {
+  const $ = (s, w = document) => w.querySelector(s), $$ = (s, w = document) => [...w.querySelectorAll(s)];
+  const waehlen = (gruppe, knopf) => $$("button", gruppe).forEach(b => b.classList.toggle("an", b === knopf));
+
+  // ----- Ansicht (über die Adresse, damit sich eine Ansicht verschicken lässt)
+  const ansichten = ["ticket", "liste", "akte"];
+  function zeigen() {
+    const a = ansichten.includes(location.hash.slice(1)) ? location.hash.slice(1) : "ticket";
+    ansichten.forEach(x => $("#" + x).hidden = x !== a);
+    $$("#ansichtWahl button").forEach(b => b.classList.toggle("an", b.dataset.ansicht === a));
+    $("#fensterLabel").hidden = a !== "ticket";
+    if (a !== "ticket") antwortSchliessen();
+    window.scrollTo(0, 0);
+  }
+  $("#ansichtWahl").addEventListener("click", e => { const b = e.target.closest("button"); if (b) location.hash = b.dataset.ansicht; });
+  window.addEventListener("hashchange", zeigen);
+
+  // ----- Antwortfenster in zwei Varianten
+  let fenster = "seitlich";
+  const antwort = $("#antwort"), schleier = $("#schleier");
+  function antwortOeffnen() {
+    antwort.className = "antwort " + fenster;
+    antwort.hidden = false;
+    schleier.hidden = fenster !== "mitte";   // seitlich: der Verlauf bleibt lesbar und rollbar
+    $("#schreibfeld").focus();
+  }
+  function antwortSchliessen() { antwort.hidden = true; schleier.hidden = true; }
+  $("#fensterWahl").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    fenster = b.dataset.fenster; waehlen($("#fensterWahl"), b);
+    if (!antwort.hidden) antwortOeffnen();
+  });
+  $("#antwortenKnopf").addEventListener("click", antwortOeffnen);
+  $("#antwortZu").addEventListener("click", antwortSchliessen);
+  $("#verwerfen").addEventListener("click", antwortSchliessen);
+  schleier.addEventListener("click", antwortSchliessen);
+
+  // ----- Status: alle vier jederzeit wählbar
+  function statusSetzen(name, vermerk = true) {
+    $$("#statusWahl button").forEach(b => b.classList.toggle("an", b.dataset.status === name));
+    $("#statusPill").textContent = name;
+    $("#statusPill").classList.toggle("ruhig", name === "Erledigt");
+    if (vermerk) eintrag(`<div class="ereignis">gerade eben · Status: ${name} (Sie)</div>`);
+  }
+  $("#statusWahl").addEventListener("click", e => { const b = e.target.closest("button"); if (b && !b.classList.contains("an")) statusSetzen(b.dataset.status); });
+  const eintrag = html => $("#neueEintraege").insertAdjacentHTML("afterbegin", html);
+  const sicher = t => t.replace(/[&<>"]/g, z => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[z]));
+
+  $("#senden").addEventListener("click", () => {
+    const text = $("#schreibfeld").innerHTML;
+    antwortSchliessen();
+    eintrag(`<div class="nachricht aus"><div class="n-kopf"><strong>Antwort von Ihnen</strong><span class="neben">an erika.beispiel@musterhandel.example · Cc einkauf@musterhandel.example</span><span class="neben zeit">gerade eben</span></div><div class="mailtext">${text}</div></div>`);
+    statusSetzen("Wartet auf Kunde", false);
+    eintrag(`<div class="ereignis">gerade eben · Gesendet – das Ticket wartet auf den Kunden</div>`);
+  });
+
+  // ----- Notiz, Übernehmen, Empfänger
+  $("#notizKnopf").addEventListener("click", () => { $("#notizFeld").hidden = false; $("#notizText").focus(); });
+  $("#notizZu").addEventListener("click", () => $("#notizFeld").hidden = true);
+  $("#notizSpeichern").addEventListener("click", () => {
+    const t = $("#notizText").value.trim(); if (!t) return;
+    eintrag(`<div class="nachricht notiz"><div class="n-kopf"><strong>Interne Notiz von Ihnen</strong><span class="pill ruhig">geht nicht an den Kunden</span><span class="neben zeit">gerade eben</span></div><div>${sicher(t)}</div></div>`);
+    $("#notizText").value = ""; $("#notizFeld").hidden = true;
+  });
+  $("#uebernehmenKnopf").addEventListener("click", () => { $("#zustaendig").value = "Sie"; eintrag(`<div class="ereignis">gerade eben · Übernommen (Sie)</div>`); });
+  $("#empfKnopf").addEventListener("click", antwortOeffnen);
+
+  // ----- Bild groß ansehen
+  document.addEventListener("click", e => {
+    const b = e.target.closest(".bild"); if (!b) return;
+    $("#grossBild").innerHTML = b.innerHTML; $("#gross").hidden = false;
+  });
+  $("#grossZu").addEventListener("click", () => $("#gross").hidden = true);
+  $("#gross").addEventListener("click", e => { if (e.target.id === "gross") $("#gross").hidden = true; });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { $("#gross").hidden = true; antwortSchliessen(); } });
+
+  // ----- Liste mit Volltextsuche über alle Tickets
+  const tickets = [
+    { nr: "T-00042", titel: "Export schlägt fehl", status: "In Arbeit", von: "Erika Beispiel", kunde: "Musterhandel GmbH", wer: "Jonas Hilfreich", wann: "heute 09:41", neu: true, text: "Der Export bricht nach etwa 200 Datensätzen ab. Zeitüberschreitung Fehler 504." },
+    { nr: "T-00046", titel: "Rechnung als PDF nicht lesbar", status: "Neu", von: "Tom Kaufmann", kunde: "Nordlager AG", wer: null, wann: "heute 08:15", neu: true, text: "Die PDF-Datei der Rechnung lässt sich nicht öffnen, Meldung: Datei beschädigt." },
+    { nr: "T-00045", titel: "Zugang für neue Kollegin", status: "Wartet auf Kunde", von: "Erika Beispiel", kunde: "Musterhandel GmbH", wer: "Mira Technik", wann: "06.12.", text: "Bitte einen Zugang für Frau Neumann anlegen. Rückfrage: welche Rolle soll sie bekommen?" },
+    { nr: "T-00044", titel: "Anmeldung dauert sehr lange", status: "Neu", von: "info@werkstatt-sued.example", kunde: null, wer: null, wann: "05.12.", text: "Seit dem Update dauert die Anmeldung über eine Minute." },
+    { nr: "T-00039", titel: "Passwort vergessen", status: "In Arbeit", von: "Lea Sommer", kunde: "Sommer & Söhne", wer: "Sie", wann: "04.12.", meins: true, text: "Ich komme nicht mehr in mein Konto, bitte Passwort zurücksetzen." },
+    { nr: "T-00031", titel: "Neuer Benutzer anlegen", status: "Erledigt", von: "Erika Beispiel", kunde: "Musterhandel GmbH", wer: "Mira Technik", wann: "02.09.", text: "Benutzer angelegt, Zugangsdaten über den Einmal-Link verschickt." },
+    { nr: "T-00017", titel: "Export bricht ab", status: "Erledigt", von: "Erika Beispiel", kunde: "Musterhandel GmbH", wer: "Jonas Hilfreich", wann: "14.03.", text: "Ursache war die Größe der Exportdatei: Das Limit wurde auf 50 MB angehoben, danach lief der Export durch." },
+  ];
+  let sicht = "offen";
+  function listeZeigen() {
+    const q = $("#suche").value.trim().toLowerCase();
+    let treffer = tickets.filter(t => q
+      ? [t.nr, t.titel, t.von, t.kunde, t.text].join(" ").toLowerCase().includes(q)   // Suche: immer über alle, auch erledigte
+      : sicht === "offen" ? t.status !== "Erledigt"
+      : sicht === "meine" ? t.wer === "Sie" && t.status !== "Erledigt"
+      : sicht === "pool" ? !t.wer && t.status !== "Erledigt"
+      : t.status === "Erledigt");
+    const hinweis = $("#suchHinweis");
+    hinweis.hidden = !q;
+    if (q) hinweis.textContent = `${treffer.length} Treffer in allen Tickets, auch in erledigten – gesucht in Betreff, Absender, Kunde und im Text der Mails.`;
+    const hervor = s => q ? sicher(s).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), m => `<mark>${m}</mark>`) : sicher(s);
+    $("#zeilen").innerHTML = treffer.length === 0 ? `<div class="leer">Nichts gefunden.</div>` : treffer.map(t => `
+      <a class="zeile ${t.meins ? "meins" : ""}" href="#ticket">
+        <div><div class="z-nr">${t.nr}</div><div class="neben">${t.wann}</div></div>
+        <div><div class="z-titel"><span>${hervor(t.titel)}</span>${t.neu ? `<span class="pill neu">ungelesen</span>` : ""}<span class="pill ${t.status === "Erledigt" ? "ruhig" : ""}">${t.status}</span></div>
+          <div class="z-meta">${hervor(t.von)}${t.kunde ? " · " + hervor(t.kunde) : " · kein Kunde zugeordnet"} · ${t.wer ? (t.wer === "Sie" ? "bei Ihnen" : "bei " + t.wer) : "im Pool"}</div>
+          ${q && t.text.toLowerCase().includes(q) ? `<div class="fund">Im Mailtext: … ${hervor(t.text)}</div>` : ""}</div>
+        <div class="neben"></div>
+      </a>`).join("");
+  }
+  $("#sichtWahl").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; sicht = b.dataset.sicht; waehlen($("#sichtWahl"), b); $("#suche").value = ""; listeZeigen(); });
+  $("#suche").addEventListener("input", listeZeigen);
+
+  // ----- Akte: Bereichsfilter im Verlauf
+  $("#filterWahl").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return; waehlen($("#filterWahl"), b);
+    $$("#akte .v-eintrag").forEach(z => z.hidden = b.dataset.filter !== "alle" && z.dataset.b !== b.dataset.filter);
+  });
+
+  listeZeigen();
+  zeigen();
+})();
+</script>
+</body>
+</html>

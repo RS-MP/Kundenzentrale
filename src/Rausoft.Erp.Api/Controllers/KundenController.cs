@@ -650,7 +650,14 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
         if (!string.IsNullOrWhiteSpace(bereich))
         {
             var name = bereich.Trim();
-            abfrage = abfrage.Where(a => (a.Mitarbeiter != null && a.Mitarbeiter.Bereich != null && a.Mitarbeiter.Bereich.Name == name)
+            // Support-Tickets gehören zum Bereich des Supports, auch wenn sie im Pool liegen oder jemand aus einem
+            // anderen Bereich zuständig ist — sonst führt „im Verlauf zeigen“ aus der Lage in einen leeren Verlauf
+            // (MP 09.12.2026). „Support“ ist die Zeile der Lage, wenn es keinen Bereich mit der Rolle gibt.
+            var support = Domain.Shared.MitarbeiterRolle.Support;
+            abfrage = abfrage.Where(a => (a.Typ == Domain.Shared.AktivitaetsTyp.Ticket && a.VerweisTyp == Domain.Shared.AktivitaetsVerweisTyp.Ticket
+                                          && (name == "Support" || db.Mitarbeiter.Any(m => m.Aktiv && (m.Rollen & support) != 0
+                                                                                           && m.Bereich != null && m.Bereich.Name == name)))
+                                         || (a.Mitarbeiter != null && a.Mitarbeiter.Bereich != null && a.Mitarbeiter.Bereich.Name == name)
                                          || a.Teilnehmer.Any(t => t.Mitarbeiter != null && t.Mitarbeiter.Bereich != null && t.Mitarbeiter.Bereich.Name == name));
         }
         if (!mitOdoo)

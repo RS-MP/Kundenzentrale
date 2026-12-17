@@ -1,0 +1,375 @@
+@page "/verkaufschancen"
+@inject HttpClient Http
+@inject NavigationManager Nav
+
+<PageTitle>Verkaufschancen · Kundenzentrale</PageTitle>
+
+<div class="seitenkopf">
+    <h1>Verkaufschancen</h1>
+    <span class="untertitel">Interessenten auf dem Weg zum Auftrag — je Stufe eine Spalte, auf jeder Karte der nächste Schritt</span>
+    <span style="flex:1"></span>
+    @if (_daten?.DarfBearbeiten == true)
+    {
+        <button class="knopf sekundaer" @onclick="() => { _stufenPflege = !_stufenPflege; _neu = false; }"
+                title="Stufen umbenennen, neu ordnen, ergänzen oder ausblenden">Stufen einrichten</button>
+        <button class="knopf" @onclick="() => { _neu = !_neu; _stufenPflege = false; }">+ Verkaufschance</button>
+    }
+</div>
+
+@if (_fehler is not null)
+{
+    <div class="fehler">@_fehler</div>
+}
+
+@if (_daten is null)
+{
+    @if (_fehler is null) { <div class="leer-hinweis">Lade Verkaufschancen …</div> }
+}
+else
+{
+    var d = _daten;
+    @if (_neu)
+    {
+        <div class="karte" style="margin-bottom:16px">
+            <div class="karte-kopf"><h2>Neue Verkaufschance</h2></div>
+            <VerkaufschanceFormular Stufen="d.Stufen" Mitarbeiter="d.Mitarbeiter" IchId="d.IchId" Fertig="AngelegtAsync" />
+        </div>
+    }
+    @if (_stufenPflege)
+    {
+        <div class="karte" style="margin-bottom:16px">
+            <div class="karte-kopf">
+                <h2>Stufen der Pipeline</h2>
+                <span class="neben">„Gewonnen“ und „Verloren“ sind keine Stufen, sondern der Ausgang einer Chance</span>
+            </div>
+            @foreach (var s in d.Stufen)
+            {
+                var erste = s.Id == d.Stufen[0].Id;
+                var letzte = s.Id == d.Stufen[^1].Id;
+                <div class="vk-stufe-zeile @(s.Aktiv ? "" : "aus")">
+                    <span class="pl-pfeile">
+                        <button type="button" class="knopf sekundaer klein" disabled="@(erste || _sende)" title="Nach vorn" @onclick="() => StufeSchiebenAsync(s, -1)">←</button>
+                        <button type="button" class="knopf sekundaer klein" disabled="@(letzte || _sende)" title="Nach hinten" @onclick="() => StufeSchiebenAsync(s, 1)">→</button>
+                    </span>
+                    @if (_stufeBearbeiten == s.Id)
+                    {
+                        <input type="text" maxlength="100" @bind="_stufeName" />
+                        <button type="button" class="knopf klein" style="color:var(--knopf-text)" disabled="@_sende" @onclick="() => StufeSpeichernAsync(s, _stufeName, s.Aktiv)">Speichern</button>
+                        <button type="button" class="knopf sekundaer klein" @onclick="() => _stufeBearbeiten = null">Abbrechen</button>
+                    }
+                    else
+                    {
+                        <span class="vk-stufe-name">@s.Name@(s.Aktiv ? "" : " (ausgeblendet)")</span>
+                        <span class="neben">@d.Chancen.Count(c => c.StufeId == s.Id && c.Status == "offen") offen</span>
+                        <span style="flex:1"></span>
+                        <button type="button" class="knopf sekundaer klein" @onclick="() => { _stufeBearbeiten = s.Id; _stufeName = s.Name; }">Umbenennen</button>
+                        <button type="button" class="knopf sekundaer klein" disabled="@_sende"
+                                title="@(s.Aktiv ? "Nicht mehr wählbar; Chancen, die darin stehen, bleiben sichtbar" : "Wieder wählbar machen")"
+                                @onclick="() => StufeSpeichernAsync(s, s.Name, !s.Aktiv)">@(s.Aktiv ? "Ausblenden" : "Einblenden")</button>
+                        <button type="button" class="knopf sekundaer klein" disabled="@_sende" @onclick="() => StufeLoeschenAsync(s)">Löschen</button>
+                    }
+                    @* Was die Chance von selbst in diese Stufe hebt — niemand muss sie von Hand verschieben *@
+                    @if (s.Aktiv && _stufeBearbeiten != s.Id)
+                    {
+                        var eigene = s.Vorlagen ?? [];
+                        <div class="pl-ausloeser">
+                            <span class="neben">Automatisch erreicht, wenn</span>
+                            @foreach (var v in eigene)
+                            {
+                                <span class="pill">✉ „@v.Name“ gesendet
+                                    <button type="button" class="textknopf" disabled="@_sende" title="Diese Vorlage löst die Stufe nicht mehr aus"
+                                            @onclick="() => AusloeserAsync(s, eigene.Where(x => x.Id != v.Id).Select(x => x.Id), s.BeiAngebot)">×</button>
+                                </span>
+                            }
+                            <select value="" disabled="@_sende" @onchange="e => VorlageHinzuAsync(s, e)">
+                                <option value="">+ E-Mail-Vorlage …</option>
+                                @foreach (var bs in (d.Bausteine ?? []).Where(x => eigene.All(v => v.Id != x.Id)))
+                                {
+                                    var andere = d.Stufen.FirstOrDefault(x => x.Id != s.Id && (x.Vorlagen ?? []).Any(v => v.Id == bs.Id));
+                                    <option value="@bs.Id">@bs.Name@(andere is not null ? $" (bisher: Stufe {andere.Name})" : "")</option>
+                                }
+                            </select>
+                            <label class="vg-schalter" title="Der Odoo-Import hebt die Chance hierher, sobald Odoo ein Angebot für den Kunden kennt — mit dem nächsten Importlauf">
+                                <input type="checkbox" checked="@s.BeiAngebot" disabled="@_sende"
+                                       @onchange="e => AusloeserAsync(s, eigene.Select(x => x.Id), e.Value is true)" /> in Odoo ein Angebot angelegt ist
+                            </label>
+                        </div>
+                    }
+                </div>
+            }
+            <div class="vk-stufe-zeile">
+                <input type="text" maxlength="100" placeholder="Neue Stufe, z. B. Verhandlung" @bind="_neueStufe" />
+                <button type="button" class="knopf klein" style="color:var(--knopf-text)" disabled="@(_sende || string.IsNullOrWhiteSpace(_neueStufe))" @onclick="StufeAnlegenAsync">Stufe hinzufügen</button>
+            </div>
+        </div>
+    }
+
+    <div class="karte pl-leiste">
+        <div class="vg-filter" style="border-bottom:0">
+            <div class="chips">
+                <button type="button" class="chip @(_verkaeufer is null ? "aktiv" : "")" @onclick="() => _verkaeufer = null">Alle</button>
+                @if (d.IchId is { } ich)
+                {
+                    <button type="button" class="chip @(_verkaeufer == ich ? "aktiv" : "")" @onclick="() => _verkaeufer = ich">Meine</button>
+                }
+                @foreach (var v in d.Chancen.Where(c => c.VerkaeuferId is not null && c.VerkaeuferId != d.IchId)
+                              .GroupBy(c => c.VerkaeuferId!.Value).OrderBy(g => g.First().Verkaeufer))
+                {
+                    <button type="button" class="chip @(_verkaeufer == v.Key ? "aktiv" : "")" @onclick="() => _verkaeufer = v.Key">@v.First().Verkaeufer</button>
+                }
+            </div>
+            <input type="search" class="pl-suche" placeholder="Firma, Kontakt oder Titel …" @bind="_suche" @bind:event="oninput" />
+            <span style="flex:1"></span>
+            @* Zurückgestellte stören in der Ansicht nicht, bleiben aber einen Klick entfernt — die Zahl steht immer da *@
+            @{ var zurueck = d.Chancen.Count(c => c.Zurueckgestellt); }
+            @if (!_abgeschlossene && (zurueck > 0 || _zurueckgestellte))
+            {
+                <label class="vg-schalter" title="Verkaufschancen, die auf den Kunden warten oder ruhen. Am gewählten Tag stehen sie von selbst wieder in der Pipeline.">
+                    <input type="checkbox" @bind="_zurueckgestellte" /> Zurückgestellte zeigen <span class="neben">(@zurueck)</span>
+                </label>
+            }
+            <label class="vg-schalter" title="Gewonnene und verlorene Verkaufschancen der letzten zwölf Monate">
+                <input type="checkbox" checked="@_abgeschlossene" @onchange="AbgeschlosseneUmschaltenAsync" /> Abgeschlossene zeigen
+            </label>
+        </div>
+    </div>
+
+    var gefiltert = Gefiltert().ToList();
+    @if (_abgeschlossene)
+    {
+        <div class="karte" style="margin-top:16px">
+            @if (gefiltert.Count == 0)
+            {
+                <div class="leer-hinweis">Keine abgeschlossenen Verkaufschancen in den letzten zwölf Monaten.</div>
+            }
+            else
+            {
+                <table class="liste">
+                    <thead><tr><th>Firma</th><th>Verkaufschance</th><th>Kam bis</th><th>Verkäufer</th><th>Abgeschlossen</th><th>Ausgang</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in gefiltert)
+                        {
+                            <tr @onclick='() => Nav.NavigateTo($"verkaufschancen/{c.Id}")'>
+                                <td><div class="haupt">@c.Anzeige</div><div class="neben">@c.Kundennummer</div></td>
+                                <td>@c.Titel</td>
+                                <td>@(d.Stufen.FirstOrDefault(s => s.Id == c.StufeId)?.Name)</td>
+                                <td>@c.Verkaeufer</td>
+                                <td>@c.AbgeschlossenAm?.ToLocalTime().ToString("dd.MM.yyyy")</td>
+                                <td>
+                                    <span class="status @(c.Status == "gewonnen" ? "gut" : "kritisch")">@(c.Status == "gewonnen" ? "Gewonnen" : "Verloren")</span>
+                                    @if (c.VerlustGrund is not null) { <div class="neben">@c.VerlustGrund</div> }
+                                    @if (c.Status == "gewonnen")
+                                    {
+                                        <div class="neben @(c.VorgangId is null ? "warntext" : "")">@(c.VorgangId is null ? "ohne Vorgang" : "mit Vorgang")</div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    }
+    else
+    {
+        @if (d.Chancen.Count == 0)
+        {
+            <div class="karte" style="margin-top:16px">
+                <div class="leer-hinweis">
+                    Noch keine Verkaufschancen. Eine Chance entsteht aus einer Website-Anfrage (Seite „Anfragen“, Knopf „Verkaufschance“)
+                    oder von Hand über „+ Verkaufschance“.
+                </div>
+            </div>
+        }
+        <div class="pl-brett">
+            @foreach (var s in d.Stufen)
+            {
+                var karten = gefiltert.Where(c => c.StufeId == s.Id).ToList();
+                // Ausgeblendete Stufen nur zeigen, solange noch Chancen darin stehen
+                if (!s.Aktiv && karten.Count == 0)
+                    continue;
+                <div class="pl-spalte @(_zielStufe == s.Id ? "ziel" : "")"
+                     ondragover="event.preventDefault();"
+                     @ondragenter="() => _zielStufe = _gezogen is not null && s.Aktiv ? s.Id : null"
+                     @ondrop="() => AblegenAsync(s)">
+                    <div class="pl-spalte-kopf">
+                        <span class="name">@s.Name</span>
+                        <span class="neben">@karten.Count</span>
+                    </div>
+                    @if (s.Vorlagen is { Count: > 0 } || s.BeiAngebot)
+                    {
+                        <div class="pl-auto" title="Eine offene Verkaufschance rückt von selbst in diese Stufe — nur nach vorn, nie zurück">
+                            ⚡ @string.Join(", ", (s.Vorlagen ?? []).Select(v => v.Name).Concat(s.BeiAngebot ? ["Angebot in Odoo"] : []))
+                        </div>
+                    }
+                    @foreach (var c in karten)
+                    {
+                        <div class="pl-karte @(c.Zurueckgestellt ? "zurueck" : "")" draggable="@(d.DarfBearbeiten ? "true" : "false")"
+                             @ondragstart="() => _gezogen = c" @ondragend="() => { _gezogen = null; _zielStufe = null; }"
+                             @onclick='() => Nav.NavigateTo($"verkaufschancen/{c.Id}")'>
+                            <div class="pl-firma">@c.Anzeige</div>
+                            <div class="pl-titel">@c.Titel</div>
+                            @if (c.BestelltHinweis is not null)
+                            {
+                                <div class="pl-bestellt" title="Die Verkaufschance lässt sich auf ihrer Seite als gewonnen abschließen">✓ @c.BestelltHinweis</div>
+                            }
+                            @if (c.Zurueckgestellt)
+                            {
+                                <div class="pl-zurueck" title="@c.ZurueckgestelltGrund">⏸ zurückgestellt bis @c.ZurueckgestelltBis?.ToString("dd.MM.yyyy") — @c.ZurueckgestelltGrund</div>
+                            }
+                            else if (c.ZurueckgestelltBis is { } war)
+                            {
+                                <div class="pl-zurueck wieder" title="@c.ZurueckgestelltGrund">▶ Wiedervorlage seit @war.ToString("dd.MM.") — @c.ZurueckgestelltGrund</div>
+                            }
+                            @if (c.NaechsteAufgabe is { } a)
+                            {
+                                <div class="pl-aufgabe @(a.Ueberfaellig ? "krittext" : "")">
+                                    <span>@(a.Art is null or "To-do" ? "" : a.Art + ": ")@a.Titel</span>
+                                    @if (a.Faellig is { } f) { <span class="wann">@VorgangAnzeige.Relativ(f)</span> }
+                                </div>
+                            }
+                            else if (!c.Zurueckgestellt)
+                            {
+                                <div class="pl-aufgabe warntext" title="Ohne Aufgabe erinnert niemand an diese Verkaufschance">kein nächster Schritt geplant</div>
+                            }
+                            <div class="pl-fuss">
+                                <span>@(c.Verkaeufer ?? "ohne Verkäufer")</span>
+                                <span title="So lange steht die Chance in dieser Stufe">@(c.TageInStufe == 0 ? "seit heute" : c.TageInStufe == 1 ? "seit 1 Tag" : $"seit {c.TageInStufe} Tagen")</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+        @if (d.DarfBearbeiten && d.Chancen.Count > 0)
+        {
+            <div class="neben" style="margin-top:8px">Karte in eine andere Spalte ziehen, um die Stufe zu ändern — oder die Karte öffnen und die Stufe dort wählen.</div>
+        }
+    }
+}
+
+@code {
+    private PipelineUebersicht? _daten;
+    private string? _fehler;
+    private bool _neu, _stufenPflege, _abgeschlossene, _zurueckgestellte, _sende;
+    private int? _verkaeufer, _zielStufe, _stufeBearbeiten;
+    private string _suche = "", _stufeName = "", _neueStufe = "";
+    private VerkaufschanceKarte? _gezogen;
+
+    protected override Task OnInitializedAsync() => LadenAsync();
+
+    private async Task LadenAsync()
+    {
+        try
+        {
+            _daten = await Http.GetFromJsonAsync<PipelineUebersicht>($"api/verkaufschancen?abgeschlossene={_abgeschlossene}");
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Verkaufschancen konnten nicht geladen werden: {ex.Message}";
+        }
+    }
+
+    private IEnumerable<VerkaufschanceKarte> Gefiltert()
+    {
+        var suche = _suche.Trim();
+        return _daten!.Chancen
+            .Where(c => _zurueckgestellte || !c.Zurueckgestellt)
+            .Where(c => _verkaeufer is null || c.VerkaeuferId == _verkaeufer)
+            .Where(c => suche.Length == 0
+                        || c.Anzeige.Contains(suche, StringComparison.OrdinalIgnoreCase)
+                        || c.Titel.Contains(suche, StringComparison.OrdinalIgnoreCase)
+                        || (c.Kontakt?.Contains(suche, StringComparison.OrdinalIgnoreCase) ?? false)
+                        || (c.Kundennummer?.Contains(suche, StringComparison.OrdinalIgnoreCase) ?? false));
+    }
+
+    private async Task AbgeschlosseneUmschaltenAsync(ChangeEventArgs e)
+    {
+        _abgeschlossene = e.Value is true;
+        await LadenAsync();
+    }
+
+    private async Task AngelegtAsync(int? id)
+    {
+        _neu = false;
+        if (id is not null)
+            Nav.NavigateTo($"verkaufschancen/{id}");
+        await Task.CompletedTask;
+    }
+
+    private async Task AblegenAsync(VerkaufsStufeEintrag stufe)
+    {
+        var karte = _gezogen;
+        _gezogen = null;
+        _zielStufe = null;
+        if (karte is null || karte.StufeId == stufe.Id || !stufe.Aktiv)
+            return;
+        await SendenAsync(() => Http.PutAsJsonAsync($"api/verkaufschancen/{karte.Id}/stufe", new VerkaufschanceStufeSetzen(stufe.Id)));
+    }
+
+    private async Task StufeSchiebenAsync(VerkaufsStufeEintrag stufe, int richtung)
+    {
+        var ids = _daten!.Stufen.Select(s => s.Id).ToList();
+        var von = ids.IndexOf(stufe.Id);
+        var nach = von + richtung;
+        if (nach < 0 || nach >= ids.Count)
+            return;
+        (ids[von], ids[nach]) = (ids[nach], ids[von]);
+        await SendenAsync(() => Http.PutAsJsonAsync("api/verkaufschancen/stufen/reihenfolge", new VerkaufsStufenReihenfolge(ids)));
+    }
+
+    private async Task StufeSpeichernAsync(VerkaufsStufeEintrag stufe, string name, bool aktiv)
+    {
+        if (await SendenAsync(() => Http.PutAsJsonAsync($"api/verkaufschancen/stufen/{stufe.Id}", new VerkaufsStufeSpeichern(name, aktiv))))
+            _stufeBearbeiten = null;
+    }
+
+    private async Task StufeAnlegenAsync()
+    {
+        if (await SendenAsync(() => Http.PostAsJsonAsync("api/verkaufschancen/stufen", new VerkaufsStufeSpeichern(_neueStufe))))
+            _neueStufe = "";
+    }
+
+    private Task AusloeserAsync(VerkaufsStufeEintrag stufe, IEnumerable<int> vorlagen, bool beiAngebot) =>
+        SendenAsync(() => Http.PutAsJsonAsync($"api/verkaufschancen/stufen/{stufe.Id}/ausloeser",
+            new VerkaufsStufeAusloeser(vorlagen.ToList(), beiAngebot)));
+
+    private async Task VorlageHinzuAsync(VerkaufsStufeEintrag stufe, ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var id))
+            await AusloeserAsync(stufe, (stufe.Vorlagen ?? []).Select(v => v.Id).Append(id), stufe.BeiAngebot);
+    }
+
+    private async Task StufeLoeschenAsync(VerkaufsStufeEintrag stufe)
+    {
+        if (!await Rueckfrage.FragenAsync($"Stufe „{stufe.Name}“ löschen?\n\nDas geht nur, wenn nie eine Verkaufschance in ihr stand — sonst lässt sie sich ausblenden.", "Stufe löschen"))
+            return;
+        await SendenAsync(() => Http.DeleteAsync($"api/verkaufschancen/stufen/{stufe.Id}"));
+    }
+
+    private async Task<bool> SendenAsync(Func<Task<HttpResponseMessage>> aufruf)
+    {
+        _fehler = null;
+        _sende = true;
+        try
+        {
+            var antwort = await aufruf();
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return false;
+            }
+            await LadenAsync();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Das hat nicht geklappt: {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+}

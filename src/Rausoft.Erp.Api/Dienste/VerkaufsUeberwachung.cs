@@ -173,6 +173,12 @@ public class VerkaufsUeberwachung(
             return new VerkaufLaufErgebnis(0, 0, "Die Prüfung läuft gerade bereits — bitte gleich noch einmal aktualisieren.");
         try
         {
+            // Verkaufschancen ohne Kunden (Website-Anfragen) finden ihren Kunden, sobald er im Bestand ist —
+            // vor allem anderen und auch dann, wenn Odoo gerade nicht erreichbar ist
+            var zugeordnet = await VerkaufschancenKunde.AutomatischAsync(db, ct);
+            if (zugeordnet > 0)
+                log.LogInformation("Verkaufschancen: {Anzahl} über die E-Mail-Adresse einem Kunden zugeordnet", zugeordnet);
+
             var e = await EinstellungenAsync(ct);
             var heute = Heute;
             var (_, verkaeufe, hinweis) = await LadenAsync(e, heute, ct);
@@ -205,6 +211,17 @@ public class VerkaufsUeberwachung(
             // 2. Neue Aufgaben für gesendete Angebote, deren Frist erreicht ist
             var jeNummer = merker.ToDictionary(m => m.Nummer, StringComparer.OrdinalIgnoreCase);
             var kunden = await KundenAsync(verkaeufe, ct);
+
+            // Verkaufschancen: Ein gesendetes Angebot oder ein bestätigter Auftrag hebt die offene Chance
+            // des Kunden in die Angebots-Stufe — hier stündlich, nicht erst mit dem nächtlichen Abo-Import
+            var ausOdoo = verkaeufe
+                .Where(v => v.FirmaId is { } firma && kunden.ContainsKey(firma))
+                .Select(v => (kunden[v.FirmaId!.Value].Id, v.Nummer, v.Datum, (string?)(v.Bestaetigt ? "sale" : "sent")))
+                .ToList();
+            var gehoben = await VerkaufschancenAutomatik.AngeboteNachziehenAsync(db, DateTime.UtcNow, ausOdoo, ct);
+            if (gehoben > 0)
+                log.LogInformation("Verkaufschancen: {Anzahl} wegen eines Angebots in Odoo in die Angebots-Stufe gehoben", gehoben);
+
             var mitarbeiter = (await db.Mitarbeiter.AsNoTracking().Where(m => m.Aktiv).Select(m => new { m.Id, m.Email }).ToListAsync(ct))
                 .GroupBy(m => m.Email, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);

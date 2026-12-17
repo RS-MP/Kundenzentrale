@@ -96,6 +96,11 @@
                             {
                                 <span class="trenn">·</span><a href="vorgaenge/@v">@a.Vorgang</a>
                             }
+                            else if (a.VerkaufschanceId is { } chance)
+                            {
+                                @if (a.KundeId is not null) { <span class="trenn">·</span> }
+                                <a href="verkaufschancen/@chance">@(a.Bezug ?? "Verkaufschance")</a>
+                            }
                             else if (a.Bezug is not null)
                             {
                                 <span class="trenn">·</span><span>@a.Bezug</span>
@@ -159,7 +164,7 @@
                         {
                             <button class="knopf klein" style="color:var(--knopf-text)" disabled="@_sende" @onclick="() => ErledigtAsync(a)">Erledigt</button>
                         }
-                        @if (a.DarfBearbeiten && a.KundeId is not null)
+                        @if (a.DarfBearbeiten && (a.KundeId is not null || a.VerkaufschanceId is not null))
                         {
                             var nurSteuern = a.Rechte is { Auftrag: false };
                             <button class="knopf sekundaer klein" title="@(nurSteuern ? "Termin verschieben oder an jemand anderen weitergeben" : "Aufgabe bearbeiten")"
@@ -171,9 +176,9 @@
                         }
                     </div>
                 </div>
-                @if (_bearbeite == a.Id && a.KundeId is { } kid)
+                @if (_bearbeite == a.Id && (a.KundeId is not null || a.VerkaufschanceId is not null))
                 {
-                    <AufgabeFormular @key="a.Id" KundeId="kid" AufgabeId="a.Id" Fertig="BearbeitetAsync" />
+                    <AufgabeFormular @key="a.Id" KundeId="a.KundeId" VerkaufschanceId="a.VerkaufschanceId" AufgabeId="a.Id" Fertig="BearbeitetAsync" />
                 }
             }
         </div>

@@ -80,6 +80,14 @@ public class OutlookController(ErpDbContext db, AngemeldeterMitarbeiter angemeld
             }
 
         var (art, ids) = MailZuordnung.Entscheiden(fremde.Count > 0, perAdresse.Select(a => a.KundeId).ToList(), perDomaene);
+        // Von Hand gewählt (MP 08.12.2026): Der Mitarbeiter weiß, wohin die Mail gehört — auch wenn Adresse und Domäne nichts finden
+        if (mail.KundeId is { } gewaehlt)
+        {
+            if (!await db.Kunden.AsNoTracking().AnyAsync(k => k.Id == gewaehlt, ct))
+                return BadRequest("Der gewählte Kunde existiert nicht mehr — bitte neu suchen.");
+            art = MailZuordnung.Gewaehlt;
+            ids = [gewaehlt];
+        }
         // Achtung-Hinweise gehören auch ins Outlook: Wer dort antwortet, soll wissen, was am Kunden gilt
         var hinweise = ids.Count == 0 ? null : (await db.KundenHinweise.AsNoTracking().Where(h => ids.Contains(h.KundeId))
                 .OrderBy(h => h.ErstelltAm).ThenBy(h => h.Id).Select(h => new { h.KundeId, h.Text }).ToListAsync(ct))
@@ -110,10 +118,32 @@ public class OutlookController(ErpDbContext db, AngemeldeterMitarbeiter angemeld
         {
             MailZuordnung.Adresse => "Die Adresse gehört zu einem Ansprechpartner dieses Kunden.",
             MailZuordnung.Domaene => "Kein Ansprechpartner mit dieser Adresse — die Domäne passt zu diesem Kunden.",
-            MailZuordnung.Mehrdeutig => "Mehrere Kunden kommen in Frage — hier würde ein Mensch entscheiden.",
-            MailZuordnung.NurEigene => "An dieser Mail sind nur eigene Adressen beteiligt.",
-            _ => "Kein Kunde mit dieser Adresse oder Domäne — die Mail lässt sich so noch nicht übernehmen. Steht die Adresse als Ansprechpartner am Kunden, wird er gefunden.",
+            MailZuordnung.Mehrdeutig => "Mehrere Kunden kommen in Frage — bitte beim richtigen übernehmen oder unten einen anderen wählen.",
+            MailZuordnung.NurEigene => "An dieser Mail sind nur eigene Adressen beteiligt. Gehört sie trotzdem zu einem Kunden, lässt er sich unten wählen.",
+            MailZuordnung.Gewaehlt => perAdresse.Any(a => a.KundeId == ids[0])
+                ? "Von Hand gewählt."
+                : "Von Hand gewählt. Die Adresse steht bei diesem Kunden nicht als Ansprechpartner — solange sie dort fehlt, muss der Kunde bei der nächsten Mail wieder gewählt werden.",
+            _ => "Kein Kunde mit dieser Adresse oder Domäne. Bitte den Kunden unten selbst wählen.",
         }, VertragsDokumentarten));
+    }
+
+    /// <summary>
+    /// Kundensuche für die Wahl von Hand im Add-in (MP 08.12.2026): Firmenname oder Kundennummer,
+    /// ohne Archiv. Namen, die mit dem Suchtext beginnen, stehen vorn.
+    /// </summary>
+    [HttpGet("kunden")]
+    public async Task<ActionResult<OutlookKundenSuche>> Kunden([FromQuery] string? suche, CancellationToken ct)
+    {
+        if (MailZuordnung.Suchbegriff(suche) is not { } s)
+            return Ok(new OutlookKundenSuche([], false));
+        var treffer = await db.Kunden.AsNoTracking()
+            .Where(k => k.ArchiviertAm == null && (k.Firmenname.Contains(s) || k.Kundennummer.Contains(s)))
+            .OrderBy(k => k.Firmenname.StartsWith(s) || k.Kundennummer == s ? 0 : 1).ThenBy(k => k.Firmenname).ThenBy(k => k.Id)
+            .Take(MailZuordnung.MaxSuchtreffer + 1)
+            .Select(k => new OutlookKundenTreffer(k.Id, k.Firmenname, k.Kundennummer,
+                k.Adressen.Where(a => a.Typ == AdressTyp.Hauptsitz).Select(a => a.Ort).FirstOrDefault()))
+            .ToListAsync(ct);
+        return Ok(new OutlookKundenSuche(treffer.Take(MailZuordnung.MaxSuchtreffer).ToList(), treffer.Count > MailZuordnung.MaxSuchtreffer));
     }
 
     /// <summary>Dokumentarten, die ein unterschriebener Vertrag sein können — in der Reihenfolge der Kundenzentrale.</summary>

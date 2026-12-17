@@ -1,0 +1,134 @@
+@* Kundenakte: eigene Angebote, Abos und Rechnungen dieses Kunden (MP 15.12.2026: „Aktuell sehe ich
+   im Kunden nicht, wenn ein Probe-Angebot erstellt wurde“). Der Block zeigt Preise — ohne Leserecht
+   (Vertrieb, Admin, Compliance, Buchhaltung) zeigt die Komponente nichts. Abos aus Odoo stehen
+   weiter unter „Betrieb & Lizenzen“. *@
+@inject HttpClient Http
+
+@if (_zugang is { DarfLesen: true })
+{
+    var anzahl = (_angebote?.Count ?? 0) + (_abos?.Count ?? 0) + (_rechnungen?.Count ?? 0);
+    <details class="gruppe" id="akte-verkauf" open style="@Stil">
+        <summary>Angebote, Abos &amp; Rechnungen<span class="zahl">@(anzahl == 0 ? "nichts" : anzahl.ToString())</span><span class="zusatz">aus der Kundenzentrale · zum Durchspielen</span></summary>
+        <div class="gruppe-inhalt">
+            @if (_zugang.DarfSchreiben)
+            {
+                <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px">
+                    <a class="knopf klein" href="produktkatalog?kunde=@KundeId" title="Öffnet den Produktkatalog für diesen Kunden — markieren, was er bekommen soll, und das Angebot anlegen">Neues Angebot</a>
+                    <span class="neben" style="margin:0">Erweiterung und Erneuerung legen Sie am Abo an.</span>
+                </div>
+            }
+            @if (_fehler is not null)
+            {
+                <div class="fehler" style="margin:0 0 8px">@_fehler</div>
+            }
+
+            <div class="av-titel">Angebote</div>
+            @if (_angebote is null or { Count: 0 })
+            {
+                <div class="neben">@(_angebote is null ? "Lade …" : "Noch kein Angebot aus der Kundenzentrale.")</div>
+            }
+            else
+            {
+                @foreach (var a in _angebote)
+                {
+                    <div class="av-zeile">
+                        <a href="angebote/eigene/@a.Id">@a.Kennung</a>
+                        @if (a.Art == "erweiterung") { <span class="pill ruhig">Erweiterung</span> }
+                        @if (a.Art == "erneuerung") { <span class="pill ruhig">Erneuerung</span> }
+                        @if (a.Bestellt) { <span class="pill gut">bestellt</span> } else { <span class="pill">offen</span> }
+                        <span class="av-neben">@a.Angebotsdatum.ToString("dd.MM.yyyy")@(a.Bestellt ? "" : $" · gültig bis {a.GueltigBis:dd.MM.yyyy}")</span>
+                        <span class="av-betrag">@(a.Laufend != 0 ? $"{Eur(a.Laufend)} {(a.Preisangabe == "jahr" ? "je Jahr" : "je Monat")}" : a.Einmalig != 0 ? $"{Eur(a.Einmalig)} einmalig" : "")</span>
+                    </div>
+                }
+            }
+
+            <div class="av-titel">Abos</div>
+            @if (_abos is null or { Count: 0 })
+            {
+                <div class="neben">@(_abos is null ? "Lade …" : "Noch kein Abo aus der Kundenzentrale — es entsteht am Angebot mit „Kunde hat bestellt …“.")</div>
+            }
+            else
+            {
+                @foreach (var a in _abos)
+                {
+                    <div class="av-zeile">
+                        <a href="abos/@a.Id">Abo @a.Nummer</a>
+                        @if (a.Lage == "zurueckgehalten") { <span class="pill kritisch">Rechnung zurückgehalten</span> }
+                        else if (a.Lage == "erneuerung") { <span class="pill warnung">Erneuerungsangebot fällig</span> }
+                        else if (a.Lage == "gekuendigt") { <span class="pill kritisch">gekündigt</span> }
+                        else { <span class="pill gut">läuft</span> }
+                        <span class="av-neben">@(a.Lage == "gekuendigt" ? a.LageText : a.NaechsteVerlaengerung is { } termin ? $"{(a.Verlaengerung == "bestellung" ? "läuft ab am" : "verlängert sich am")} {termin:dd.MM.yyyy}" : "")</span>
+                        <span class="av-betrag">@(a.Jahresbetrag is { } betrag ? $"{Eur(betrag)} nächste Rechnung" : "")</span>
+                    </div>
+                }
+            }
+
+            <div class="av-titel">Rechnungen</div>
+            @if (_rechnungen is null or { Count: 0 })
+            {
+                <div class="neben">@(_rechnungen is null ? "Lade …" : "Noch keine Rechnung aus dem Rechnungslauf.")</div>
+            }
+            else
+            {
+                @foreach (var r in _rechnungen)
+                {
+                    <div class="av-zeile">
+                        <a href="rechnungen/@r.Id">@r.Kennung</a>
+                        @if (r.Art == "storno") { <span class="pill kritisch">Storno</span> }
+                        else if (r.Art == "gutschrift" || r.Netto < 0) { <span class="pill warnung">Gutschrift</span> }
+                        @if (r.Storniert) { <span class="pill kritisch">storniert</span> }
+                        <span class="av-neben">@r.Rechnungsdatum.ToString("dd.MM.yyyy")@(r.BezugKennung is not null ? $" · zu {r.BezugKennung}" : r.LeistungVon is { } von && r.LeistungBis is { } bis ? $" · {von:dd.MM.yyyy}–{bis:dd.MM.yyyy}" : "")</span>
+                        <span class="av-betrag">@Eur(r.Netto) netto</span>
+                    </div>
+                }
+            }
+            <div class="neben" style="margin-top:10px">
+                Probe-Stände: Bis zur Umstellung führt Odoo Angebote, Abos und Rechnungen — was hier steht, hat keine Nummer und wird nicht versendet.
+            </div>
+        </div>
+    </details>
+}
+
+@code {
+    [Parameter] public int KundeId { get; set; }
+
+    /// <summary>Platz in der rechten Spalte (CSS „order“), vom Aufrufer vorgegeben.</summary>
+    [Parameter] public string? Stil { get; set; }
+
+    private AngebotZugang? _zugang;
+    private List<AngebotListenEintrag>? _angebote;
+    private List<AboListenEintrag>? _abos;
+    private List<RechnungKurz>? _rechnungen;
+    private string? _fehler;
+    private int _geladenFuer;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_geladenFuer == KundeId)
+            return;
+        _geladenFuer = KundeId;
+        _angebote = null;
+        _abos = null;
+        _rechnungen = null;
+        _fehler = null;
+        try
+        {
+            _zugang ??= await Http.GetFromJsonAsync<AngebotZugang>("api/eigene-angebote-zugang");
+            if (_zugang is not { DarfLesen: true })
+                return;
+            _angebote = await Http.GetFromJsonAsync<List<AngebotListenEintrag>>($"api/eigene-angebote?kundeId={KundeId}") ?? [];
+            // Abos aus Odoo zeigt „Betrieb & Lizenzen“ — hier nur die eigenen
+            _abos = (await Http.GetFromJsonAsync<AboListe>($"api/abos?kundeId={KundeId}"))?.Abos.Where(a => a.Probe).ToList() ?? [];
+            _rechnungen = await Http.GetFromJsonAsync<List<RechnungKurz>>($"api/rechnungen?kundeId={KundeId}") ?? [];
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Angebote, Abos und Rechnungen konnten nicht geladen werden.";
+            _angebote ??= [];
+            _abos ??= [];
+            _rechnungen ??= [];
+        }
+    }
+
+    private static string Eur(decimal betrag) => betrag.ToString("N2") + " €";
+}

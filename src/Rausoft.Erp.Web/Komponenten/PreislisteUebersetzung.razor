@@ -1,0 +1,170 @@
+@* Englische Übersetzung der Preisliste (MP 15.12.2026): je Kundentext die englische Fassung.
+   Übersetzt wird außerhalb — Datei exportieren, von einem LLM übersetzen lassen, zurückspielen —
+   oder von Hand in der Liste. Die Übersetzung hängt am Text und bleibt über Versionen erhalten. *@
+@inject HttpClient Http
+
+@if (_ansicht is { Texte.Count: > 0 } a)
+{
+    var uebersetzt = a.Texte.Count - a.Fehlend;
+    <details class="gruppe" style="margin-bottom:16px" open="@_offen" @ontoggle="e => _offen = !_offen">
+        <summary>
+            Englische Übersetzung
+            <span class="zahl @(a.Fehlend > 0 ? "warntext" : "")">@(a.Fehlend == 0 ? $"alle {a.Texte.Count} Texte übersetzt" : $"{a.Fehlend} von {a.Texte.Count} Texten fehlen")</span>
+        </summary>
+        <div class="gruppe-inhalt">
+            <div class="neben" style="margin-bottom:10px">
+                Englische Angebote und ihre Nachschaltseiten nehmen die Texte von hier; wo eine Übersetzung fehlt, steht der deutsche Text.
+                Übersetzt werden nur Texte, die Kunden sehen — keine Preise, nichts Internes. Bei einer neuen Preisliste bleibt übersetzt,
+                was sich nicht geändert hat.
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+                <a class="knopf sekundaer" href="@Adresse(true)" download title="Datei mit den noch nicht übersetzten Texten">Fehlende exportieren (@a.Fehlend)</a>
+                <a class="knopf sekundaer" href="@Adresse(false)" download title="Datei mit allen Texten samt vorhandener Übersetzung — zum Überarbeiten">Alle exportieren (@a.Texte.Count)</a>
+                @if (a.DarfBearbeiten)
+                {
+                    <span style="margin-left:12px; font-size:13px; color:var(--ink2)">Übersetzte Datei zurückspielen:</span>
+                    <InputFile OnChange="DateiGewaehlt" accept=".json" />
+                    <button class="knopf" disabled="@(_datei is null || _spielt)" @onclick="ZurueckspielenAsync">@(_spielt ? "Spielt zurück …" : "Zurückspielen")</button>
+                }
+            </div>
+            <div class="neben" style="margin-top:8px">
+                So geht es: Datei exportieren, einem LLM geben (die Anleitung steht in der Datei) und das Ergebnis hier zurückspielen.
+                Die Datei verlässt die Kundenzentrale nur durch Ihre Hand.
+            </div>
+            @if (_meldung is not null)
+            {
+                <div class="zert-hinweis" style="margin-top:10px">@_meldung</div>
+            }
+            @if (_fehler is not null)
+            {
+                <div class="fehler" style="margin:10px 0 0">@_fehler</div>
+            }
+
+            <div class="chips" style="margin-top:14px">
+                <button class="chip @(_nurFehlende ? "" : "aktiv")" @onclick="() => _nurFehlende = false">Alle<span class="anz">@a.Texte.Count</span></button>
+                <button class="chip @(_nurFehlende ? "aktiv" : "")" @onclick="() => _nurFehlende = true">Ohne Übersetzung<span class="anz">@a.Fehlend</span></button>
+                <span class="neben" style="display:inline; align-self:center">@uebersetzt übersetzt</span>
+            </div>
+            <table class="liste ueb-liste">
+                <thead><tr><th>Abschnitt</th><th>Deutsch</th><th>Englisch</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var t in a.Texte.Where(t => !_nurFehlende || t.Englisch is null))
+                    {
+                        var text = t;
+                        <tr>
+                            <td class="neben">@t.Abschnitt</td>
+                            <td>@t.Deutsch</td>
+                            <td>
+                                @if (_bearbeite == t.Deutsch)
+                                {
+                                    <textarea rows="3" maxlength="4000" style="width:100%" @bind="_entwurf"></textarea>
+                                }
+                                else if (t.Englisch is null)
+                                {
+                                    <span class="warntext">fehlt</span>
+                                }
+                                else
+                                {
+                                    @t.Englisch
+                                }
+                            </td>
+                            <td style="white-space:nowrap">
+                                @if (!a.DarfBearbeiten) { }
+                                else if (_bearbeite == t.Deutsch)
+                                {
+                                    <button class="knopf klein" @onclick="() => SpeichernAsync(text)">Speichern</button>
+                                    <button class="knopf sekundaer klein" @onclick="() => _bearbeite = null">Abbrechen</button>
+                                }
+                                else
+                                {
+                                    <button class="knopf sekundaer klein" @onclick="() => Bearbeiten(text)">@(t.Englisch is null ? "Eintragen" : "Ändern")</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </details>
+}
+
+@code {
+    private UebersetzungAnsicht? _ansicht;
+    private bool _offen, _nurFehlende, _spielt;
+    private IBrowserFile? _datei;
+    private string? _meldung, _fehler, _bearbeite, _entwurf;
+
+    protected override async Task OnInitializedAsync() => await LadenAsync();
+
+    private async Task LadenAsync()
+    {
+        try { _ansicht = await Http.GetFromJsonAsync<UebersetzungAnsicht>("api/wiki/preisliste/uebersetzung"); }
+        catch (HttpRequestException) { _ansicht = null; /* die Preisliste selbst bleibt lesbar */ }
+    }
+
+    private Uri Adresse(bool nurFehlende) =>
+        new(Http.BaseAddress!, $"api/wiki/preisliste/uebersetzung/export?nurFehlende={(nurFehlende ? "true" : "false")}");
+
+    private void DateiGewaehlt(InputFileChangeEventArgs e)
+    {
+        _datei = e.File;
+        _meldung = null;
+        _fehler = null;
+    }
+
+    private async Task ZurueckspielenAsync()
+    {
+        if (_datei is null)
+            return;
+        _fehler = null;
+        _meldung = null;
+        _spielt = true;
+        try
+        {
+            using var inhalt = new MultipartFormDataContent();
+            inhalt.Add(new StreamContent(_datei.OpenReadStream(2 * 1024 * 1024)), "datei", _datei.Name);
+            var antwort = await Http.PostAsync("api/wiki/preisliste/uebersetzung/import", inhalt);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            var e = await antwort.Content.ReadFromJsonAsync<UebersetzungImportErgebnis>();
+            _meldung = e is null ? "Zurückgespielt." :
+                $"{e.Uebernommen} übernommen, {e.Unveraendert} unverändert" +
+                (e.Leer > 0 ? $", {e.Leer} ohne englischen Text übergangen" : "") +
+                (e.Unbekannt > 0 ? $", {e.Unbekannt} gehören zu keinem Text der aktuellen Preisliste (deutscher Text verändert?)" : "") + ".";
+            _datei = null;
+            await LadenAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            _fehler = "Das Zurückspielen ist fehlgeschlagen — ist die Datei größer als 2 MB?";
+        }
+        finally
+        {
+            _spielt = false;
+        }
+    }
+
+    private void Bearbeiten(UebersetzungEintrag t)
+    {
+        _bearbeite = t.Deutsch;
+        _entwurf = t.Englisch;
+        _fehler = null;
+        _meldung = null;
+    }
+
+    private async Task SpeichernAsync(UebersetzungEintrag t)
+    {
+        _fehler = null;
+        var antwort = await Http.PutAsJsonAsync("api/wiki/preisliste/uebersetzung", new UebersetzungSpeichern(t.Deutsch, _entwurf));
+        if (!antwort.IsSuccessStatusCode)
+        {
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+            return;
+        }
+        _bearbeite = null;
+        await LadenAsync();
+    }
+}

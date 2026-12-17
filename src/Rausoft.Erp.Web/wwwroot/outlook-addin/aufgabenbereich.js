@@ -18,8 +18,13 @@
         try { Office.context.mailbox.addHandlerAsync(Office.EventType.ItemChanged, lesen); } catch { /* ältere Outlook-Fassungen */ }
     });
 
+    // Zählt jede neue Frage an die Kundenzentrale: Kommt eine ältere Antwort später an (andere Mail,
+    // anderer Kunde gewählt), wird sie nicht mehr gezeigt.
+    let lauf = 0;
+
     function lesen() {
         const mail = Office.context.mailbox.item;
+        lauf++;
         el("ergebnis").hidden = true;
         if (!mail) {
             el("mail").hidden = true;
@@ -44,7 +49,9 @@
         zuordnen({ absender: adresse(mail.from), empfaenger: empfaenger.slice(0, 50), betreff: mail.subject || "", messageId: mail.internetMessageId || "" });
     }
 
+    // daten.kundeId: Der Mitarbeiter hat den Kunden selbst gewählt — sonst sucht die Kundenzentrale über Adresse und Domäne
     async function zuordnen(daten) {
+        const meiner = ++lauf;
         try {
             // Gleiche Adresse wie die Kundenzentrale: Die Windows-Anmeldung des Mitarbeiters geht mit
             const antwort = await fetch("../api/outlook/zuordnung", {
@@ -53,18 +60,23 @@
                 headers: { "Content-Type": "application/json", "X-Requested-With": "Kundenzentrale" },
                 body: JSON.stringify(daten),
             });
+            if (meiner !== lauf) return;
             if (antwort.status === 401 || antwort.status === 403) {
                 zeige("stand", `Die Kundenzentrale hat die Anmeldung nicht angenommen (${antwort.status}). In diesem Outlook geht die Windows-Anmeldung nicht mit.`, "schlecht");
                 return;
             }
             if (!antwort.ok) {
-                zeige("stand", `Die Kundenzentrale antwortet mit Fehler ${antwort.status}.`, "schlecht");
+                // Bei einer Wahl von Hand nennt die Kundenzentrale den Grund im Klartext (Kunde gibt es nicht mehr)
+                zeige("stand", antwort.status === 400 && daten.kundeId
+                    ? (await antwort.text()).replace(/^"|"$/g, "")
+                    : `Die Kundenzentrale antwortet mit Fehler ${antwort.status}.`, "schlecht");
                 return;
             }
             const z = await antwort.json();
+            if (meiner !== lauf) return;
             el("ergebnis").hidden = false;
-            const klar = z.art === "adresse" || z.art === "domaene";
-            zeige("art", klar ? "Kunde gefunden" : z.art === "mehrdeutig" ? "Mehrere Kunden möglich" : "Kein Kunde gefunden", klar ? "gut" : "warn");
+            const klar = z.art === "adresse" || z.art === "domaene" || z.art === "gewaehlt";
+            zeige("art", z.art === "gewaehlt" ? "Kunde gewählt" : klar ? "Kunde gefunden" : z.art === "mehrdeutig" ? "Mehrere Kunden möglich" : "Kein Kunde gefunden", klar ? "gut" : "warn");
             zeige("hinweis", z.hinweis);
             const liste = el("kunden");
             liste.textContent = "";
@@ -90,11 +102,88 @@
                 vertragsBlock(k, punkt, z.dokumentarten, (z.kunden || []).length === 1);
                 liste.appendChild(punkt);
             });
+            kundenWahl(daten, z);
             zeige("wer", `Angemeldet an der Kundenzentrale als ${z.angemeldet}.`);
             zeige("stand", "Outlook hat die Mail gelesen, die Kundenzentrale hat geantwortet.", "gut");
         } catch (e) {
+            if (meiner !== lauf) return;
             zeige("stand", `Die Kundenzentrale ist aus diesem Outlook nicht erreichbar (${e && e.message}). Im Firmennetz oder VPN?`, "schlecht");
         }
+    }
+
+    // --- Kunden selbst wählen (MP 08.12.2026) ---------------------------------------------
+    // Findet die Kundenzentrale über Adresse und Domäne keinen Kunden — oder den falschen —, sucht
+    // der Mitarbeiter ihn hier nach Firmenname oder Kundennummer und wählt ihn. Danach steht
+    // dasselbe da wie bei einem gefundenen Kunden: übernehmen, Aufgabe, Vertrag ablegen.
+    // An die Kundenzentrale geht dafür nur der Suchtext. Alles wird als Text gesetzt, nie als HTML.
+    function kundenWahl(daten, z) {
+        const platz = el("wahl");
+        platz.textContent = "";
+        const gefunden = (z.kunden || []).length > 0;
+        const block = neu("div", null, "vertrag");
+        block.appendChild(neu("div", gefunden ? "Anderen Kunden wählen" : "Kunden selbst wählen", "titel"));
+
+        const feld = neu("input");
+        feld.type = "search";
+        feld.maxLength = 100;
+        feld.placeholder = "Firmenname oder Kundennummer";
+        feld.setAttribute("aria-label", "Kunden suchen: Firmenname oder Kundennummer");
+        const stand = neu("div", null, "neben");
+        const treffer = neu("div", null, "treffer");
+        block.appendChild(feld);
+        block.appendChild(stand);
+        block.appendChild(treffer);
+
+        let wartet = null, frage = 0;
+        const suchen = async () => {
+            const text = feld.value.trim();
+            const meine = ++frage;
+            treffer.textContent = "";
+            if (text.length < 2) { stand.textContent = text ? "Bitte mindestens zwei Zeichen." : ""; stand.className = "neben"; return; }
+            stand.textContent = "Sucht …";
+            stand.className = "neben";
+            try {
+                const antwort = await fetch(`../api/outlook/kunden?suche=${encodeURIComponent(text)}`, {
+                    credentials: "include", headers: { "X-Requested-With": "Kundenzentrale" },
+                });
+                if (meine !== frage) return;
+                if (!antwort.ok) throw new Error(`Fehler ${antwort.status}`);
+                const e = await antwort.json();
+                if (meine !== frage) return;
+                const liste = e.treffer || [];
+                stand.textContent = !liste.length ? "Kein Kunde mit diesem Namen oder dieser Nummer. Archivierte Kunden werden nicht gezeigt."
+                    : e.mehr ? `Die ersten ${liste.length} Treffer — für weitere bitte genauer suchen.` : "";
+                liste.forEach((k) => {
+                    const knopf = neu("button", `${k.firmenname} (${k.kundennummer})${k.ort ? ` · ${k.ort}` : ""}`);
+                    knopf.type = "button";
+                    knopf.addEventListener("click", () => {
+                        zeige("stand", "Frage die Kundenzentrale …", "neben");
+                        zuordnen({ ...daten, kundeId: k.id });
+                    });
+                    treffer.appendChild(knopf);
+                });
+            } catch (fehler) {
+                if (meine !== frage) return;
+                stand.textContent = `Die Suche ging nicht (${(fehler && fehler.message) || fehler}).`;
+                stand.className = "schlecht";
+            }
+        };
+        feld.addEventListener("input", () => { clearTimeout(wartet); wartet = setTimeout(suchen, 300); });
+        feld.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(wartet); suchen(); } });
+
+        // Nach einer Wahl von Hand führt ein Knopf zurück zu dem, was die Kundenzentrale selbst gefunden hat
+        if (daten.kundeId) {
+            const zurueck = neu("button", "Zurück zur Zuordnung über die Adresse");
+            zurueck.type = "button";
+            zurueck.addEventListener("click", () => {
+                const ohne = { ...daten };
+                delete ohne.kundeId;
+                zeige("stand", "Frage die Kundenzentrale …", "neben");
+                zuordnen(ohne);
+            });
+            block.appendChild(zurueck);
+        }
+        platz.appendChild(block);
     }
 
     // --- Mail in den Verlauf der Kundenakte übernehmen ------------------------------------

@@ -1,0 +1,253 @@
+@page "/tickets"
+@inject HttpClient Http
+
+<PageTitle>Tickets · Kundenzentrale</PageTitle>
+
+<div class="seitenkopf">
+    <h1>Tickets</h1>
+    <span class="untertitel">Anfragen aus dem Support-Postfach</span>
+    <span style="flex:1"></span>
+    @if (_daten is not null)
+    {
+        <a class="knopf sekundaer" href="tickets/vorlagen" title="Texte für Antworten anlegen und ändern">Antwortvorlagen</a>
+    }
+    @if (_daten is { Eingerichtet: true })
+    {
+        <button class="knopf sekundaer" disabled="@_ruftAb" @onclick="AbrufenAsync"
+                title="@(_daten.AbrufImHintergrund ? "Liest den Posteingang jetzt ein — läuft sonst alle zwei Minuten von selbst." : "Liest den Posteingang ein. Hier läuft kein Abruf von selbst.")">
+            @(_ruftAb ? "Ruft ab …" : "Postfach abrufen")
+        </button>
+    }
+</div>
+
+@if (_fehler is not null)
+{
+    <div class="fehler">@_fehler</div>
+}
+@if (_meldung is not null)
+{
+    <div class="zert-hinweis" style="white-space:pre-line">@_meldung</div>
+}
+
+@if (_daten is null)
+{
+    @if (_fehler is null) { <div class="leer-hinweis">Lade Tickets …</div> }
+}
+else
+{
+    var d = _daten;
+    @if (!d.Eingerichtet)
+    {
+        <div class="zert-hinweis">
+            <strong>Das Ticket-Postfach ist noch nicht eingerichtet.</strong>
+            Ein Administrator trägt Server, Konto und Passwort unter <a href="admin/ticket-postfach">Administration → Ticket-Postfach</a> ein.
+        </div>
+    }
+    else if (d.LetzterFehler is not null)
+    {
+        <div class="zert-warnung"><strong>Beim letzten Abruf:</strong> @d.LetzterFehler</div>
+    }
+
+    <div class="werkzeugleiste">
+        @* „Alle offenen“ steht vorn und ist die erste Ansicht (Feedback aus dem Support, MP 09.12.2026) *@
+        <span class="seg" style="margin-left:0">
+            <button class="@(Sicht == "offen" ? "an" : "")" @onclick='() => SichtAsync("offen")'>Alle offenen (@d.Offen)</button>
+            <button class="@(Sicht == "meine" ? "an" : "")" @onclick='() => SichtAsync("meine")'>Meine (@d.Meine)</button>
+            <button class="@(Sicht == "pool" ? "an" : "")" title="Tickets, die noch niemandem zugewiesen sind"
+                    @onclick='() => SichtAsync("pool")'>Pool (@d.Pool)</button>
+            <button class="@(Sicht == "erledigt" ? "an" : "")" @onclick='() => SichtAsync("erledigt")'>Erledigt</button>
+        </span>
+        <input type="search" placeholder="Alle Tickets durchsuchen – auch erledigte und den Text der Mails …" value="@_suche"
+               @onchange="SucheAsync" style="min-width:340px; flex:1" aria-label="Alle Tickets durchsuchen" />
+        <span style="flex:1"></span>
+        <span class="neben">
+            @(d.LetzterAbruf is { } am ? $"Letzter Abruf {am.ToLocalTime():dd.MM.yyyy HH:mm}" : d.Eingerichtet ? "Noch nicht abgerufen" : "")
+        </span>
+    </div>
+
+    @if (d.Sicht == "suche")
+    {
+        <div class="neben" style="margin:-6px 2px 10px">
+            @(d.Zeilen.Count == 1 ? "1 Treffer" : $"{d.Zeilen.Count} Treffer") in allen Tickets, auch in erledigten — gesucht in Nummer, Betreff, Absender, Kunde und im Text der Mails und Notizen.
+            <a href="tickets" @onclick="SucheLeerenAsync" @onclick:preventDefault>Suche beenden</a>
+        </div>
+    }
+    @if (d.Zeilen.Count == 0)
+    {
+        <div class="karte"><div class="leer-hinweis">
+            @(d.Sicht switch
+            {
+                "suche" => "Nichts gefunden.",
+                "meine" => "Bei Ihnen liegt kein offenes Ticket.",
+                "pool" => "Im Pool wartet kein Ticket.",
+                "erledigt" => "Noch kein erledigtes Ticket.",
+                _ => "Kein offenes Ticket.",
+            })
+        </div></div>
+    }
+    else
+    {
+        <div class="karte">
+            @foreach (var t in d.Zeilen)
+            {
+                <a class="ma-zeile ticket-zeile @(t.ZustaendigId is not null && t.ZustaendigId == d.IchId ? "meins" : "")" href="tickets/@t.Id">
+                    <div class="ma-datum">
+                        @t.Nummer
+                        <div class="neben">@Wann(t.LetzteNachrichtAm)</div>
+                    </div>
+                    <div class="ma-haupt">
+                        <div class="ma-titel">
+                            <span>@t.Betreff</span>
+                            @if (t.Neues) { <span class="pill neu" title="Hier ist etwas eingegangen, das noch niemand geöffnet hat">ungelesen</span> }
+                            <span class="pill ticket-status st-@t.Status">@t.StatusText</span>
+                        </div>
+                        <div class="ma-meta">
+                            <span>@(string.IsNullOrWhiteSpace(t.AbsenderName) ? t.Absender : $"{t.AbsenderName} ({t.Absender})")</span>
+                            @if (t.Kunde is not null)
+                            {
+                                <span class="trenn">·</span><span>@t.Kunde</span>
+                            }
+                            <span class="trenn">·</span>
+                            <span>@(t.Zustaendig is null ? "im Pool" : t.ZustaendigId == d.IchId ? "bei Ihnen" : $"bei {t.Zustaendig}")</span>
+                        </div>
+                        @if (t.Fundstelle is not null)
+                        {
+                            <div class="ticket-fund">Im Text: …
+                                @foreach (var (stueck, treffer) in Hervorheben(t.Fundstelle))
+                                {
+                                    @if (treffer) { <mark>@stueck</mark> } else { <span>@stueck</span> }
+                                }
+                                …
+                            </div>
+                        }
+                    </div>
+                    <div class="ma-akt neben">seit @t.ErstelltAm.ToLocalTime().ToString("dd.MM.yyyy")</div>
+                </a>
+            }
+        </div>
+    }
+}
+
+@code {
+    private TicketListe? _daten;
+    private string _sicht = "offen";
+
+    /// <summary>Was gerade gezeigt wird: bei einer Suche keine der vier Ansichten.</summary>
+    private string Sicht => _daten?.Sicht == "suche" ? "" : _sicht;
+    private string? _suche;
+    private string? _fehler;
+    private string? _meldung;
+    private bool _ruftAb;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LadenAsync();
+    }
+
+    private async Task LadenAsync()
+    {
+        _fehler = null;
+        try
+        {
+            var antwort = await Http.GetAsync($"api/tickets?sicht={_sicht}&suche={Uri.EscapeDataString(_suche ?? "")}");
+            if (antwort.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                _fehler = "Tickets bearbeiten Personen mit der Rolle Support oder Admin (Administration → Benutzer & Rollen).";
+                return;
+            }
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            _daten = await antwort.Content.ReadFromJsonAsync<TicketListe>();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Tickets konnten nicht geladen werden: {ex.Message}";
+        }
+    }
+
+    private async Task SichtAsync(string sicht)
+    {
+        _sicht = sicht;
+        // Eine Ansicht wählen beendet die Suche
+        _suche = null;
+        await LadenAsync();
+    }
+
+    private async Task SucheLeerenAsync()
+    {
+        _suche = null;
+        await LadenAsync();
+    }
+
+    /// <summary>Zerlegt die Fundstelle in Stücke mit und ohne Treffer — als Text, nie als HTML.</summary>
+    private List<(string Stueck, bool Treffer)> Hervorheben(string text)
+    {
+        var teile = new List<(string, bool)>();
+        var gesucht = _suche?.Trim() ?? "";
+        var ab = 0;
+        while (gesucht.Length > 0 && ab < text.Length
+               && text.IndexOf(gesucht, ab, StringComparison.CurrentCultureIgnoreCase) is var pos and >= 0)
+        {
+            if (pos > ab)
+                teile.Add((text[ab..pos], false));
+            teile.Add((text.Substring(pos, gesucht.Length), true));
+            ab = pos + gesucht.Length;
+        }
+        if (ab < text.Length)
+            teile.Add((text[ab..], false));
+        return teile;
+    }
+
+    private async Task SucheAsync(ChangeEventArgs e)
+    {
+        _suche = e.Value?.ToString()?.Trim();
+        await LadenAsync();
+    }
+
+    private async Task AbrufenAsync()
+    {
+        _ruftAb = true;
+        _meldung = null;
+        _fehler = null;
+        try
+        {
+            var antwort = await Http.PostAsync("api/tickets/abrufen", null);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            var a = await antwort.Content.ReadFromJsonAsync<TicketAbruf>();
+            if (a is not null)
+            {
+                var teile = new List<string>();
+                if (a.NeueTickets > 0) teile.Add(a.NeueTickets == 1 ? "1 neues Ticket" : $"{a.NeueTickets} neue Tickets");
+                if (a.Zugeordnet > 0) teile.Add(a.Zugeordnet == 1 ? "1 Antwort einem Ticket zugeordnet" : $"{a.Zugeordnet} Antworten Tickets zugeordnet");
+                if (a.Aussortiert > 0) teile.Add(a.Aussortiert == 1 ? "1 automatische Mail aussortiert" : $"{a.Aussortiert} automatische Mails aussortiert");
+                var kopf = teile.Count > 0 ? string.Join(", ", teile) + "." : a.Meldungen.Count == 0 ? "Keine neuen Mails im Posteingang." : "";
+                _meldung = string.Join("\n", new[] { kopf }.Concat(a.Meldungen).Where(z => z.Length > 0));
+            }
+            await LadenAsync();
+            TicketSignal.Melden();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Der Abruf ist fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _ruftAb = false;
+        }
+    }
+
+    private static string Wann(DateTime utc)
+    {
+        var ort = utc.ToLocalTime();
+        return ort.Date == DateTime.Today ? $"heute {ort:HH:mm}"
+            : ort.Date == DateTime.Today.AddDays(-1) ? $"gestern {ort:HH:mm}"
+            : ort.ToString("dd.MM.yyyy");
+    }
+}

@@ -52,7 +52,8 @@ public class VorgangstypenController(ErpDbContext db, Dienste.AngemeldeterMitarb
         VorgangsLogik.Bedingungen(t.Schritte),
         t.Schritte.OrderBy(s => s.Nr).Select(s => new VorgangstypSchrittDaten(
             s.Nr, s.Titel, s.BereichId, s.FristTage, s.WartetAufNr, s.Bedingung, s.Benachrichtigung.ToString(),
-            s.Pflichtfeld, s.AutoAbhaken.ToString())).ToList());
+            s.Pflichtfeld, s.AutoAbhaken.ToString())).ToList(),
+        t.BeiAboEnde);
 
     [HttpPost]
     public async Task<ActionResult<int>> Anlegen(VorgangstypSpeichern daten, CancellationToken ct)
@@ -70,7 +71,10 @@ public class VorgangstypenController(ErpDbContext db, Dienste.AngemeldeterMitarb
             GeaendertAm = DateTime.UtcNow,
             GeaendertVonId = ich,
             Schritte = schritte!,
+            BeiAboEnde = daten.BeiAboEnde,
         };
+        if (typ.BeiAboEnde)
+            await AboEndeNurHierAsync(null, ct);
         db.Vorgangstypen.Add(typ);
         await db.SaveChangesAsync(ct);
         return Ok(typ.Id);
@@ -105,10 +109,13 @@ public class VorgangstypenController(ErpDbContext db, Dienste.AngemeldeterMitarb
 
         var name = daten.Name.Trim();
         var beschreibung = Beschreibung(daten.Beschreibung);
-        if (!geaendert && name == typ.Name && beschreibung == typ.Beschreibung)
+        if (!geaendert && name == typ.Name && beschreibung == typ.Beschreibung && daten.BeiAboEnde == typ.BeiAboEnde)
             return NoContent();
         typ.Name = name;
         typ.Beschreibung = beschreibung;
+        if (daten.BeiAboEnde && !typ.BeiAboEnde)
+            await AboEndeNurHierAsync(typ.Id, ct);
+        typ.BeiAboEnde = daten.BeiAboEnde;
         if (geaendert)
             typ.Stand++;
         typ.GeaendertAm = DateTime.UtcNow;
@@ -219,6 +226,13 @@ public class VorgangstypenController(ErpDbContext db, Dienste.AngemeldeterMitarb
     }
 
     // --- Hilfen --------------------------------------------------------------------
+
+    /// <summary>Den Haken „bei Kündigung oder Ende eines Abos“ trägt höchstens ein Typ — den anderen wird er genommen.</summary>
+    private async Task AboEndeNurHierAsync(int? ausserId, CancellationToken ct)
+    {
+        foreach (var anderer in await db.Vorgangstypen.Where(t => t.BeiAboEnde && t.Id != ausserId).ToListAsync(ct))
+            anderer.BeiAboEnde = false;
+    }
 
     private async Task<(List<VorgangstypSchritt>? Schritte, string? Fehler)> SchritteLesenAsync(
         VorgangstypSpeichern daten, int? eigeneId, CancellationToken ct)

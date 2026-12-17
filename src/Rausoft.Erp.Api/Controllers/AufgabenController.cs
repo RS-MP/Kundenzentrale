@@ -56,7 +56,7 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
             {
                 a.Id, a.Titel, a.Art, a.Beschreibung, a.KundeId, a.Faellig, a.Wiedervorlage, a.Status,
                 a.ZustaendigId, a.ZustaendigBereichId, a.VorgangId, a.Pflichtfeld, a.Bezug, a.Quelle, a.ZustaendigName, a.ErstelltVonId, a.OdooId,
-                a.ErstelltAm, a.NeuesFuerErstellerSeit, a.NeuesFuerZustaendigSeit,
+                a.ErstelltAm, a.NeuesFuerErstellerSeit, a.NeuesFuerZustaendigSeit, a.VerkaufschanceId,
                 ErstelltVon = a.ErstelltVon != null ? a.ErstelltVon.Anzeigename : null,
                 Kunde = a.Kunde != null ? a.Kunde.Firmenname : null,
                 Kundennummer = a.Kunde != null ? a.Kunde.Kundennummer : null,
@@ -122,7 +122,8 @@ public class AufgabenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter
                 a.ErstelltVon,
                 a.VorgangId is null && a.OdooId is null ? a.ErstelltAm : null,
                 a.VorgangId is null && Dienste.AufgabenDienst.NeuFuer(lage, betrachter, erledigt, a.NeuesFuerErstellerSeit, a.NeuesFuerZustaendigSeit),
-                verlauf[a.Id].ToList() is { Count: > 0 } v ? v : null);
+                verlauf[a.Id].ToList() is { Count: > 0 } v ? v : null,
+                a.VerkaufschanceId);
         })
             .OrderBy(z => AufgabenGruppen.Reihenfolge(z.Gruppe))
             .ThenBy(z => z.Faellig ?? DateOnly.MaxValue)

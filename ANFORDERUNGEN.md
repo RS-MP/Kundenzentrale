@@ -41,6 +41,938 @@ PDF/A-3 erzeugen — das Rechnungs-XML wird separat erzeugt und eingebettet.
 
 Basisdienst (phasenübergreifend): E-Mail-Warteschlange.
 
+### Umstellung von Angebot, Abo und Rechnung: gesamthaft an einem Stichtag (MP 15.12.2026)
+
+Anlass: Überlegung, CRM und Angebote vorab zu übernehmen und das Abo erst bei
+Bestellung in Odoo anzulegen. Verworfen, weil dabei zwei Nummern je Vorgang
+entstehen (eigene Angebotsnummer und Odoo-S-Nummer) — „wir wollen ja gerade alles
+einfacher und verständlicher machen“.
+
+- **Schrittweise bauen, einmal umstellen.** Die Kette Produktkatalog → Angebot →
+  Abo → Rechnung → offene Posten/Mahnung/Bankabgleich wird in der Kundenzentrale
+  vollständig gebaut. Bis zum Stichtag bleibt Odoo für Angebot, Abo und Rechnung
+  führend; die Kundenzentrale liest nur mit. **Kein Zwischenzustand**, in dem
+  Angebote hier und Abos dort geführt werden, kein Schreiben von Angeboten oder
+  Abos nach Odoo.
+- **Eine Nummer.** Die S-Nummern laufen am Stichtag in der Kundenzentrale weiter
+  (bestehende Abos sind mit ihrer Nummer importiert). Rechnungen bekommen ab dem
+  Stichtag den Nummernkreis der Kundenzentrale.
+- **Schattenlauf vor dem Stichtag.** Abos kommen samt Preisen aus Odoo herein; die
+  Kundenzentrale rechnet je Abrechnungslauf mit, was sie berechnen würde, und
+  vergleicht mit den echten Odoo-Rechnungen. Im Schattenlauf wird **nichts
+  versendet** — weder an Kunden noch an DATEV. Umgestellt wird erst, wenn das über
+  mehrere Monate übereinstimmt.
+- **DATEV:** Heute geht jeder Beleg (Rechnung, Gutschrift usw.) aus Odoo per
+  E-Mail gleichzeitig an den Kunden und an DATEV. Es gibt keine weitere
+  Schnittstelle — die Kundenzentrale übernimmt genau diesen Weg. Am Stichtag
+  wechselt der Absender; kein Beleg darf aus beiden Systemen an DATEV gehen.
+- **CRM darf früher umziehen** (Lead-Pipeline, Verkaufschancen): keine Nummern,
+  hängt nicht am Abo. Folge: in Odoo fällt die Verbindung Verkaufschance → Angebot
+  weg.
+- **Was vom Odoo-CRM gebraucht wird** (MP 15.12.2026): Pipeline-Stufen,
+  Aktivitäten und Wiedervorlagen. Auswertungen des Odoo-CRM wurden nicht genannt.
+  Stand im Code: Aktivitäten und Wiedervorlagen deckt die Aufgabenverwaltung ab
+  (Art, Fälligkeit, Wiedervorlage, Bereichs-Pool; Odoo-Aktivitäten kommen schon
+  als Aufgaben herein). Es fehlen die Verkaufschance selbst (Stufe, Verkäufer,
+  gewonnen/verloren mit Grund — `Anfrage` ist nur der Website-Eingang) und die
+  Verbindung Aufgabe → Verkaufschance. Gebaut am 15.12.2026, siehe „Verkaufschancen
+  (Pipeline)“ gleich darunter.
+- **Stichtag offen, flexibel.** Odoo ist bis Mitte 2028 bezahlt. Vorschlag (noch
+  nicht entschieden): Jahresbeginn 2028, weil der Wechsel des
+  Rechnungsnummernkreises zum Jahresanfang am saubersten ist; die Zeit bis Mitte
+  2028 bleibt als Puffer zum Nachschlagen.
+- **Reihenfolge des Baus:** 1 · Produktkatalog mit Preisen und Staffeln (eigene
+  Rolle, Preise vertraulich), 2 · Angebot mit PDF, 3 · Abo mit Preisen und
+  Laufzeiten, 4 · Rechnungslauf mit ZUGFeRD im Schatten, 5 · offene Posten,
+  Mahnung, Bankabgleich. Fertige Teile werden vorab mit den Bereichen an echten
+  Fällen durchgespielt, ohne Versand.
+
+### Produktkatalog — Vorarbeit (15.12.2026)
+
+MP 15.12.2026 („Ja, Produktkatalog“): Der Odoo-Produktstamm taugt nicht als Vorlage.
+Es gibt „Produktleichen“ und unsauber angelegte Produkte — beim SaaS muss man erst
+„SaaS Starter“ und dann die Stammdatenanzahl suchen; bei World-Check ist es über
+eine **Auswahl** besser gelöst.
+
+- **Gebaut: „Produkte prüfen“** (Administration → Odoo; Konsole `produkt-analyse`,
+  mit `--ausgabe <Datei>`). Nur lesend, ohne Preise und Kundennamen: je Odoo-Produkt
+  Kategorie, wiederkehrend/einmalig, archiviert, Auswahlwerte, Varianten und die
+  Verwendung (laufende Abos, offene Angebote, Zeilen gesamt, letzter Auftrag,
+  Mengenspanne, von Hand überschriebener Positionstext). Sortiert in: in laufenden
+  Abos · nur in offenen Angeboten · nur in früheren Aufträgen · in keinem Auftrag
+  (Kandidaten für Produktleichen). Code: `ProduktAnalyse`. Lokal ist Odoo nicht
+  erreichbar (API-Key abgelehnt) — der Lauf gegen das echte Odoo steht bei MP aus.
+- **Vorschlag, von MP noch nicht entschieden:** Der Katalog folgt dem Aufbau der
+  Preisliste (Stufe × Stammdaten-Volumen, Add-ons, Sanktionslisten-Pakete,
+  Benutzerstaffel, World-Check-Paket × Volumen) und wird als Auswahl bedient; die
+  Odoo-Produkte werden dem Katalog nur **zugeordnet** (oder als „nicht übernehmen“
+  markiert), damit bestehende Abos und der Schattenlauf übersetzt werden können.
+
+### Angebot — Vorgaben von MP (15.12.2026)
+
+So wird heute gearbeitet und so soll es bleiben bzw. besser werden:
+
+- **Vorlage, dann Auswahl.** Man wählt eine Angebotsvorlage (z. B. „SaaS“), markiert
+  die Stufe (z. B. Professional) und das Stammdaten-Volumen (z. B. 5.000).
+- **Abhängige Positionen.** Aus der Auswahl folgt automatisch die einmalige Position
+  „Schulung inkl. Einrichtung“ zum Festpreis. (Meine Annahme, nicht bestätigt: Das ist
+  `setupEinmalig` je Stufe aus der Preisliste.)
+- **Deckblatt und Nachschaltseiten** gehören zum Angebot.
+- **Deutsch oder Englisch** — jedes Angebot muss in beiden Sprachen erzeugbar sein.
+- **Nachschaltseiten nicht mehr starr.** Heute sind sie immer gleich; Professional ist
+  fest umrandet und als „Beliebt“ gekennzeichnet. Das stört. Gewünscht: **rot umrandet
+  ist, was dieser Kunde angeboten bekommt.**
+- **Upsell anteilig.** Odoo rechnet eine neue Position bei einem Upsell bis zur
+  regulären Verlängerung des Abos und weist den Betrag anteilig aus — das muss das
+  eigene Angebot ebenso können.
+- Offen: MP gibt ein echtes Angebot als Muster (Layout, Texte, Aufbau der
+  Nachschaltseiten). Erst danach wird das PDF gebaut.
+
+Antworten von MP auf die Rückfragen (15.12.2026):
+
+- **Einrichtung je Stufe verschieden** (Starter 0 €, Professional laut Preisliste) —
+  der Betrag kommt aus `setupEinmalig` der Preisliste.
+- **„Beliebt“ fällt ganz weg** („finde das verwirrt“), nicht nur die Umrandung.
+- **Anteilige Berechnung nach Monaten** statt taggenau: Odoo rechnet nach MPs
+  Erinnerung taggenau, „uns würde Monat reichen“, für den Kunden verständlicher.
+  Offen: Zählt ein angefangener Monat voll? (Gebaut als „zählt voll“ — meine Annahme,
+  siehe „Abo — gebaut 15.12.2026“.)
+
+### Angebot — was die Muster aus Odoo zeigen (15.12.2026)
+
+MP hat vier Dateien in `Angebote aus Odoo/` abgelegt (echte Kunden und Preise — der
+Ordner steht in `.gitignore` und bleibt lokal): ein SaaS-Angebot mit World-Check an
+einen EU-Kunden, ein SaaS-Angebot mit Verrechnung einer alten Kauflizenz, eine
+Vertragsverlängerung für ein altes Produkt und die englischen Nachschaltseiten. Die
+Word-Dateien fragt MP beim Marketing an. Ein Upsell mit anteiliger Berechnung und ein
+englisches Deckblatt samt Angebotsseite sind **nicht** dabei.
+
+**Aufbau eines Standard-Angebots (7 Seiten):**
+
+1. **Deckblatt** im ID.prove-Auftritt: „Für“ (Kunde), Angebotsnummer, Gültig bis,
+   zwei Kästen „Einmalig“ und „Monatlich“ (zzgl. MwSt. · jährliche Vorauszahlung).
+2. **Angebotsseite** auf rausoft-Briefbogen: Anschrift mit USt-IdNr. des Kunden,
+   Angebotsnr., Angebotsdatum, Gültigkeit, Vertriebsmitarbeiter, optional
+   Kundenreferenz. Positionen in Gruppen „Einmalige Zahlung“ und „Monatliche Zahlung“
+   mit Zwischensumme; Spalten Beschreibung, Menge, Einzelpreis, Steuern, Betrag.
+   Darunter ein fester Text (Mindestvertragslaufzeit 12 Monate, automatische
+   Verlängerung, Verweis auf die folgenden Seiten) und die Zahlungsbedingungen.
+3. **Fünf Nachschaltseiten:** Leistungsumfang & Preise (drei Stufen, Preistabelle
+   nach Volumen) · Add-ons & Module, Sanktionslisten-Pakete, Benutzer-Pakete ·
+   World-Check · Sicherheit & Mehrwert · Kontakt. Inhaltlich ist das die Preisliste:
+   Stufen mit Merkmalen, Volumenpreise, Add-ons, Pakete, Benutzerstaffel, World-Check,
+   Sicherheit und „Warum ID.prove“ stehen alle im JSON-Export. Die Seiten lassen sich
+   also **aus der Preisliste erzeugen** statt als starres PDF anzuhängen — nur so kann
+   rot umrandet werden, was der Kunde bekommt (Stufe, Zeile der Preistabelle,
+   World-Check-Paket). Die Seiten tragen „Stand: MM/JJJJ“.
+
+**Was nicht Standard ist und trotzdem gehen muss** (MP: „Es ist bei uns nicht immer
+alles Standard“):
+
+- **Von Hand gepflegte Positionen** für Produkte, die es nicht mehr gibt (altes
+  On-Premises-Produkt: Wartungsvertrag, API-Schnittstelle): freier Text, freier Preis.
+- **Preisangabe je Monat oder je Jahr wählbar** — und unabhängig davon wird das Abo
+  **jedes Jahr in Rechnung gestellt** (MP 15.12.2026). Preisangabe und
+  Abrechnungsrhythmus sind also zwei getrennte Angaben. Das Muster zum alten Produkt
+  nennt Jahrespreise ohne Gruppen „einmalig/monatlich“.
+- **Abzugsposition mit Laufzeit:** Verrechnung einer früher gekauften Lizenz als
+  negative Monatsposition mit mehrzeiliger Erläuterung, befristet auf eine Anzahl
+  Monate. Für das Abo heißt das: Positionen können ein Ende haben.
+- **Angebot ohne Deckblatt und Nachschaltseiten** (Verlängerung des alten Produkts:
+  nur die Angebotsseite).
+- **Freier Text unter den Positionen** statt des Standardtexts (Preisbindung über
+  mehrere Jahre, Bezug auf einen Hauptauftrag, Leistungszeitraum).
+- **Steuerfall je Angebot:** 19 % USt im Inland, 0 % „USt EU“ beim EU-Kunden mit
+  USt-IdNr.
+- **Zahlungsziel je Angebot** (15 oder 30 Tage in den Mustern).
+
+**Abweichungen zum gebauten Katalog — zu klären:**
+
+- In beiden SaaS-Mustern (PROFESSIONAL) steht einmalig **„ID.prove Schulung“** zu
+  einem höheren Betrag als die „Einrichtung“ der Preisliste. Der Katalog setzt bisher
+  „Schulung inkl. Einrichtung“ mit dem Einrichtungsbetrag der Stufe an. Offen, ob die
+  Schulung eine eigene Position neben der Einrichtung ist oder sie ersetzt.
+- Die World-Check-Staffel der Nachschaltseiten (Stand 10/2026) hat andere Stufen als
+  die lokal importierte Preisliste Version 22 (dort fehlt u. a. 15.000 bei Full File,
+  das im Muster angeboten wurde). Auf dem Server prüfen, welche Version dort liegt.
+- Englisch: Die englischen Nachschaltseiten liefern die Übersetzungen, der
+  JSON-Export führt aber nur deutsche Texte. Für englische Angebote muss der Export
+  des Preislisten-Projekts die englischen Texte mitliefern (Vorschlag, nicht
+  entschieden).
+- Nummer vor dem Stichtag: Angebote bekommen erst am Stichtag S-Nummern (eine
+  Nummer, keine Doppelnummern). Bis dahin brauchen Probe-Angebote eine Kennung, die
+  erkennbar keine Angebotsnummer ist (Vorschlag: „Probe 12“, nicht entschieden).
+
+Antworten von MP darauf (15.12.2026):
+
+- **Schulung:** Der Betrag ist unterschiedlich und wird selbst gesetzt — Standard ist
+  der Betrag der Preisliste, bei mehr Aufwand ein höherer. Also: Vorschlag aus dem
+  Katalog, im Angebot überschreibbar.
+- **Immer mindestens ein Deckblatt.** Das Angebot ohne Deckblatt (Verlängerung des
+  alten Produkts) findet MP „von Odoo nicht gut gelöst und es sieht unsauber aus“.
+  Umgesetzt als: Deckblatt gehört immer dazu, die Nachschaltseiten sind je Angebot
+  abwählbar (sie beschreiben das SaaS und passen zu einem alten Produkt nicht).
+- **Kein Upsell-Muster:** Das SaaS läuft erst seit einem Jahr, ein anderes
+  Upsell-Angebot gibt es noch nicht. Die anteilige Berechnung wird nach der Regel
+  gebaut (nach Monaten), nicht nach einem Muster.
+
+### Angebot — gebaut 15.12.2026 (Speichern, noch ohne PDF)
+
+- **Probe-Angebot statt Angebotsnummer.** Bis zum Stichtag führt Odoo die Angebote.
+  Was hier entsteht, heißt „Probe 12“ (laufende Nummer der Datenbank), trägt keine
+  S-Nummer und wird nicht versendet; die Seite sagt das oben. `Angebot.Nummer` bleibt
+  leer und wird erst am Stichtag vergeben. (Die Kennung „Probe n“ ist mein Vorschlag —
+  MP hat ihr nicht widersprochen, sie aber auch nicht ausdrücklich bestätigt.)
+- **Anlegen aus dem Produktkatalog:** unter „Das käme aufs Angebot“ den Kunden suchen
+  und „Angebot anlegen“. Der Server rechnet die Positionen selbst aus der aktuellen
+  Preisliste und merkt sich deren Version. Dritte Vorlage **„Freies Angebot“** für
+  Produkte außerhalb der Preisliste: beginnt ohne Positionen und ohne Nachschaltseiten.
+- **Seite des Angebots** (`/angebote/eigene/{id}`): links die Positionen, rechts Summen
+  und Angaben. Jede Position ist von Hand änderbar — Bezeichnung, mehrzeilige
+  Erläuterung, Menge, Einzelpreis (auch negativ als Abzug), laufend oder einmalig,
+  bei laufenden „befristet auf n Monate“. Positionen hinzufügen, entfernen, umsortieren.
+- **Preisangabe je Monat oder je Jahr** für das ganze Angebot (MP 15.12.2026). Die
+  Summen zeigen daneben immer die **„Abo-Rechnung im ersten Jahr“**: Monatspreise × 12
+  bzw. die Jahrespreise selbst; eine befristete Position zählt nur für ihre Monate im
+  ersten Jahr. Berechnet wird das Abo in beiden Fällen jährlich im Voraus.
+- **Angaben:** Sprache (Deutsch/Englisch), Angebotsdatum, Gültig bis (Vorgabe 30 Tage),
+  Verkäufer, Kundenreferenz, Zahlungsziel (Vorgabe 15 Tage), Steuerfall (Inland 19 %,
+  EU-Ausland mit USt-IdNr. 0 %, Drittland 0 %), „mit Nachschaltseiten“.
+- **Text unter den Positionen:** leer = Standardtext im Wortlaut der bisherigen
+  Angebote (Mindestlaufzeit, Verweis auf die folgenden Seiten nur mit Nachschaltseiten,
+  MwSt.-Satz nach Steuerfall; auch englisch — die englische Fassung ist meine
+  Übersetzung, nicht vom Marketing). Eigener Text ersetzt ihn.
+- **Liste:** Auf „Angebote“ steht oben „Angebote aus der Kundenzentrale“ mit Knopf
+  „Neues Angebot“; darunter unverändert die Angebote und Aufträge aus Odoo.
+- **Rechte:** lesen Vertrieb, Admin, Compliance, Buchhaltung; anlegen, ändern, löschen
+  Vertrieb und Admin. Löschen geht nur, solange das Angebot keine Nummer trägt.
+- Kein Odoo-Zugriff: nichts wird nach Odoo geschrieben oder von dort gelesen.
+- Code: `Angebot`, `AngebotPosition`, `AngebotRegeln` (Domain/Vertrieb),
+  `EigeneAngeboteController`, `AngebotSeite.razor`, `EigeneAngeboteListe.razor`,
+  `KundeWahl.razor`; Migration `Angebote`; Tests `AngebotRegelnTests`.
+- **Noch nicht drin:** PDF (Deckblatt, Angebotsseite, Nachschaltseiten mit roter
+  Umrandung), englische Katalogtexte, Verknüpfung mit der Verkaufschance in der
+  Oberfläche (das Feld gibt es), Angebot in der Kundenakte, Status (gesendet,
+  angenommen, abgelehnt), Upsell mit anteiliger Berechnung, Übergang ins Abo.
+
+### Abo: Erneuerung, Upsell und Bestellnummer — Vorgaben von MP (15.12.2026)
+
+MP: In Odoo ist „nicht so einfach zwischen Upsell und Erneuern zu unterscheiden“.
+Drei Arten von Kunden:
+
+- **Die meisten:** bekommen jedes Jahr **automatisch eine Rechnung**, ohne Angebot
+  und ohne Bestellung.
+- **Manche:** haben eine **Bestellnummer, die auch für die Folgejahre gilt** — sie
+  muss auf jeder Rechnung stehen, sonst läuft es automatisch.
+- **Ganz selten:** bestellen das Abo **mit Ablaufdatum** und brauchen jedes Jahr ein
+  Angebot, um eine Bestellung auslösen zu können. Die neue Bestellnummer muss auf die
+  neue Rechnung.
+
+Vorschlag für das Modell (MP 15.12.2026: bauen — umgesetzt, siehe „Abo — gebaut 15.12.2026“):
+
+- Am Abo steht die **Verlängerung** als eine von zwei Arten: „automatisch“ (Standard)
+  oder „nur mit Bestellung des Kunden“ (Abo mit Ablaufdatum).
+- Am Abo steht die **Bestellnummer des Kunden** mit der Angabe, ob sie dauerhaft gilt
+  oder nur für einen Abrechnungszeitraum. Die Rechnung druckt die Nummer, die für
+  ihren Zeitraum gilt.
+- Bei „nur mit Bestellung“ entsteht rechtzeitig vor dem Ablauf von selbst eine Aufgabe
+  „Erneuerungsangebot erstellen“; die Rechnung für das neue Jahr wird erst gestellt,
+  wenn die neue Bestellnummer eingetragen ist.
+- **Upsell und Erneuerung sind zwei verschiedene Knöpfe am Abo**, und das Angebot
+  trägt seine Art sichtbar: „Neu“, „Erweiterung (Upsell)“ — zusätzliche Positionen
+  zum laufenden Abo, anteilig nach Monaten bis zur nächsten Verlängerung — oder
+  „Erneuerung“ — dieselben Positionen für das nächste Jahr.
+
+Von MP entschieden (15.12.2026):
+
+- **Vorlauf 90 Tage:** So lange vor dem Ablauf entsteht die Aufgabe für das
+  Erneuerungsangebot.
+- **Keine Bestellung bis zum Ablauf:** Das Abo läuft weiter, die Rechnung wird
+  zurückgehalten, es gibt eine Nachricht. Vertrieb **oder Buchhaltung** können den
+  Fall **für 30 Tage pausieren**, weil die Bestellung unterwegs ist — „sonst stört die
+  Aufgabe“. (Umsetzung über das vorhandene Verschieben der Aufgabe mit Grund, sichtbar
+  im Verlauf — meine Auslegung.)
+- **Kundenreferenz und Bestellnummer sind zwei Felder.** Sie können gleich sein, aber
+  auch abweichen; Odoo hat nach MPs Erinnerung nur das eine Feld. Beim Gewinnen wird
+  die Bestellnummer aus der Kundenreferenz vorbelegt und bleibt änderbar.
+
+### Abo — gebaut 15.12.2026 (Stufe 1: Modell, Bestellung, Erneuerung, Erweiterung)
+
+MP 15.12.2026: „Wir bauen jetzt das Abo.“ Gebaut ist der Vorschlag von oben mit den
+entschiedenen Punkten (90 Tage Vorlauf, 30 Tage Pause, zwei Felder für Kundenreferenz
+und Bestellnummer). Die Einzelheiten der Umsetzung hat MP noch nicht durchgesehen.
+
+- **Probe-Abo statt echtem Abo.** Bis zum Stichtag führt Odoo die Abos. Ein Abo
+  entsteht hier nur aus einem Probe-Angebot und trägt dessen Kennung („Probe 12“) —
+  eine Nummer je Vorgang, am Stichtag die S-Nummer. Probe-Abos erscheinen **nicht** in
+  Kundenakte, Lagebild, Vorgängen und Margenrechner (Abfragefilter `Abo.Probe` im
+  `ErpDbContext`); sichtbar sind sie nur unter **Abos**. Sie lassen sich löschen —
+  ihr Angebot gilt dann wieder als nicht bestellt.
+- **„Kunde hat bestellt …“ am Angebot.** Fragt Beginn, Bestellnummer (vorbelegt mit
+  der Kundenreferenz, änderbar) und die Art der Verlängerung — die drei Kundenarten als
+  drei Auswahlpunkte: automatisch · automatisch mit dauerhafter Bestellnummer · nur mit
+  neuer Bestellung. Aus den **laufenden** Positionen wird das Abo; einmalige gehören
+  nicht dazu. Danach ist das Angebot nicht mehr änderbar.
+- **Abo** (`/abos/{id}`): oben ungefragt der Stand der Verlängerung, darunter
+  Positionen mit Preisen und Geltung (ab/bis), Summen („laufend heute“, „nächste
+  Jahresrechnung“ — jede Position für die Monate, die sie im Zeitraum gilt), Laufzeit,
+  Verlängerung und Bestellnummern, Angebote zum Abo, Protokoll.
+- **Bestellnummer.** Am Abo stehen die Nummer des laufenden Zeitraums (oder die
+  dauerhafte) und die für den Zeitraum ab der nächsten Verlängerung. Die Seite sagt,
+  was auf der nächsten Rechnung stünde. Bei „nur mit Bestellung“ kommt die alte Nummer
+  nie auf die neue Rechnung.
+- **Erweiterung (Upsell) und Erneuerung sind zwei Knöpfe** am Abo; das Angebot trägt
+  seine Art sichtbar (Kopf, Liste, Hinweis, Standardtext im PDF).
+  - **Erweiterung:** führt in den Produktkatalog. Stufe und Volumen sind aus dem Abo
+    vorbelegt und sagen nur, was der Kunde hat; Grundprodukt und Schulung kommen nicht
+    noch einmal aufs Angebot. Das Angebot weist den **anteiligen Betrag bis zur
+    Verlängerung** aus — nach Monaten. Mit der Bestellung gelten die Positionen ab
+    dem eingetragenen Tag und laufen danach mit dem Abo mit.
+  - **Erneuerung:** Angebot mit den Positionen des Abos für den nächsten Zeitraum.
+    Mit der Bestellung trägt das Abo die neue Bestellnummer; geänderte Positionen lösen
+    die bisherigen ab der Verlängerung ab, unveränderte bleiben stehen.
+- **Abo mit Ablaufdatum:** 90 Tage vorher entsteht die Aufgabe „Erneuerungsangebot
+  erstellen“ (an den Verkäufer, sonst Vertriebs-Pool). Am Ablauf ohne Bestellung: Das
+  Abo läuft weiter, Stand „Rechnung zurückgehalten“, Nachricht an der Aufgabe.
+  „Bestellung ist unterwegs — 30 Tage pausieren“ (Vertrieb, Buchhaltung, Admin) rückt
+  die Aufgabe ans Ende der Pause; danach meldet sich der Fall erneut. Mit der
+  eingetragenen Bestellnummer erledigt sich die Aufgabe von selbst. Die Prüfung läuft
+  im Produktivsystem stündlich, im Testsystem per Knopf „Erneuerungen jetzt prüfen“.
+- **Abos aus Odoo** stehen in derselben Liste zum Lesen, ohne Preise. Erweiterung und
+  Erneuerung lassen sich zu ihnen als Probe-Angebot anlegen (Preise 0 € zum
+  Nachtragen); „bestellt“ geht dort nicht — das Abo führt Odoo.
+- **Rechte:** wie Angebote (lesen Vertrieb, Admin, Compliance, Buchhaltung; ändern
+  Vertrieb, Admin); pausieren darf auch die Buchhaltung.
+- Kein Odoo-Zugriff: nichts wird gelesen oder geschrieben.
+- Code: `Abo` (erweitert), `AboProtokoll`, `AboRegeln` (Domain/Subscriptions),
+  `Angebot.Art`/`AboId`/`BestelltAm`, `AbosController`, `AboUeberwachung`,
+  `EigeneAngeboteController.Bestellt`, `Abos.razor`, `AboSeite.razor`; Migration
+  `AboEigen`; Tests `AboRegelnTests`, Katalogtest zur Erweiterung.
+
+**Meine Annahmen — bitte beim Durchspielen prüfen:**
+
+- **Angefangener Monat zählt voll** — von MP bestätigt, als Abo-Monate ab Startdatum (siehe Stufe 2).
+- Die anteiligen Monate im Angebot rechnen **ab dem Angebotsdatum**; verbindlich wird
+  der Beginn erst mit der Bestellung (dann ggf. ein Monat weniger).
+- Ein Abo läuft 12 Monate ab Beginn — seit Stufe 2 am Angebot wählbar (6 Monate).
+- Automatische Verlängerung mit Bestellnummer, die **nicht** dauerhaft gilt: Die
+  Nummer steht nur auf der ersten Rechnung.
+- Die „Nachricht“ beim Ablauf ohne Bestellung ist ein Eintrag an der Aufgabe (mit
+  „Neu“-Kennzeichen), keine E-Mail.
+
+**Noch nicht drin:** Preise der Odoo-Abos (Import, für den Schattenlauf),
+Rechnungslauf — erst er schiebt den Zeitraum weiter und zieht die neue Bestellnummer
+nach —, Abo in der Kundenakte, anteiliger Betrag als eigene Zeile im PDF (steht derzeit
+im Text unter den Positionen). Wechsel, Benutzer-Staffel über den Bestand und Kündigung
+kamen mit Stufe 2 (gleich darunter).
+
+### Abo — Stufe 2: Laufzeit, Wechsel, Abo-Monate, Kündigung (MP 15.12.2026, gebaut am selben Tag)
+
+Antworten von MP auf die offenen Punkte der Stufe 1 und was daraus gebaut ist:
+
+- **Laufzeit 6 Monate** („ganz selten, aber es kann vorkommen“): Am neuen Angebot steht
+  „Laufzeit des Abos“ (12 Monate Vorgabe, 6, 24, 36). Summen, Standardtext
+  („Mindestvertragslaufzeit beträgt 6 Monate …“) und das Abo folgen: berechnet wird je
+  Laufzeit im Voraus, verlängert wird um dieselbe Dauer. Erweiterung und Erneuerung
+  übernehmen die Laufzeit ihres Abos. (Dass sich ein 6-Monats-Abo um jeweils 6 Monate
+  verlängert, ist meine Annahme.)
+- **Abo-Monate ab Startdatum, keine halben Monate:** Ein Abo vom 11.12. zählt
+  11.12.–10.01., 11.01.–10.02. … Eine Erweiterung gilt ab dem Beginn des Abo-Monats, in
+  den ihr Tag fällt (bestellt am 15.12. → ab 11.12.), und wird in ganzen Abo-Monaten bis
+  zur Verlängerung berechnet. Die Seite des Abos zeigt den laufenden Zeitraum von–bis.
+  Damit ist die frühere Annahme „angefangener Monat zählt voll“ von MP bestätigt
+  (`AboRegeln.MonateBis`, `MonatsBeginn`).
+- **Wechsel von Volumen oder Stufe:** Im Produktkatalog einer Erweiterung sind Stufe und
+  Volumen des Kunden vorbelegt; wer etwas anderes markiert, legt einen Wechsel an. Das
+  Angebot enthält die neue Grundposition und eine Abzugsposition „abzüglich bisher: …“
+  zum bisher gezahlten Preis — berechnet wird die Differenz für die restlichen
+  Abo-Monate, ohne Schulung. Mit der Bestellung endet die bisherige Position im Abo am
+  Tag vor dem Wechsel (Katalog-Schlüssel `abzug.<Schlüssel>`). Bei einem Abo aus Odoo
+  sind Schlüssel und Preis unbekannt — dort von Hand.
+- **Benutzer: Es zählen immer alle, auch die enthaltenen** (intern so besprochen). Die
+  Staffel richtet sich nach enthaltenen plus zusätzlichen Benutzern; bezahlt werden die
+  zusätzlichen, alle zum Preis dieser Staffelstufe. Bei einer Erweiterung zählt der
+  Bestand mit: Die Position „Zusätzliche Benutzer“ wird mit der neuen Gesamtzahl
+  ersetzt (Abzug der bisherigen). Gilt auch für neue Angebote — **von MP am 15.12.2026 an diesem
+  Beispiel bestätigt:** PROFESSIONAL mit 3 enthaltenen und 2 zusätzlichen
+  Benutzern = 5 gesamt → Staffel „5–9“ für die 2 zusätzlichen (bisher: Staffel „1–4“).
+- **Kündigung stößt einen Vorgang an**, damit der Kunde in der Shared Cloud deaktiviert
+  wird — ebenso ein abgelaufenes Abo, das nicht erneuert wird. Am Abo „Kündigung
+  eintragen / Abo beenden …“ (Grund, letzter Tag — vorbelegt mit dem Ende des laufenden
+  Zeitraums). Sofort entsteht der Vorgang; seine Schritte starten am Tag nach dem Ende,
+  der Hinweis am Vorgang nennt das Datum. Vorlage ist der Vorgangstyp mit dem neuen
+  Haken „wird von selbst angelegt, wenn ein Abo gekündigt wird oder endet“; gibt es
+  keinen, entsteht einmalig der Typ „Abo beendet“ mit dem Schritt „Kunde in der Shared
+  Cloud deaktivieren“ (Bereich Technik, sonst Support) — danach normale Vorlagenpflege.
+  Die stündliche Prüfung setzt ein Abo nach seinem letzten Tag auf „beendet“ und legt
+  den Vorgang nach, falls er fehlt. „Kündigung zurücknehmen“ lässt das Abo weiterlaufen;
+  die offenen Schritte entfallen, der Vorgang sagt „NICHTS DEAKTIVIEREN“.
+  Ein **Probe-Abo** erzeugt einen Vorgang mit „PROBE — NICHTS DEAKTIVIEREN“ in Titel und
+  Hinweis.
+- Code: `Angebot.LaufzeitMonate`, `AngebotRegeln.AbzugPraefix`, `KatalogAuswahl.BisherGrund`/
+  `BisherBenutzer`, `Abo.GekuendigtAm`/`KuendigungGrund`/`EndeVorgangId`,
+  `Vorgangstyp.BeiAboEnde`, `AboEndeDienst`, `AbosController.Kuendigen`; Migration
+  `AboLaufzeitKuendigung`.
+
+**Offen / nicht eindeutig:**
+
+- „Abgelaufen“: Entschieden war, dass ein Abo mit Ablaufdatum ohne neue Bestellung
+  weiterläuft (Rechnung zurückgehalten). Deaktiviert wird deshalb erst, wenn jemand das
+  Abo beendet — nicht von selbst am Ablauftag. Soll es eine Frist geben, nach der das
+  von selbst geschieht?
+- Für die **echten Abos in Odoo** entsteht vor dem Stichtag kein Vorgang (die
+  Kundenzentrale liest sie nur). Möglich wäre es beim Import, wenn Odoo ein Abo als
+  beendet meldet — nicht gebaut.
+- Kündigungsfrist wird nicht geprüft; der letzte Tag ist frei wählbar.
+
+### Rechnungslauf im Schatten — gebaut 15.12.2026 (Stufe 1: rechnen und Probe-Rechnungen)
+
+MP 15.12.2026: „Ja, Rechnungslauf.“ Schritt 4 der Kette, zunächst für die eigenen
+(Probe-)Abos — ohne Rechnungsnummer, ohne PDF, ohne Versand.
+
+- **Menüpunkt „Rechnungslauf“** (Finanzen). Stichtag wählen — die **Vorschau** zeigt
+  sofort, was zu berechnen wäre, je Abo mit Zeilen, Zeitraum, Abo-Monaten und der
+  Bestellnummer, die auf die Rechnung käme. Darunter, was **zurückgehalten** ist (Abo mit
+  Ablaufdatum ohne neue Bestellung) und was fehlt (Positionen ohne Preis).
+- **„n Probe-Rechnungen erzeugen“** (Buchhaltung, Admin) legt die Rechnungen an und
+  schiebt den Stand der Abos weiter. **Erst der Lauf** rückt den Verlängerungstermin um
+  eine Laufzeit vor und zieht die Bestellnummer nach: die für den neuen Zeitraum wird
+  zur laufenden; eine Nummer, die nicht dauerhaft gilt, fällt danach weg.
+- **Was eine Rechnung enthält** — jede Abo-Position trägt, bis wann sie berechnet ist
+  (`AboPosition.AbgerechnetBis`); daraus ergibt sich alles von selbst (`Abrechnung`):
+  - **erste Rechnung:** der erste Zeitraum im Voraus, dazu die **einmaligen Positionen**
+    des bestellten Angebots (Schulung);
+  - **neuer Zeitraum** an der Verlängerung: was dann noch gilt, für die ganze Laufzeit;
+  - **Erweiterung:** die neuen Positionen für die restlichen Abo-Monate;
+  - **Wechsel:** Gutschrift der schon berechneten Monate der abgelösten Position und
+    Berechnung der neuen — unterm Strich die Differenz;
+  - befristete Positionen nur bis zu ihrem Ende.
+  Gerechnet wird in ganzen Abo-Monaten ab dem Tag des Startdatums.
+- **Kein neuer Zeitraum** für ein gekündigtes Abo, das zum Ende des Zeitraums endet, und
+  für ein Abo mit Ablaufdatum ohne neue Bestellung (zurückgehalten).
+- **Probe-Rechnung** (`/rechnungen/{id}`): Positionen mit Zeitraum und Monaten, Netto,
+  Umsatzsteuer nach Steuerfall, Brutto, Fälligkeit aus dem Zahlungsziel. Am Abo steht die
+  Liste seiner Rechnungen und „berechnet bis“.
+- **Lauf zurücknehmen:** Ein Probe-Lauf lässt sich zurücknehmen, solange zu keinem seiner
+  Abos eine jüngere Rechnung existiert — die Abos stehen dann wieder wie davor. Mit einem
+  Probe-Abo werden auch seine Probe-Rechnungen gelöscht.
+- **Rechte:** lesen Vertrieb, Admin, Compliance, Buchhaltung; Lauf durchführen und
+  zurücknehmen Buchhaltung und Admin.
+- Kein Odoo-Zugriff, kein Versand — weder an Kunden noch an DATEV.
+- Code: `Rechnungslauf`, `Rechnung`, `RechnungPosition`, `Abrechnung`
+  (Domain/Subscriptions), `RechnungslaufDienst`, `RechnungslaufController`,
+  `Rechnungslauf.razor`, `RechnungSeite.razor`; Migration `Rechnungslauf`; Tests
+  `AbrechnungTests`.
+
+**Meine Annahmen — bitte prüfen:**
+
+- Eine Rechnung je Abo und Lauf; Gutschrift und Nachberechnung eines Wechsels stehen
+  als Zeilen auf **einer** Rechnung (keine eigene Gutschrift als Beleg).
+- Rechnungsdatum = Stichtag des Laufs; berechnet wird im Voraus, sobald der Zeitraum
+  begonnen hat (kein Vorlauf vor der Verlängerung).
+- Eine Erweiterung steht mit der Bestellnummer des Abos auf der Rechnung; die eigene
+  Bestellnummer der Erweiterung steht bisher nur im Protokoll des Abos.
+- Kündigung mitten im schon berechneten Zeitraum führt zu keiner Gutschrift.
+
+**Noch nicht drin** (das ist der Rest von Schritt 4): Abos aus Odoo mit Preisen und der
+**Vergleich mit den echten Odoo-Rechnungen** — erst damit ist es der Schattenlauf im
+eigentlichen Sinn; Rechnungs-PDF und ZUGFeRD; Rechnungsnummernkreis; Versand an Kunde
+und DATEV (nach dem Stichtag); Einmalangebot ohne Abo; Reverse-Charge-Texte.
+
+### Kundenakte, Rabatte und Rechnungs-PDF — gebaut 15.12.2026
+
+MP 15.12.2026: „Aktuell sehe ich im Kunden auch nicht, wenn ein Probe-Angebot erstellt
+wurde. Da wir das ja testen wollen, wie das später aussieht …“ — dazu Fragen zu Rabatten
+und der Auftrag, die Rechnungen zu erzeugen: „Die sehen so aus wie die Angebote, nur
+ohne Vorschalt- und Nachschaltseiten.“
+
+- **Kundenakte: Block „Angebote, Abos & Rechnungen“** (rechte Spalte, über „Betrieb &
+  Lizenzen“): die eigenen Angebote des Kunden (Art, offen/bestellt, Betrag), seine
+  Probe-Abos (Stand der Verlängerung, nächste Rechnung) und seine Probe-Rechnungen, je
+  mit Sprung zur Seite. Der Block zeigt Preise — sichtbar nur für Vertrieb, Admin,
+  Compliance und Buchhaltung; alle anderen sehen ihn nicht. Abos aus Odoo stehen wie
+  bisher unter „Betrieb & Lizenzen“. Das frühere „Probe-Abos erscheinen nicht in der
+  Akte“ gilt damit nur noch für Lagebild, Vorgänge und Margenrechner.
+- **„Neues Angebot“ aus der Akte:** Knopf im Block; der Produktkatalog öffnet mit dem
+  Kunden vorbelegt. Erweiterung und Erneuerung bleiben Knöpfe am Abo.
+- **Rabatte im Angebot** (`AngebotPosition.Rabatt`/`RabattWert`/`RabattMonate`):
+  - **je Position** in Prozent oder als fester Betrag (für die ganze Position);
+  - **dauerhaft oder für n Monate** (z. B. 12 = nur im ersten Jahr); bei einmaligen
+    Positionen ist der Rabatt von selbst einmalig;
+  - **auf mehrere Positionen auf einmal:** Knopf „Rabatt …“ — Prozent auf die
+    angekreuzten Positionen. **World-Check ist zunächst nicht angekreuzt**, ebenso
+    Abzüge; man kann es von Hand ankreuzen;
+  - **fester Betrag aufs ganze Angebot:** im selben Fenster — entsteht als eigene Zeile
+    „Rabatt“ mit negativem Preis, laufend (dauerhaft oder befristet) oder einmalig.
+  Der Rabatt steht im PDF als **eigene Zeile** unter seiner Position („Rabatt 10 % auf …
+  (für 12 Monate)“), im **Abo** als eigene negative Position mit Ende und damit auf
+  **jeder Rechnung** — der Rechnungslauf rechnet ihn wie jede Position. Bei einem
+  Wechsel fällt der Rabatt der abgelösten Position mit ihr weg („entfällt: Rabatt …“).
+- **Rechnungs-PDF** (`api/rechnungen/{id}/pdf`, Knopf „PDF ansehen“ auf der Rechnung):
+  Briefbogen, Anschrift, Tabelle und Fuß wie die Angebotsseite, ohne Deckblatt und
+  Nachschaltseiten. Oben rechts Rechnungsnr., Datum, Kundennummer, Leistungszeitraum,
+  Bestellnummer, Abonnement; Gruppen „Einmalige Zahlung“ und „Abonnement“; je laufender
+  Zeile Zeitraum und Abo-Monate; darunter Nettobetrag, Umsatzsteuer, Rechnungsbetrag,
+  Zahlungsbedingungen mit Fälligkeit, bei EU-Kunden der Reverse-Charge-Hinweis. Eine
+  Probe-Rechnung trägt „PROBE — NICHT VERSENDEN“; negativer Betrag = „Gutschrift“.
+  Anschrift: Rechnungsadresse des Kunden, sonst Hauptsitz. Nur Deutsch.
+- Code: `AkteVerkauf.razor`, `AngebotRegeln.RabattBetrag`/`Rechenzeilen`/`RabattText`,
+  `AngebotPdf.RechnungErzeugen`; Migration `AngebotRabatt`; Tests in `AngebotRegelnTests`.
+
+**Meine Annahmen — bitte prüfen:**
+
+- World-Check ist beim Sammelrabatt nur **vorbelegt ausgenommen**, nicht gesperrt.
+- Ein fester Betrag je Position gilt für die ganze Position, nicht je Einheit.
+- Ein Prozent-Rabatt rechnet auf den Betrag der Position zum Zeitpunkt des Angebots;
+  im Abo ist er ein fester Betrag (ändert sich nicht, wenn später die Menge steigt).
+- Rechnungs-PDF nur Deutsch; ZUGFeRD ist noch nicht eingebettet.
+
+### Belege: Festschreiben, Gutschrift, Storno, Einmalrechnung, englisches PDF — gebaut 17.12.2026
+
+MP 17.12.2026 auf die Frage, was als Nächstes kommt: „Ja, Belege zuerst und die englische
+Rechnung.“ Alles weiter im Schattenbetrieb — Probe-Belege ohne Nummer, kein Versand.
+
+- **Belegart** an der Rechnung (`RechnungArt`): Rechnung, Gutschrift, Storno. Gutschrift
+  und Storno sind **eigene Belege** mit Bezug auf ihre Rechnung (`BezugRechnungId`) und
+  Grund; die Rechnung selbst bleibt unverändert. Kennung im Schattenbetrieb:
+  „Probe-Rechnung n“, „Probe-Gutschrift n“, „Probe-Storno n“ (eine gemeinsame Zählung).
+- **Festschreiben:** Knopf „Lauf festschreiben“ im Rechnungslauf (Buchhaltung, Admin).
+  Danach sind die Rechnungen unveränderlich, der Lauf lässt sich nicht mehr
+  zurücknehmen, die Sprache nicht mehr ändern. Vorher gilt wie bisher: zurücknehmen und
+  neu rechnen.
+- **Gutschrift** (an der festgeschriebenen Rechnung, Fenster „Gutschrift …“): Zeilen mit
+  positivem Betrag ankreuzen, Betrag bis zur Höhe der Zeile, Grund ist Pflicht. Mehrere
+  Gutschriften je Rechnung möglich; zusammen höchstens das Netto der Rechnung. Entsteht
+  sofort festgeschrieben.
+- **Storno** (Fenster „Stornieren …“): hebt die Rechnung ganz auf; nicht möglich, wenn es
+  schon eine Gutschrift oder ein Storno gibt. Haken **„Neu berechnen lassen“**: Abo
+  (Abrechnungsstand, Verlängerungstermin, Bestellnummern) und Einmalangebot stehen wieder
+  wie vor der Rechnung, der nächste Lauf stellt die berichtigte Rechnung — nur bei der
+  jüngsten Rechnung des Abos.
+- **Einmalangebot → Rechnung ohne Abo:** „Kunde hat bestellt …“ an einem Angebot nur mit
+  einmaligen Positionen legt kein Abo an (`Angebot.Bestellnummer`); der nächste
+  Rechnungslauf erzeugt je Angebot eine Rechnung. Bestellung zurücknehmen am Angebot,
+  solange keine Rechnung existiert. Eine Probe-Rechnung ohne Abo lässt sich samt ihren
+  Belegen löschen (Aufräumen nach dem Durchspielen); die eines Abos gehen mit dem Probe-Abo.
+- **Englisches PDF:** `Rechnung.Sprache` — aus dem Angebot, aus dem das Abo entstand, bzw.
+  aus dem Einmalangebot; bis zum Festschreiben an der Rechnung umstellbar. Alle festen
+  Texte deutsch/englisch (Invoice, Credit note, Cancellation invoice), Datum und Zahlen
+  englisch formatiert. Gutschrift und Storno nennen im PDF die Rechnung, auf die sie sich
+  beziehen, und den Grund.
+- Die Seite der Rechnung zeigt ihre Gutschriften und ihr Storno und was netto bleibt;
+  Akte, Abo und Rechnungslauf kennzeichnen Gutschrift, Storno und „storniert“.
+- Code: `Belegregeln` (Domain/Subscriptions, ohne Datenbank prüfbar), `RechnungslaufDienst`
+  (`FestschreibenAsync`, `StornierenAsync`, `GutschreibenAsync`, `ProbeLoeschenAsync`),
+  `RechnungslaufController`, `AngebotPdf.RechnungErzeugen`, `RechnungSeite.razor`;
+  Migration `Belege`; Tests `BelegregelnTests`. Kein Odoo-Zugriff.
+
+**Meine Annahmen — bitte prüfen:**
+
+- Festgeschrieben wird der **ganze Lauf**, nicht die einzelne Rechnung.
+- Gutschrift und Storno entstehen **sofort festgeschrieben** (kein Entwurf) und tragen
+  das Tagesdatum.
+- Eine Gutschrift bezieht sich **immer auf eine Rechnung** — eine freie Gutschrift ohne
+  Rechnung gibt es nicht.
+- Der Volumenwechsel bleibt wie bisher eine Zeile auf der nächsten Rechnung; eine
+  Kündigung mitten im Zeitraum erzeugt weiter nichts von selbst (dafür die Gutschrift von
+  Hand).
+- Rechnung zum Einmalangebot: Rechnungsdatum = Stichtag des Laufs, im PDF steht „Das
+  Leistungsdatum entspricht dem Rechnungsdatum“.
+- Die englischen Wendungen (u. a. „Cancellation invoice“, Reverse-Charge-Satz) sind von
+  mir — bitte gegenlesen. Positionstexte kommen unverändert aus Angebot/Abo.
+
+**Noch nicht drin:** Rechnungsnummernkreis (kommt beim Festschreiben dazu — Format und
+Startwert sind zu entscheiden), Versand, Vergleich mit Odoo. Die USt-IdNr. des Kunden
+(`Kunde.UStIdNr`) steht auf dem PDF, wenn sie gepflegt ist; dass sie bei Reverse Charge
+da ist, prüft seit dem ZUGFeRD-Schritt (nächster Abschnitt) die E-Rechnung.
+
+### E-Rechnung (ZUGFeRD) — gebaut 17.12.2026
+
+MP 17.12.2026: „Weiter mit ZUGFeRD.“ Weiter im Schattenbetrieb, kein Versand.
+
+- **Das Rechnungs-PDF ist eine ZUGFeRD-Rechnung:** PDF/A-3b mit eingebetteter
+  `factur-x.xml` im Profil **EN 16931** (bei ZUGFeRD „Comfort“) — das Profil, das als
+  E-Rechnung nach § 14 UStG gilt. Gilt für Rechnung, Gutschrift und Storno, deutsch wie
+  englisch. Einbettung und PDF/A-3 macht Telerik Document Processing
+  (`EmbeddedFiles.AddZugferdInvoice`, `PdfComplianceLevel.PdfA3B`).
+- **Das XML** (`ERechnung.Erzeugen`, Domain/Subscriptions, UN/CEFACT CII): Belegnummer,
+  Datum, Verkäufer (`Firmendaten`), Käufer mit Kundennummer, Anschrift und USt-IdNr.,
+  Bestellnummer des Kunden, Abo-Nummer als Vertrag, Leistungszeitraum (sonst Belegdatum
+  als Leistungsdatum), Bankverbindung, Fälligkeit, Steuer und Summen; je Zeile
+  Bezeichnung, Beschreibung, Menge, Preis, Zeitraum.
+- **Steuerfälle:** Inland = Kategorie S (19 %); EU = AE (Reverse Charge, USt-IdNr. des
+  Kunden Pflicht); Drittland = O (nicht steuerbar — dann stehen nach der Norm keine
+  USt-IdNrn. im XML).
+- **Gutschrift und Storno** gehen als Belegart **381** mit positiven Beträgen und dem
+  Bezug auf ihre Rechnung ins XML; auf dem PDF stehen dieselben Beträge mit Minus. Ebenso
+  eine Rechnung aus dem Lauf, die unterm Strich negativ ist.
+- **Ein Preis ist im XML nie negativ** (Norm): Ein Rabatt trägt eine negative Menge.
+- **Wenn etwas fehlt** (`ERechnung.Pruefen`: PLZ/Ort, Ländercode, bei Reverse Charge die
+  USt-IdNr. des Kunden): Die Seite der Rechnung sagt oben, was fehlt; das PDF entsteht
+  dann ohne XML. Unter „Angaben“ steht „E-Rechnung (ZUGFeRD): im PDF enthalten“ mit
+  „XML holen“ (`api/rechnungen/{id}/xml`).
+- Code: `ERechnung`, `Firmendaten`, `AngebotPdf.RechnungErzeugen(…, eRechnung)`,
+  `RechnungslaufController.Xml`; Tests `ERechnungTests`. Keine Migration, kein Odoo-Zugriff.
+
+**Meine Annahmen — bitte prüfen:**
+
+- Storno als 381 (Gutschrift) statt 384 (korrigierte Rechnung) — beides ist üblich.
+- Drittland als „nicht steuerbar“ (O). Die Firmendaten (Anschrift, Bank, HRB) stehen fest
+  im Code, wie bisher im Fuß des PDF.
+- Kein Feld für die Leitweg-ID: Behördenkunden, die XRechnung verlangen, sind damit noch
+  nicht bedient.
+
+**Geprüft am 17.12.2026 mit dem KoSIT-Validator** (Version 1.6.3, Prüfregeln
+„XRechnung 3.0.2“ vom 31.08.2026, Szenario „EN16931 (CII)“ mit den CEN-Regeln 1.3.16):
+sieben XML aus `ERechnung.Erzeugen` — Rechnung Inland (mit und ohne USt-IdNr. und
+Leistungszeitraum), Reverse Charge, Drittland, Storno, Gutschrift mit Reverse Charge und
+eine echte Probe-Rechnung aus der App — alle **Schema und Regeln bestanden, ohne
+Warnung**. Der Validator braucht Java 11 oder neuer; auf dem Entwicklungsrechner ist nur
+Java 8 im Pfad, genutzt wurde die Java-17-Laufzeit von PDF24.
+
+Am selben Tag auch **als PDF aus der App** erzeugt und angesehen (lokal, Probe-Belege):
+Rechnung Inland zum Abo, Gutschrift Inland, Rechnung und Gutschrift Reverse Charge auf
+Englisch, Rechnung und Storno Drittland — alle sechs PDF/A-3b mit Anhang `factur-x.xml`,
+ihr XML vom KoSIT-Validator angenommen. Dabei aufgefallen und geändert: Auf Storno und
+voller Gutschrift steht die **Menge mit Minus** (−2 × 400 = −800), vorher passten Menge
+und Preis nicht zum negativen Betrag. Und: Wird eine stornierte Probe-Rechnung zu einem
+Einmalangebot gelöscht, gilt das Angebot wieder als nicht berechnet.
+
+**Noch nicht geprüft:** das PDF selbst als PDF/A-3 (z. B. mit veraPDF oder Mustang —
+lokal gesehen sind nur die Kennzeichen PDF/A-3b, der Anhang `factur-x.xml` und die
+Metadaten „EN 16931“) und ein Probe-Import bei DATEV. Beides gehört vor den ersten
+echten Versand.
+
+### Angebot — PDF gebaut 15.12.2026
+
+Knopf **„PDF ansehen“** auf der Seite des Angebots (`api/eigene-angebote/{id}/pdf`,
+dieselben Leserechte wie das Angebot). Erzeugt wird der gespeicherte Stand.
+
+- **Deckblatt** (immer): Kunde, Kennung, Gültig bis, Kästen „Einmalig“ und „Monatlich“
+  bzw. „Jährlich“ je nach Preisangabe. Ein Probe-Angebot trägt oben den Rahmen
+  „PROBE — NICHT VERSENDEN“.
+- **Angebotsseite(n)** nach dem Muster aus Odoo: Anschrift (Hauptsitz des Kunden),
+  Angebotsnr., Datum, Gültigkeit, Kundenreferenz, Vertriebsmitarbeiter; Gruppen
+  „Einmalige Zahlung“ und „Monatliche/Jährliche Zahlung“ mit Zwischensumme; mehrzeilige
+  Erläuterungen; Text unter den Positionen; Zahlungsbedingungen; Fuß mit Firmendaten.
+  Viele Positionen laufen auf Folgeseiten über („Seite 2 von 3“).
+- **Nachschaltseiten aus der Preisliste** (nur Deutsch, wenn am Angebot gewählt):
+  Leistungsumfang & Preise · Add-ons, Sanktionslisten-Pakete, Benutzer-Pakete ·
+  World-Check · Sicherheit & Mehrwert · Kontakt. **Rot umrandet ist, was im Angebot
+  steht:** die Karte der Stufe, die Zelle der Preistabelle (Zeile hell unterlegt), das
+  Add-on, das Paket, die Benutzerstaffel, das World-Check-Paket samt Zelle. Gelesen
+  wird das aus den Katalog-Schlüsseln der Positionen (`KatalogMarkierung`). „Beliebt“
+  gibt es nicht mehr. Interne Merkmale und interne Add-ons der Preisliste erscheinen
+  nicht.
+- **World-Check-Seite nur, wenn World-Check angeboten ist** (meine Wahl: Die Preisliste
+  führt World-Check als „intern“; in den Odoo-Mustern steht die Seite immer). Der
+  Untertitel der Pakete kommt nicht aus der Preisliste (dort interne Vertriebssprache),
+  sondern im Wortlaut der bisherigen Nachschaltseiten.
+- **Englisch:** Deckblatt und Angebotsseite sind übersetzt (meine Übersetzung, nicht
+  vom Marketing). Die englischen Nachschaltseiten kamen am selben Tag mit der
+  Übersetzung im Wiki dazu (siehe „Übersetzung der Preisliste“).
+- **Noch Ersatz:** Die Logos „ID.prove“ und „rausoft“ sind als Schriftzug gesetzt, die
+  Schrift ist Arial — die Logo-Dateien und die Hausschrift kommen mit den Vorlagen vom
+  Marketing. Ecken sind nicht gerundet.
+- Technik: gezeichnet mit **Telerik Document Processing** (schon für die Vertrags-PDFs
+  im Einsatz), nicht mit Telerik Reporting — das Paket ist im Projekt nicht
+  eingebunden, und das direkte Zeichnen erlaubt die Umrandung an beliebiger Stelle.
+  Code: `AngebotPdf` (Api/Dienste). Geprüft an drei lokal erzeugten PDFs (SaaS; SaaS mit
+  World-Check, Add-on, Paket, Benutzern; freies englisches Angebot mit 28 Positionen
+  über drei Seiten). Ein automatischer Test der PDF-Erzeugung fehlt: Das Testprojekt
+  verweist nicht auf das API-Projekt (Windows-Zielplattform).
+
+Nachbesserungen nach MPs Durchsicht (15.12.2026):
+
+- **World-Check-Seite immer im PDF** — MP: „World Check sollte immer dabei sein. Ist
+  freigegeben.“ (Die Kennzeichnung „intern“ in der Preisliste ist damit für die
+  Kundendarstellung überholt; im Katalog steht kein „intern“ mehr an World-Check.)
+- **Volumen-Auswahl im Katalog als größere Knöpfe ohne Preis.** Erst waren es Knöpfe
+  mit Volumen und Preis in einem Feld („unübersichtlich“), dann eine Tabelle Volumen ×
+  Paket — die fand MP „unübersichtlicher und viel zu groß“. Jetzt: Paket wählen, dann
+  das Volumen als größeren Knopf, fett, ohne Preis („ich will ja nur ein Angebot
+  zusammenbauen und nicht die Preise sehen“). Gilt für World-Check und für das
+  Stammdaten-Volumen des SaaS; die Preise stehen rechts im Ergebnis.
+- **Keine Preise in der Auswahl** (MP: „Ja, alle Preise raus“): auch nicht in den
+  Stufenkarten, bei Benutzern, Add-ons und Sanktionslisten-Paketen. Hinweise zur
+  Verfügbarkeit („erst ab ENTERPRISE“, „in PROFESSIONAL inklusive“) bleiben.
+- **Suchfelder schlagen beim Tippen vor** (MP: nicht erst „Suchen“ klicken): Kundensuche
+  beim Angebot, an der Verkaufschance und in der Partnerakte — ab zwei Zeichen, die
+  Liste wird mit jedem Buchstaben feiner; der Knopf „Suchen“ ist dort entfallen.
+- **Übersetzung der Preisliste im Wiki** — von MP entschieden („Ja, erst Übersetzung“)
+  und gebaut, siehe nächster Abschnitt.
+- **Probe-Nummer eigene Zählung:** `Angebot.ProbeNr` zählt die Probe-Angebote fortlaufend.
+  Die Datenbank-Id sprang nach einem Neustart um 1000 („Probe 1002“).
+- **Kein interner Hinweis im PDF:** Bei „auf Anfrage“ schrieb das Anlegen „Preis … bitte
+  von Hand eintragen“ in die Erläuterung — die wird gedruckt. Jetzt bleibt die
+  Erläuterung sauber, und die Seite des Angebots zeigt an jeder 0-€-Position „Preis 0 € —
+  bitte prüfen“.
+
+Weitere Nachbesserungen am Angebot (MP 15.12.2026, zweite Runde):
+
+- **Standardtext zum Ändern übernehmen.** MP: „Wenn ich nur eine Kleinigkeit ändern
+  will, muss ich alles neu schreiben.“ Unter dem Textfeld setzt ein Knopf den
+  Standardtext ins Feld; „Zurück zum Standardtext“ verwirft den eigenen Text wieder.
+- **„Speichern und Vorschau“** ersetzt „PDF ansehen“: Der Knopf speichert erst und
+  zeigt dann das PDF in einem Fenster über der Seite (dort auch „In neuem Tab öffnen“
+  und „Herunterladen“). Schlägt das Speichern fehl, gibt es keine Vorschau — sie zeigte
+  sonst einen alten Stand. Wer nur lesen darf, bekommt „Vorschau“ ohne Speichern.
+- **Deckblatt je Angebot abwählbar** („mit Deckblatt (erste Seite)“, Vorgabe an). MP:
+  „Manchmal macht auch die keinen Sinn, so kann man das als Option lassen.“ Löst die
+  Aussage vom selben Tag ab, das Deckblatt gehöre immer dazu.
+- **Einmalangebot:** Ein Angebot, das nur einmalige Positionen hat, ist ein
+  Einmalangebot — es entsteht kein Abo und keine jährliche Rechnung; die Preisangabe
+  (je Monat/je Jahr) spielt dann keine Rolle. Die Seite sagt das bei den Summen und
+  blendet „Laufend“ und „Abo-Rechnung im ersten Jahr“ aus; das Deckblatt zeigt nur den
+  Kasten „Einmalig“ über die ganze Breite (umgekehrt nur „Monatlich/Jährlich“, wenn es
+  nichts Einmaliges gibt); der Standardtext lässt den Satz zur Mindestlaufzeit weg.
+
+- **Positionen als ruhige Liste.** MP zur ersten Fassung (jede Position mit allen
+  Feldern offen): „extrem unübersichtlich und überladen“. Jetzt stehen die Positionen
+  wie im PDF da — Gruppen „Einmalig“ und „Laufend“ mit Zwischensumme, je Position
+  Bezeichnung, Erläuterung klein darunter, Menge × Preis nur wenn die Menge nicht 1 ist,
+  Betrag rechts. Felder, Umsortieren und Entfernen zeigt nur die **angeklickte**
+  Position; „Fertig“ klappt sie wieder zu. Eine neue Position ist gleich aufgeklappt.
+- **Add-ons, die in der Stufe enthalten sind, stehen nicht zur Auswahl.** Sie erscheinen
+  nur als eine Zeile „In PROFESSIONAL schon enthalten: …“ und kommen nicht als Position
+  aufs Angebot. Erkannt wird das am Preis 0 oder am Hinweis der Preisliste („in
+  PROFESSIONAL/ENTERPRISE inklusive“, „ab PROFESSIONAL inklusive“) —
+  `Angebotskatalog.Inklusive`. Die Preisliste hat dafür kein eigenes Feld; ein Feld
+  „inklusive ab“ im Export wäre verlässlicher als das Lesen des Hinweistexts (offen).
+
+### Übersetzung der Preisliste — gebaut 15.12.2026
+
+MP 15.12.2026: Die Übersetzung im Wiki führen, „am besten mit einer Exportfunktion,
+damit man das an ein LLM übertragen kann und später wieder zurückspielen“. Gegen die
+automatische Übersetzung entschieden (mein Vorschlag, von MP übernommen): kein Zugang
+nach außen, kein Schlüssel, keine laufenden Kosten; geprüft werden müsste ohnehin.
+
+- **Wiki → Preisliste → „Englische Übersetzung“:** Liste aller Kundentexte mit ihrer
+  englischen Fassung, Zähler „n von m fehlen“, Filter „Ohne Übersetzung“, je Text
+  „Eintragen/Ändern“ von Hand.
+- **Export:** „Fehlende exportieren“ und „Alle exportieren“ liefern eine JSON-Datei
+  (`rausoft.preisliste.uebersetzung/1`) mit `de`/`en` je Text und einer Anleitung für
+  das LLM (britisches Englisch, feste Begriffe, Namen und Zahlen unverändert).
+- **Rückspielen:** Die übersetzte Datei wird hochgeladen; übernommen wird, was zu einem
+  Text der aktuellen Preisliste gehört und ein gefülltes `en` hat. Die Meldung zählt
+  übernommen, unverändert, ohne englischen Text und „gehört zu keinem Text“ (deutscher
+  Text verändert). Nichts wird gelöscht.
+- **Hängt am Text, nicht an der Version:** Schlüssel ist der SHA-256 des deutschen
+  Texts (`PreislistenUebersetzung`). Bei einer neuen Preisliste bleibt übersetzt, was
+  sich nicht geändert hat; nur neue oder geänderte Texte fehlen.
+- **Was übersetzt wird:** nur was Kunden sehen (`PreislisteTexte.Sammeln`) — Merkmale
+  der Stufen, Volumen- und Einrichtungshinweise, Add-ons, Pakete, Benutzerhinweis,
+  Sicherheit, „Warum ID.prove“, On-Premises-Satz, Preisangaben in Worten („auf
+  Anfrage“). Keine Zahlenpreise, nichts Internes.
+- **Verwendet in:** englischen Nachschaltseiten (alle fünf Seiten, feste Überschriften
+  im Wortlaut der englischen Seiten vom Marketing) und in den Positionen eines
+  englischen Angebots. Dafür wird die **Sprache beim Anlegen** im Produktkatalog
+  gewählt; nachträgliches Umstellen der Sprache am Angebot übersetzt die schon
+  angelegten Positionen nicht. Fehlt eine Übersetzung, steht der deutsche Text.
+- **Rechte:** lesen und exportieren jeder Mitarbeiter (es sind Kundentexte), ändern und
+  zurückspielen wer das Wiki-Thema „Preisliste“ pflegen darf.
+- Nichts geht automatisch nach außen: Die Datei trägt der Mensch zum LLM und zurück.
+- Code: `PreislisteUebersetzungController`, `PreislisteUebersetzung.razor`,
+  `PreislisteTexte`, `Uebersetzer`, `UebersetzungDatei` (Dtos); Migration
+  `PreislistenUebersetzung`; Tests `PreislisteUebersetzungTests`.
+- **Erste Übersetzung liegt bereit:** `Angebote aus Odoo/Preisliste-Uebersetzung-v22-uebersetzt.json`
+  (80 Texte der lokal importierten Version 22, von Claude übersetzt, lokal
+  zurückgespielt: 80 übernommen, 0 unbekannt). Auf dem Server von MP zurückzuspielen
+  und vor dem ersten englischen Angebot gegenzulesen.
+
+### Produktkatalog — gebaut 15.12.2026
+
+Der Katalog folgt der Preisliste, nicht dem Odoo-Produktstamm (MP: „du kannst
+weiter machen“ nach dem Vorschlag oben). Er hat **keine eigenen Preise** und keine
+eigenen Tabellen: Er rechnet mit der zuletzt importierten Preislisten-Version.
+
+- **Menüpunkt „Produktkatalog“** (`/produktkatalog`), nur für Vertrieb, Admin und
+  Compliance — dieselben Rollen wie bei der internen Preisliste, weil World-Check-
+  Preise darin stehen. Die API sperrt unabhängig vom Menü (`api/katalog`, 403).
+- **Bedienung:** Vorlage wählen („ID.prove SaaS“ oder „World-Check allein“ für
+  Kunden, die das SaaS schon haben) → Stufe markieren (rot umrandet, kein „Beliebt“)
+  → Stammdaten-Volumen markieren (nur die Volumen, die es in der Stufe gibt) →
+  nach Bedarf zusätzliche Benutzer oder Pauschale, Add-ons, Sanktionslisten-Pakete
+  (Einzelliste mit Anzahl), World-Check-Paket mit Volumen. Was es in der Stufe nicht
+  gibt, ist gesperrt und nennt die Stufe, ab der es geht; beim Wechsel der Stufe
+  fällt es aus der Auswahl.
+- **Rechts „Das käme aufs Angebot“:** Positionen getrennt nach „Laufend, je Monat“
+  und „Einmalig“, Summen je Monat, je Jahr und einmalig. **Abhängige Positionen**
+  kommen von selbst und tragen „automatisch“: „Schulung inkl. Einrichtung“ zur Stufe
+  und die Einrichtung eines Add-ons. Bei 0 € entfällt die Position (meine Wahl —
+  MP hat nicht gesagt, ob „0 €“ auf dem Angebot stehen soll).
+- **„auf Anfrage“** bleibt als Text stehen; die Summen sind dann als unvollständig
+  gekennzeichnet.
+- **Zusätzliche Benutzer:** Alle kosten den Preis der Staffel, in die ihre Anzahl
+  fällt (meine Lesart der Preisliste, von MP nicht bestätigt).
+- Jede Position hat einen festen Schlüssel (`saas.professional.5000`,
+  `setup.professional`, `addon.<schluessel>`, `paket.<schluessel>`,
+  `worldcheck.<paket>.<volumen>`, `benutzer`) — daran hängt später die Zuordnung der
+  Odoo-Produkte und der Positionen bestehender Abos.
+- Code: `Angebotskatalog` und `KatalogAuswahl`/`KatalogPosition` (Dtos),
+  `KatalogController`, `Produktkatalog.razor`; Tests `AngebotskatalogTests`.
+- **Noch nicht drin:** Speichern als Angebot, PDF, Englisch (die Preisliste führt nur
+  deutsche Namen — Quelle der englischen Texte offen), Rabatte, Upsell mit anteiliger
+  Berechnung, Produkte außerhalb der Preisliste (Dienstleistung, On-Premises),
+  Zuordnung der Odoo-Produkte (wartet auf den Bericht „Produkte prüfen“).
+
+### Verkaufschancen (Pipeline) — gebaut 15.12.2026
+
+Von MP am 15.12.2026 freigegeben („Ja, bauen“) mit dem Umfang: Pipeline-Stufen,
+Aktivitäten, Wiedervorlagen. Erwarteter Umsatz, Wahrscheinlichkeit und Auswertungen
+sind bewusst weggelassen.
+
+- **Menüpunkt „Verkaufschancen“** (`/verkaufschancen`): je Stufe eine Spalte, je
+  Chance eine Karte mit Firma, Titel, **nächster Aufgabe** (überfällig rot; „kein
+  nächster Schritt geplant“, wenn keine da ist), Verkäufer und Tagen in der Stufe.
+  Karte in eine andere Spalte ziehen ändert die Stufe. Filter: Alle, Meine, je
+  Verkäufer, Suche; „Abgeschlossene zeigen“ listet Gewonnene und Verlorene der
+  letzten zwölf Monate.
+- **Seite der Chance** (`/verkaufschancen/{id}`): Stufe und Ausgang stehen fest oben
+  (Stufen als Knöpfe, „Gewonnen“, „Verloren …“, „Wieder öffnen“). Links Aufgaben
+  und Verlauf der Chance (Stufenwechsel, Notizen, Ausgang), rechts Kontakt,
+  Herkunft und „Angebote in Odoo“.
+- **Eine Chance darf ohne Kunden beginnen** (nur Firmenname oder Kontakt) und wird
+  später zugeordnet; ihre Aufgaben und Verlaufseinträge ziehen dann in die Akte um.
+- **Aktivitäten sind gewöhnliche Aufgaben** (`Aufgabe.VerkaufschanceId`): dasselbe
+  Formular, dieselben Regeln (`AufgabenRegeln`), sichtbar unter „Meine Aufgaben“
+  (mit Verweis auf die Chance) und in der Kundenakte. Es gibt keine zweite Liste.
+- **Gewonnen / verloren** sind der Ausgang, keine Stufen — die Stufe bleibt stehen
+  und zeigt, wie weit die Chance kam. **„Verloren“ braucht einen Grund**; die
+  offenen Aufgaben der Chance entfallen dabei und kommen mit „Wieder öffnen“ zurück.
+  Anlegen, Ausgang und Zuordnung stehen als Meilenstein im Verlauf der Kundenakte
+  (Schalter „Angebote & Aufträge“).
+- **Gewonnen führt zum Vorgang** (MP 15.12.2026: „Wenn eine Verkaufschance gewonnen
+  wurde, sollte automatisch ein Vorgang angelegt werden bzw. ein Vorgang durch den
+  Anwender ausgewählt werden“). „Gewonnen …“ fragt, womit der Auftrag abgearbeitet
+  wird: **Neuen Vorgang anlegen** (Vorgabe) · **Vorhandenen Vorgang wählen**
+  (laufende Vorgänge des Kunden) · **Ohne Vorgang**. Der neue Vorgang entsteht über
+  die Seite „Vorgang anlegen“ — Kunde steht fest, Vorgangstyp, Odoo-Auftrag und
+  „Was wurde bestellt?“ wählt der Anwender, weil das die Chance nicht weiß. Erst
+  mit dem Anlegen ist die Chance gewonnen (ein Speichern); wer dort abbricht, hat
+  nichts verändert. Der Vorgang steht mit Verweis an der Chance, die Chance im
+  Verlauf des Vorgangs. Eine gewonnene Chance ohne Vorgang zeigt das als Warnung
+  mit „Vorgang anlegen“ und Auswahl zum Nachholen; in der Liste der Abgeschlossenen
+  steht „ohne Vorgang“. Ein Vorgang braucht einen Kunden — eine Chance ohne Kunden
+  lässt sich nur ohne Vorgang gewinnen. Regel: `VerkaufschancenRegeln.VorgangPruefen`.
+  Löst für Verkaufschancen den älteren Satz „Angebot gewonnen → Vorgang automatisch
+  erst mit dem Angebotsmodul“ ab; ganz ohne Rückfrage geht es erst, wenn die
+  Angebotspositionen hier vorliegen und den Vorgangstyp vorgeben.
+- **Zurückstellen** (MP 15.12.2026: Chancen, die auf den Kunden warten oder ruhen,
+  sollen in der Ansicht nicht stören, sich aber wieder einblenden lassen).
+  „Zurückstellen …“ auf der Seite der Chance verlangt ein **Datum in der Zukunft**
+  (Vorgabe vier Wochen, höchstens zwei Jahre) und einen **Grund**. Bis dahin steht
+  die Chance nicht in der Pipeline; der Schalter **„Zurückgestellte zeigen (n)“**
+  blendet sie gestrichelt mit Datum und Grund wieder ein — die Zahl steht immer da.
+  **Am Datum ist sie von selbst wieder da** und trägt „Wiedervorlage seit …“, bis
+  jemand „Es geht weiter“ klickt oder erneut zurückstellt. Vorzeitig: „Jetzt
+  weiterbearbeiten“ oder „Datum ändern“. Gewinnen und Verlieren heben die
+  Zurückstellung auf. Alles steht im Verlauf der Chance; die Kundenakte zeigt sie
+  unter „Offen bei diesem Kunden“ mit „zurückgestellt bis …“. Die Aufgaben der
+  Chance bleiben unberührt. Regeln: `VerkaufschancenRegeln.IstZurueckgestellt`,
+  `ZurueckstellenPruefen`; Migration `VerkaufschanceZurueckstellen`. Dass ein Datum
+  Pflicht ist, ist ein Vorschlag von Claude (sonst käme die Chance nie von allein
+  wieder), von MP noch nicht gesehen. Lokal im Browser geprüft.
+- **Automatischer Stufenwechsel** (MP 15.12.2026: mit E-Mail-Vorlagen arbeiten,
+  z. B. Versand der Infomappe oder Erstellen eines Angebots; „niemand soll den
+  Kunden mehr manuell in die neue Stufe heben“). Unter „Stufen einrichten“ steht an
+  jeder Stufe „Automatisch erreicht, wenn“: **E-Mail-Vorlagen** (Textbausteine),
+  deren Versand die Stufe auslöst, und der Haken **„in Odoo ein Angebot angelegt
+  ist“** (höchstens eine Stufe). Ein Baustein löst genau eine Stufe aus. In der
+  Pipeline steht unter dem Spaltennamen „⚡ Infomappe, Angebot in Odoo“.
+  - **Mail:** Sobald eine Mail mit so einem Baustein als gesendet feststeht (direkt
+    gesendet oder Entwurf in Outlook abgeschickt), rückt die Chance vor. Welche
+    Chance: die, von deren Seite aus die Mail geschrieben wurde (neuer Knopf
+    „✉ E-Mail“), sonst — bei einer Vertriebs-Vorlage aus der Akte — die **einzige
+    offene** Chance des Kunden; bei mehreren keine. Das Mailfenster kündigt den
+    Wechsel an („⚡ Nach dem Senden rückt …“).
+  - **Angebot:** Angebote entstehen bis zum Stichtag in Odoo. Der Abo-Import hebt
+    offene Chancen in die markierte Stufe, sobald er ein Angebot oder einen Auftrag
+    des Kunden kennt, das seit dem Anlegen der Chance datiert (storniert zählt
+    nicht) — also **mit dem nächsten Importlauf**, nicht im Moment des Anlegens.
+    Seit 15.12.2026 (Nachfrage MP: „kannst du doch in Odoo schauen“) zusätzlich
+    **stündlich**: Die Prüfung der offenen Angebote (`VerkaufsUeberwachung`) liest
+    gesendete Angebote und bestätigte Aufträge ohnehin live aus Odoo und gibt sie
+    an denselben Abgleich. Ein Angebot, das in Odoo nur als Entwurf liegt, kommt
+    weiter erst mit dem nächtlichen Import. Voraussetzung bleibt ein zugeordneter
+    Kunde — eine Chance ohne Kunden kann keinem Odoo-Angebot zugeordnet werden.
+  - **Nur nach vorn:** Wer schon weiter ist, bleibt; zurück geht es nur von Hand.
+    Jeder Wechsel steht mit „(automatisch)“ und dem Anlass im Verlauf der Chance.
+  - Code: `Data/VerkaufschancenAutomatik` (`MailGesendetAsync`,
+    `AngeboteNachziehenAsync`), Regeln `RuecktVor`, `EinzigeOffene`,
+    `ErstesAngebotSeit`; `Textbaustein.VerkaufsStufeId`, `VerkaufsStufe.BeiAngebot`,
+    `Ausgangsmail.VerkaufschanceId`; Migration `VerkaufschancenAusloeser`.
+  - **Chance ohne Kunden** (MP 15.12.2026: „kann ja bei Anfragen über die Homepage
+    vorkommen“, „Ja, bauen“): „✉ E-Mail“ geht auch ohne zugeordneten Kunden. Die
+    Mail geht an die E-Mail-Adresse der Chance; die Anrede ist „Guten Tag Vorname
+    Nachname“ (das Formular fragt keine Anrede ab — nicht raten), `{{Kunde.Firma}}`
+    ist die Firma laut Chance, die Kundennummer bleibt leer. Die Mail steht an der
+    Chance (Verlauf, „Was der Kunde erhalten hat“) und löst den Stufenwechsel aus;
+    in einer Akte steht sie noch nicht (`Ausgangsmail.KundeId` leer, Migration
+    `AusgangsmailOhneKunde`). Vertragsdokumente lassen sich so nicht anhängen.
+  - **Zuordnung zum Kunden:** von Hand („Bearbeiten“), per Vorschlag (die Seite der
+    Chance zeigt passende Kunden — gleiche Adresse, gleiche E-Mail-Domäne, ähnlicher
+    Firmenname — mit Knopf „zuordnen“) oder **von selbst**: Steht die
+    E-Mail-Adresse der Chance bei Ansprechpartnern genau eines nicht archivierten
+    Kunden, ordnet die stündliche Prüfung zu (`VerkaufschancenKunde.AutomatischAsync`,
+    auch wenn Odoo gerade nicht erreichbar ist). Bei mehreren Kunden oder nur
+    ähnlichem Namen wird nicht geraten. Mit der Zuordnung ziehen Aufgaben,
+    Verlaufseinträge und die bisherigen Mails der Chance in die Akte des Kunden
+    (die Mails mit ihrem Sendedatum); danach greift auch der Wechsel durch ein
+    Odoo-Angebot. Geprüft gegen die lokale Datenbank und über die API; ein echter
+    Versand über Outlook ist nicht geprüft.
+  - **Geprüft:** beide Auslöser gegen die lokale Datenbank (Stufe rückt vor, zweiter
+    Versand ändert nichts, zweiter Importlauf ändert nichts), Pflege der Auslöser
+    und Anzeige im Browser. **Nicht geprüft:** ein echter Versand über Outlook
+    (lokal sind Kundenmails gesperrt) und der Lauf im Abo-Import gegen Odoo.
+- **„Was der Kunde erhalten hat“** (MP 15.12.2026: sehen, wann er was erhalten hat —
+  Anfrage Testversion, Infomappe, Angebot, alles mit Datum). Karte auf der Seite der
+  Chance, das Älteste zuerst: **Website-Anfragen** (die der Chance und weitere des
+  Kunden ab 90 Tage vor ihrem Anlegen), **gesendete E-Mails der Chance** (Name der
+  Vorlage, Empfänger) und **Angebote/Aufträge aus dem Odoo-Import** seit dem
+  Anlegen. In der Kundenakte steht dieselbe Folge als Zeile an der Chance unter
+  „Offen bei diesem Kunden“. Mails, die früher aus Odoo gesendet wurden, stehen
+  nicht in dieser Liste, sondern nur im Verlauf der Akte.
+- **Stufen** pflegt der Vertrieb auf der Seite selbst („Stufen einrichten“:
+  umbenennen, ordnen, ergänzen, ausblenden; löschen nur, wenn nie eine Chance darin
+  stand). Ohne Stufen entstehen „Neu, Qualifiziert, Angebot“.
+- **Aus einer Website-Anfrage:** Knopf „Verkaufschance anlegen“ an der Anfrage
+  (Firma, Kontakt, Kunde und Herkunft werden übernommen; je Anfrage eine Chance).
+- **Angebote bleiben bis zum Stichtag in Odoo.** Die Chance zeigt die Angebote und
+  Aufträge des Kunden aus dem Odoo-Import (ohne Beträge). Ist dort seit dem Anlegen
+  ein Auftrag bestätigt, steht auf Karte und Seite der Hinweis „In Odoo ist Auftrag
+  S… bestätigt“ — „gewonnen“ setzt der Vertrieb selbst, weil ein Kunde mehrere
+  Chancen haben kann.
+- **Rechte:** Lesen jeder aktive Mitarbeiter (wie in der Akte sieht jeder, was der
+  Vertrieb tut); anlegen, ändern, abschließen und Stufen pflegen Vertrieb und Admin;
+  löschen nur Ersteller oder Admin (für Irrtümer — aus Odoo übernommene gar nicht).
+  Eine Aufgabe an einer Chance legt jeder an.
+- **Einmalige Übernahme aus Odoo** (Administration → Odoo: „Verkaufschancen
+  übernehmen: Probelauf“ und „Verkaufschancen übernehmen“): offene Verkaufschancen
+  mit Stufe, Verkäufer und geplanten Aktivitäten; gewonnene, verlorene (in Odoo
+  archiviert) und unqualifizierte Leads bleiben außen vor. Wiederholbar über die
+  Odoo-Nummer. Stehen noch die unberührten Standard-Stufen da, ersetzen die
+  Odoo-Stufen sie. Aktivitäten werden eigene Aufgaben; war eine schon als
+  Odoo-Aufgabe importiert, wird genau diese umgestellt, und der Odoo-Import lässt
+  sie danach in Ruhe (`Aufgabe.AbgeloestOdooId`).
+- Code: `Domain/Vertrieb/Verkaufschance.cs` (`VerkaufschancenRegeln`),
+  `VerkaufschancenController`, `Verkaufschancen.razor`, `VerkaufschanceSeite.razor`,
+  `VerkaufschanceFormular.razor`, `OdooImport/VerkaufschancenUebernahme.cs`,
+  Migration `Verkaufschancen`.
+- **Geprüft:** lokal im Browser (anlegen, Stufe, Aufgabe, Notiz, verloren, wieder
+  öffnen, Chance ohne Kunden, löschen, gewonnen mit neuem Vorgang, Vorgang lösen
+  und wieder zuordnen) und die Übernahme gegen ein nachgestelltes
+  Odoo mit der lokalen Datenbank. **Nicht geprüft:** Ziehen der Karten mit der Maus,
+  die Übernahme gegen die Odoo-Testdatenbank, das Testsystem auf dem Server.
+- **Offen:** Tag, ab dem der Vertrieb umzieht (`ODOO-ABHAENGIGKEITEN.md` E10); dann
+  „In Odoo anlegen“ an der Anfrage entfernen.
+- **In der Kundenakte** (MP 15.12.2026, „Ja, aufnehmen“): Die Lage-Zeile „Vertrieb“
+  nennt offene Verkaufschancen — eine mit Stufe und Titel, mehrere als Zahl
+  (`VerkaufschancenRegeln.LageText`); ohne eingerichteten Vertriebsbereich entsteht
+  dafür eine eigene Zeile. Unter „Offen bei diesem Kunden“ steht ein Block
+  „Verkaufschancen“ mit Verweis, Stufe, Verkäufer und nächstem Schritt (wie die
+  Support-Tickets) und zählt in „n offen“ mit. Lokal im Browser geprüft.
+
 ## Kernidee: die Kundenakte
 
 Eine Akte pro Kunde, **Verlauf links (breite Spalte), Fakten rechts** —
@@ -1033,7 +1965,9 @@ JSON-Export ist dafür vorbereitet).
 ## Rechnungen & Offene Posten
 
 - Versand nur per E-Mail als **ZUGFeRD**; Postversand = drucken + manuell.
-- **Automatische Kopie an DATEV Unternehmen Online** bei jedem Versand.
+- **Automatische Kopie an DATEV Unternehmen Online** bei jedem Versand — für
+  jeden Beleg (Rechnung, Gutschrift, Storno), gleichzeitig mit der Mail an den
+  Kunden; so macht es Odoo heute (MP 15.12.2026).
 - Original unveränderlich, fortlaufender Nummernkreis, Korrektur nur per
   Storno/Gutschrift.
 - **Bank-CSV-Import** halbautomatisch: Vorschlag über Rechnungsnummer + Betrag,
@@ -1431,8 +2365,14 @@ DEPLOYMENT.md). Er speichert nichts in der Akte.
   Betreff, Fällig, Zuständig, Beschreibung) — auch nachträglich bei einer schon
   übernommenen Mail; angelegt über den normalen Weg der Akte, die Herkunft
   steht in der Beschreibung.
-  **Noch offen:** Mails ohne gefundenen Kunden (Liste „Zuzuordnen“), Zuordnung
-  über den Gesprächsfaden, Adresse als Ansprechpartner anlegen.
+  **Kunden selbst wählen (MP 08.12.2026):** Findet die Zuordnung über Adresse
+  und Domäne keinen Kunden oder den falschen, sucht der Mitarbeiter ihn im
+  Add-in nach Firmenname oder Kundennummer (ohne Archiv, höchstens 10 Treffer)
+  und wählt ihn. Danach steht dasselbe da wie bei einem gefundenen Kunden —
+  übernehmen, Aufgabe, Vertrag ablegen. Die Wahl gilt nur für diese Mail; das
+  Add-in sagt dazu, dass die Adresse am Kunden als Ansprechpartner fehlt.
+  **Noch offen:** Liste „Zuzuordnen“ für Mails, die niemand zuordnet, Zuordnung
+  über den Gesprächsfaden, Adresse gleich als Ansprechpartner anlegen.
 
 ### Textbausteine aus den Odoo-Mailvorlagen (Entscheidung 26.11.2026, MP)
 
@@ -1579,7 +2519,8 @@ Kollegen in der Kundenakte lesbar sein:
 ## Ticketsystem (Konzept 07.12.2026 — Seitenprojekt, niedrige Priorität)
 
 Löst **Zoho Desk** ab. Heute werden Mails an support@idprove.de (Postfach bei
-IONOS) direkt an Zoho weitergeleitet. Noch nichts gebaut.
+IONOS) direkt an Zoho weitergeleitet. **Stufe 1 gebaut am 09.12.2026**
+(Umsetzungsstand unten), gegen das echte IONOS-Postfach noch nicht geprüft.
 
 ### Entscheidungen MP 07.12.2026
 
@@ -1650,6 +2591,283 @@ IONOS) direkt an Zoho weitergeleitet. Noch nichts gebaut.
 1. Abruf, Ticketliste, Zuweisen, Antworten, interne Notiz.
 2. Vorlagen, Kundenzuordnung mit „Zuzuordnen“, Anzeige in der Akte.
 3. Bei Bedarf: Erinnerung bei unbeantworteten Tickets, Auswertung.
+
+### Umsetzungsstand Stufe 1 (09.12.2026)
+
+MP 09.12.2026: Postfach `test-support@idprove.de` ist angelegt (IONOS:
+imap.ionos.de 993, smtp.ionos.de 587); Server und Konto müssen **einstellbar**
+sein, damit sich das Postfach wechseln lässt.
+
+**Gebaut**
+- **Administration → Ticket-Postfach** (nur Admin): IMAP-/SMTP-Server, Ports,
+  Benutzer, Support-Adresse, Absendername, Ordner für Eingelesenes,
+  Support-Angaben der Signatur, „Verbindung prüfen“. Passwort nur schreibbar,
+  verschlüsselt als Geheimnis `Tickets.Passwort`. Verbindungen immer
+  verschlüsselt (993/465 TLS sofort, sonst STARTTLS als Pflicht).
+- **Abruf** (`TicketPostfachDienst`, MailKit): Posteingang lesen, Ticket
+  anlegen oder Mail an das Ticket ihres Fadens hängen, Mail danach in den Ordner
+  „Kundenzentrale“ verschieben (nichts wird gelöscht). Zuordnung: Faden
+  (`In-Reply-To`/`References`), sonst `[T-00042]` im Betreff — **nur, wenn der
+  Absender im Ticket schon vorkommt** (Nummern sind fortlaufend und ließen sich
+  raten). Abwesenheitsnotizen und Unzustellbarkeitsmeldungen: mit Ticket als
+  „automatische Mail“ daran, ohne Ticket in den Ordner
+  „Kundenzentrale-Automatisch“; Mails von der eigenen Adresse nie als Ticket.
+  Rundschreiben und Systemmails werden bewusst Tickets. Produktivsystem: alle
+  zwei Minuten, wenn eingeschaltet; **Testsystem: nur der Knopf „Postfach
+  abrufen“** (dort läuft nichts von selbst).
+- **Kunde** wird gesetzt, wenn die Absenderadresse eindeutig zu einem
+  Ansprechpartner oder die Domäne (nie Freemail) zu genau einem Kunden gehört;
+  sonst Zuordnung von Hand im Ticket (Suche).
+- **Anhänge** in der Datenbank (`TicketAnhaenge`; Ticket hat oft keinen Kunden
+  und damit keinen Platz in der Dokumentablage): je Datei 15 MB, je Mail 30 MB,
+  gesperrte Dateiarten wie bei den Textbausteinen; was nicht übernommen wird,
+  steht als Hinweis an der Nachricht und bleibt im Postfach. Eingebettete
+  Bilder (eingefügtes Bildschirmfoto) erscheinen im Text.
+- **Menü „Tickets“** (Rolle Support oder Admin, Policy `Betrieb`): Meine, Pool,
+  Alle offenen, Erledigt, Suche; Abzeichen für Ungelesenes bei mir und im Pool.
+- **Ticket:** Verlauf aus Mails, Antworten, internen Notizen und Vermerken;
+  zuweisen an Person mit Rolle Support/Admin oder zurück in den Pool;
+  Status Neu / In Arbeit / Wartet auf Kunde / Erledigt; Antwort des Kunden
+  öffnet wieder.
+- **Antworten:** Antwortfeld mit Anrede und Signatur vorbelegt, Textbaustein
+  wählbar (Platzhalter gefüllt, zusätzlich `{{Ticket.Nummer}}`,
+  `{{Ticket.Betreff}}`), Text frei bearbeitbar, Cc, Mail des Kunden als Zitat.
+  Versand über SMTP als Support-Adresse, Betreff „AW: … [T-00042]“, Kopie in
+  „Gesendet“ des Postfachs. Wer antwortet, übernimmt ein Ticket aus dem Pool.
+- **Schutz vor Kundenpost:** Testsystem sendet nie an Kunden (an den
+  Mitarbeiter selbst, ersatzweise `Instanz:MailUmleitung`). Produktivsystem:
+  Schalter „Antworten gehen an den Kunden“, Standard aus = Probebetrieb.
+- Mailtexte nur gesäubert und nur in Rahmen ohne Skripte, nichts wird
+  nachgeladen (keine Zählpixel); Verweise in Mails sind nicht anklickbar.
+
+- **Signatur ohne HTML (MP 09.12.2026:** „Braucht es da wirklich den ganzen
+  HTML-Kram?“ — er hatte seine Odoo-Signatur als HTML eingefügt**):** Die
+  Support-Angaben stehen in einem Schreibfeld, das sie zeigt, wie sie
+  hinausgehen; einfügen aus Outlook, Word oder Odoo geht direkt. Leiste über
+  Signatur- und Antwortfeld: fett, kursiv, unterstrichen, Liste, „Formatierung
+  entfernen“. Beim Speichern räumt der Server auf
+  (`TicketRegeln.SignaturAufraeumen`): Klassen, Kennungen und Datenattribute
+  des Herkunftsprogramms, leere Hüllen und Bilder fallen weg; Schrift, Farbe
+  und Verweise bleiben. In die Support-Angaben gehört kein eigener Name — der
+  Name des Schreibenden steht von selbst darüber.
+
+#### Ergänzungen MP 09.12.2026 (nachmittags): Weiterleitung, Empfänger, Anhänge, Vorlagen
+
+- **Ticket aus einer weitergeleiteten Mail.** Mails an persönliche Postfächer
+  sollen Tickets werden, ohne dass der Weiterleitende als Absender gilt. MP:
+  auf „Weiterleiten“ klicken, **„Support Weiterleitung“** über die Mail
+  schreiben, ans Support-Postfach senden. Gebaut (`TicketWeiterleitung`): Kommt
+  die Mail von der Adresse eines aktiven Mitarbeiters und steht die Marke über
+  der weitergeleiteten Mail oder im Betreff (Groß-/Kleinschreibung und
+  Bindestrich egal), liest die Kundenzentrale den Kopf der ursprünglichen Mail
+  („Von: … An: … Cc: … Betreff: …“, deutsch und englisch). Das Ticket gehört dem
+  ursprünglichen Absender; die übrigen Empfänger und Cc der ursprünglichen Mail
+  stehen in Cc (ohne den Weiterleitenden und das Support-Postfach). Angezeigt
+  wird die Mail ab ihrem Kopf — was der Mitarbeiter darüber schrieb (Marke,
+  eigene Signatur), fällt weg. An der Nachricht steht „Weitergeleitet von …“.
+  Ohne Marke bleibt es ein gewöhnliches Ticket des Mitarbeiters; von Fremden
+  wirkt die Marke nicht. Steht der ursprüngliche Absender nur als Name da
+  (Outlook bei manchen Kontakten), steht ein Hinweis an der Nachricht und der
+  Empfänger wird im Ticket eingetragen.
+- **Empfänger am Ticket** (`Ticket.CcAdressen`, Migration `TicketEmpfaenger`):
+  Auch bei gewöhnlichen Mails kommen die übrigen Empfänger und Cc der ersten
+  Mail ins Cc des Tickets; wer später neu in Cc steht oder statt des Absenders
+  schreibt, kommt dazu. Im Antwortformular stehen **An** und **Cc**, beide
+  bearbeitbar; „Empfänger speichern“ oder das Senden speichert sie am Ticket
+  (Vermerk im Verlauf). Das Support-Postfach selbst kann nie Empfänger sein.
+- **Anhänge an Antworten:** eigene Dateien (je 15 MB, zusammen 18 MB — wie bei
+  der Übernahme aus Outlook, wegen der 30 MB von IIS) und die Dateien der
+  gewählten Vorlage (angehakt, abwählbar). Gesperrte Dateiarten wie beim
+  Eingang. Die gesendeten Dateien stehen an der Antwort im Ticket.
+- **Antwortvorlagen** (Seite Tickets → „Antwortvorlagen“, `tickets/vorlagen`):
+  anlegen, ändern, löschen für alle mit der Rolle Support oder Admin — es sind
+  Textbausteine mit der Verwendung „Ticket“ (dieselbe Tabelle; die übrigen
+  Textbausteine pflegt weiter nur ein Admin). Schreibfeld mit Leiste und Knöpfen
+  für die Platzhalter. An jeder gesendeten Antwort im Ticket: **„Als Vorlage
+  übernehmen …“** — öffnet sie als ungespeicherten Entwurf, Anrede und Signatur
+  sind durch `{{Briefanrede}}` und `{{Mitarbeiter.Signatur}}` ersetzt, soweit
+  erkennbar; verallgemeinern, benennen, speichern.
+- Meine Festlegungen dazu: Die Marke ist **Pflicht** (ohne sie würde jede
+  weitergeleitete Mail eines Mitarbeiters an Fremde adressiert); nur Mails, die
+  ein **neues** Ticket eröffnen, werden als Weiterleitung gelesen; Anhänge an
+  Vorlagen lassen sich hier noch nicht hochladen (nur die aus Odoo
+  übernommenen gehen mit); die Signatur wird beim Speichern zu Zeilen
+  (Absätze entfallen), damit zwischen Name und Support-Angaben keine Lücke steht.
+- **Nicht geprüft:** echte Weiterleitungen aus Outlook (klassisch, neu, Web) —
+  der Kopf ist mit nachgestellten Mails in Outlook-Form geprüft; der Versand mit
+  Anhängen ist bis zur Übergabe an den Mailserver geprüft (lokal kein Passwort).
+
+#### Feedback aus dem Support und Entscheidungen MP (09.12.2026) — gebaut am 09.12.2026
+
+Rückmeldung eines Support-Mitarbeiters nach dem ersten Blick ins Testsystem:
+Ansicht zuerst, Antwortfenster erst auf „Antworten“; der ganze Mailverlauf in
+einem Bereich zum Rollen; „Alle offenen“ zuerst; Status überall hin setzbar und
+an der Seite statt zwischen den Angaben; Bilder in der Mail öffnen und
+vergrößern; „Antworten“ immer oben erreichbar; kein „Senden und erledigen“;
+kein Rollen innerhalb der Kundenmail; alle Tickets durchsuchen („derselbe
+Fehler schon vor Monaten“).
+
+Vorschlag, mit MP besprochen: Ticket-Seite nach dem Muster der Kundenakte —
+feste Leiste oben (Antworten, Notiz, Übernehmen), links der Verlauf als ein
+durchgehender Bereich (jede Mail in voller Höhe), rechts die Fakten (Status
+als Auswahl mit allen vier Zuständen, Zuständig, Kunde, Empfänger, „Frühere
+Tickets dieses Absenders/Kunden“), Antworten als Fenster auf Knopfdruck. Klick
+auf ein Bild öffnet es groß, mit „Herunterladen“ (die Windows-Fotoanzeige kann
+der Browser nicht starten).
+
+Entscheidungen MP 09.12.2026:
+- **Neueste Nachricht oben** (wie in der Kundenakte).
+- **Nach dem Senden „Wartet auf Kunde“**; erledigt wird von Hand über den
+  Status — „Senden und erledigen“ entfällt.
+- **Suche im Volltext** der Mails, über alle Tickets (auch erledigte).
+- **Ticketvorlagen entstehen hier**, nicht aus Odoo („da ist zu viel Schrott
+  dabei“): Im Ticket werden keine Odoo-Bausteine mehr angeboten, nur die unter
+  „Antwortvorlagen“ selbst angelegten. Für die **Kundenmails aus der Akte** geht
+  die Meinung in dieselbe Richtung (Vorlagen lieber neu anlegen, zu viel Müll
+  aus Odoo) — **dort aber noch nicht entschieden**, MP wartet auf einen
+  erkrankten Kollegen. Bis dahin bleibt die Odoo-Übernahme für die Akte, wie
+  sie ist (Entscheidung 02.12.2026).
+- **Tickets in der Kundenakte** (MP, aufgefallen am Kunden Löwen
+  Entertainment): Heute sieht man am Kunden nichts von einem Ticket. Jeder
+  soll sehen, dass ein Ticket offen oder in Arbeit ist. Entschieden (MP
+  09.12.2026): Lage und „Offen bei diesem Kunden“ zeigen offene Tickets; im
+  Verlauf steht **ein Eintrag je Ticket** (nicht je Mail), **auch erledigte**;
+  **alle** Mitarbeiter dürfen die Tickets in der Akte sehen und ihren Inhalt
+  lesen — bearbeiten weiterhin nur Support und Admin.
+- **Mockup** `mockup/tickets.html` (Ticket, Ticketliste, Kundenakte; beide
+  Varianten des Antwortfensters umschaltbar):
+  https://claude.ai/artifact/VCstt6F1Dht3h2puxWu7UZ
+- **Umgesetzt (09.12.2026, im Testsystem):** Ticket-Seite nach dem Mockup
+  (feste Leiste, Verlauf in einem Bereich mit der neuesten Nachricht oben und
+  jeder Mail in voller Höhe, Fakten-Spalte mit allen vier Zuständen, „Frühere
+  Tickets“ des Kunden bzw. Absenders, Klick auf ein Bild öffnet es groß mit
+  „Herunterladen“). Liste öffnet mit „Alle offenen“, eigene Tickets sind
+  markiert; die Suche geht über alle Tickets samt Mailtext und zeigt die
+  Fundstelle. Lesen (`TicketLesenController`) darf jeder aktive Mitarbeiter,
+  alles andere bleibt bei Support/Admin. In der Akte: Zeile in der Lage
+  (Bereich mit der Rolle Support, sonst eigene Zeile „Support“), Block
+  „Support-Tickets“ unter „Offen bei diesem Kunden“, ein Verlaufseintrag je
+  Ticket (`Aktivitaet` mit Typ und Verweis „Ticket“, gepflegt von
+  `TicketPostfachDienst.AkteAbgleichenAsync` nach jeder Änderung; steht bei den
+  „Gesprächen & Notizen“, damit er ohne Umschalten sichtbar ist). Ältere
+  Tickets und Mails zieht der nächste Abruf nach.
+- Meine Festlegungen dazu: Der Verlaufseintrag trägt das Datum der letzten
+  Mail bzw. der Erledigung (er wandert also mit); die Volltextsuche liest den
+  reinen Text der Mails und Notizen, höchstens 100 Treffer; Nur-Leser kommen
+  über die Akte ins Ticket — der Menüpunkt „Tickets“ bleibt Support und Admin.
+- **Nicht geprüft:** mit echten Mails auf dem Server; lokal mit nachgestellten
+  Tickets (Ansicht, Fenster, Bild groß, Suche, Akte, Rechte mit anderer Rolle).
+- **Antwortfenster über der Seite** (MP am Mockup entschieden, nicht seitlich).
+  „Schließen“ behält den begonnenen Text; „Text verwerfen“ leert ihn.
+- **Antwortfenster verschiebbar und andockbar** (MP 10.12.2026, Wunsch eines
+  Kollegen mit sehr breitem Monitor; gebaut und lokal im Browser geprüft):
+  Das Fenster sperrt die Seite nicht mehr — das Ticket dahinter bleibt lesbar und
+  rollt weiter. Am Kopf verschiebbar, an der Ecke unten rechts in der Größe
+  änderbar, Doppelklick auf den Kopf setzt es zurück in die Mitte. Ab 1600px
+  Fensterbreite gibt es „Rechts andocken“: Antwort als Spalte neben dem Verlauf
+  (die Fakten rücken bis 2300px unter den Verlauf). Darunter steht es immer als
+  Fenster da. Anordnung, Platz und Größe merkt sich der **Browser** (localStorage,
+  nur Zahlen und ein Schalter) — bewusst je Bildschirm, nicht je Benutzer.
+  Weil die Seite nicht mehr gesperrt ist: Wer mit getipptem Text das Ticket
+  verlässt, wird vorher gefragt. Ein eigenes Browserfenster (zweiter Monitor)
+  wurde verworfen — zu fehleranfällig, solange es niemand braucht.
+
+#### Sammelliste nach dem Umbau (MP sammelt, bevor gebaut wird — ab 09.12.2026)
+
+Punkte 1 und 2 auf MPs „bitte gleich umsetzen“ am 09.12.2026 gebaut und im Testsystem:
+Ticket-Einträge zählen im Bereichsfilter des Verlaufs zum Bereich des Supports
+(`KundenController.VerlaufAbfrage`); im Ticket ist nur die neueste Nachricht offen,
+ältere stehen als eine Zeile mit Richtung, Name, Textanfang und Zeit (Knopf „Alle
+aufklappen“), zitierte frühere Mails sind eingeklappt (`TicketZitat`, erkannt an den
+Zitat-Anfängen von Outlook, Gmail, Apple Mail, Thunderbird; im Zweifel bleibt die Mail
+ganz), Kundenmails stehen links, eigene Antworten und Notizen eingerückt und farbig mit
+„Kunde schreibt“ / „Wir antworten“ / „Interne Notiz“. Mit echten Mails nicht geprüft.
+
+Nachtrag MP 09.12.2026 abends, gebaut: **Status in vier Farben** (Neu rot,
+In Arbeit Akzent, Wartet auf Kunde gelb, Erledigt grün — meine Wahl, immer mit
+Text) in Liste, Ticket, „Frühere Tickets“ und Akte. Und: **Die neueste Mail
+bleibt offen**, auch wenn darüber eine Notiz steht — vorher war beim Öffnen nur
+die neueste Nachricht aufgeklappt, nach einer Notiz also die Notiz und nicht
+mehr die Mail. Die Mail-Rahmen werden beim Neuladen des Tickets nicht mehr kurz
+zusammengeschoben (konnte die Seite springen lassen). Dass eine bloße
+Statusänderung die Mail zuklappt, ließ sich lokal nicht nachstellen.
+
+Kosmetik MP 09.12.2026 (nach Bildschirmfoto), gebaut: **Interne Notizen stehen
+in voller Breite** (nur eigene Antworten sind eingerückt). **Statuswechsel kurz
+hintereinander hinterlassen nur den letzten Vermerk:** Ist der letzte Eintrag
+des Tickets ein Statusvermerk derselben Person und höchstens eine Minute alt
+(MP: eine Minute reicht), wird er ersetzt statt ergänzt
+(`TicketRegeln.StatusVermerkErsetzen`). Schon vorhandene Vermerke bleiben.
+
+**Tickets löschen (MP 09.12.2026: „öfters Spam“), gebaut:** Knopf „Löschen“
+in der Leiste des Tickets, mit Rückfrage. Gelöscht werden das Ticket mit allen
+Nachrichten und Anhängen, sein Eintrag in der Kundenakte und (seit dem Aufräumen,
+unten) die Mail im Postfach. Wer wann gelöscht hat, steht im Audit-Log. Meine Festlegungen: Support darf löschen, solange niemand
+geantwortet hat; ein Ticket mit Antwort an den Kunden löscht nur ein Admin.
+Kein Papierkorb, kein Sperren des Absenders, kein Löschen mehrerer auf einmal.
+
+**Postfach aufräumen (MP 09.12.2026: das Postfach hat nur 2 GB), gebaut:**
+MP: „Auch die Mails, die zu Tickets gehören, die wir geschlossen haben, dürfen
+aus dem Postfach gelöscht werden. Wir haben sie ja in der Datenbank.“
+Entschieden: **30 Tage nach „Erledigt“**; Mails, von denen beim Einlesen nicht
+alles übernommen wurde (zu große oder gesperrte Anhänge, angehängte Mails),
+werden **nach denselben Regeln gelöscht** — was nicht übernommen wurde, ist
+dann weg. Umsetzung (`TicketPostfachDienst.AufraeumenAsync`): gelöscht werden
+die eingegangenen Mails erledigter Tickets im Ordner für Eingelesenes, die
+Kopien unserer Antworten in „Gesendet“ (gefunden über die Message-ID) und
+aussortierte automatische Mails nach derselben Frist; endgültig, ohne
+Papierkorb (zählt bei IONOS zum Speicher). Posteingang und offene Tickets
+werden nie angefasst. Je Nachricht steht `PostfachGeloeschtAm` (Migration
+`TicketPostfachGeloescht`). Frist einstellbar unter Administration →
+Ticket-Postfach (0 = nie), dort auch „Jetzt aufräumen“ und die Belegung des
+Postfachs, wenn der Mailserver sie nennt. Produktivsystem: einmal nachts,
+solange der Abruf im Hintergrund läuft; Testsystem: nur der Knopf. Ein
+gelöschtes Ticket (Spam) verschwindet sofort auch aus dem Postfach.
+Folge: Die Datenbank ist danach die einzige Kopie — ihre Sicherung muss laufen.
+**Nicht geprüft:** das Löschen im Postfach selbst (lokal kein Zugang).
+
+1. **„Im Verlauf zeigen“ an der Ticket-Zeile der Lage führt in einen leeren
+   Verlauf** (MP, Kunde Löwen Entertainment): Der Klick stellt den
+   Bereichsfilter auf den Support-Bereich, das Ticket erscheint aber nur unter
+   „Alle“. Ursache: Der Bereichsfilter zeigt nur Einträge, an denen ein
+   Mitarbeiter dieses Bereichs beteiligt ist (`KundenController.VerlaufAbfrage`);
+   der Ticket-Eintrag hängt am Zuständigen — liegt das Ticket im Pool oder
+   gehört der Zuständige zu einem anderen Bereich, fällt er heraus.
+   Vorschlag (nicht gebaut): Ticket-Einträge zählen im Filter immer zum
+   Support-Bereich, unabhängig vom Zuständigen.
+
+2. **Mail-Ansicht im Ticket unübersichtlich, zu viel Rollen** (MP 09.12.2026):
+   „Ich muss viel scrollen und das Ganze ist komplett unübersichtlich.“
+   Vermutete Ursachen (von MP noch nicht bestätigt): Jede Mail steht in voller
+   Höhe da, samt den zitierten früheren Mails, Signaturen und Hinweistexten;
+   alle Nachrichten sind gleichzeitig aufgeklappt. Vorschlag (nicht gebaut):
+   nur die neueste Nachricht offen, ältere als eine Zeile zum Aufklappen;
+   Zitate früherer Mails eingeklappt wie in der Kundenakte (`MailZitat`).
+   **MP 09.12.2026:** Beides stört — die Länge und dass nicht zu erkennen ist,
+   wer was wann geschrieben hat. Entschieden: **nur Zitate einklappen**,
+   Signaturen und Hinweistexte nicht abschneiden (nicht zuverlässig zu
+   erkennen). Dazu Kundenmails und eigene Antworten deutlich unterscheiden
+   (Vorschlag: Kunde links und neutral, eigene Antworten eingerückt und
+   farbig, Kopfzeile mit Richtung „Kunde schreibt“ / „Wir antworten“).
+
+**Meine Festlegungen (nicht von MP vorgegeben)**
+- Bilder (Logo) gehen in der Signatur nicht mit: eingebettet sprengen sie die
+  Einstellung (3500 Zeichen), als Verweis auf Odoo wären sie beim Kunden nicht
+  ladbar.
+- Zuweisung in Stufe 1 nur an **Personen**; „ohne Person“ ist der eine Pool.
+  Pools je Bereich erst, wenn feststeht, welche Gruppen es gibt.
+- Anhänge in der Datenbank statt im Dateisystem (siehe oben).
+- Ein Konto für IMAP und SMTP (bei IONOS dasselbe).
+
+**Nicht geprüft:** Abruf und Versand gegen IONOS (lokal kein Passwort) — die
+Regeln sind mit nachgestellten Mails geprüft (neues Ticket, Antwort im Faden,
+Nummer im Betreff von Fremden und Beteiligten, Abwesenheit, Doppelte, eigene
+Adresse, Wiederöffnen). Schritte für den Servertest: DEPLOYMENT.md,
+Nachzuziehende Schritte.
+
+**Noch nicht gebaut (Stufe 2/3):** Tickets im Verlauf und Lagebild der
+Kundenakte, Liste „Zuzuordnen“, Ticket von Hand anlegen (Anruf), Erinnerung
+bei unbeantworteten Tickets, Auswertung.
 
 ### Offen
 

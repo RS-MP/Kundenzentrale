@@ -1,0 +1,476 @@
+@page "/rechnungen/{Id:int}"
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+@* Ein Beleg: Rechnung aus dem Rechnungslauf, Gutschrift oder Storno — vor der Umstellung ein
+   Probe-Beleg zum Ansehen. An der festgeschriebenen Rechnung entstehen Gutschrift und Storno. *@
+
+<PageTitle>@(_r?.Kennung ?? "Rechnung") · Kundenzentrale</PageTitle>
+
+@if (_r is null)
+{
+    <div class="@(_fehler is null ? "leer-hinweis" : "fehler")">@(_fehler ?? "Lade Rechnung …")</div>
+}
+else
+{
+    var r = _r;
+    var fest = r.FestgeschriebenAm is not null;
+    var darf = _zugang is { DarfLaufen: true };
+    var belege = r.Belege ?? [];
+    <div class="seitenkopf">
+        <h1>@r.Kennung</h1>
+        @if (r.Art == "storno") { <span class="pill kritisch">Storno</span> }
+        else if (r.Art == "gutschrift" || r.Netto < 0) { <span class="pill warnung">Gutschrift</span> }
+        @if (r.Storniert) { <span class="pill kritisch">storniert</span> }
+        @if (fest) { <span class="pill gut" title="Unveränderlich — korrigiert wird nur noch mit Gutschrift oder Storno">festgeschrieben</span> }
+        else { <span class="pill" title="Der Lauf lässt sich noch zurücknehmen">nicht festgeschrieben</span> }
+        <span class="untertitel">
+            für <a href="kunden/@r.KundeId">@r.Kunde</a> (@r.Kundennummer)
+            @if (r.BezugId is { } bezugId) { <text> · zu <a href="rechnungen/@bezugId">@r.BezugKennung</a></text> }
+            @if (r.AboId is { } aboId) { <text> · <a href="abos/@aboId">Abo @r.AboNummer</a></text> }
+            else if (r.AboNummer is not null) { <text> · Abo @r.AboNummer (gelöscht)</text> }
+            else if (r.AngebotId is { } angebotId) { <text> · Einmalangebot <a href="angebote/eigene/@angebotId">@r.AngebotKennung</a></text> }
+        </span>
+        <span style="flex:1"></span>
+        <a class="knopf sekundaer" href="rechnungslauf">Zum Rechnungslauf</a>
+        @if (darf && r.Art == "rechnung" && fest && !r.Storniert)
+        {
+            @if (r.Rest > 0)
+            {
+                <button class="knopf sekundaer" @onclick="GutschriftOeffnen" title="Einzelne Zeilen ganz oder zum Teil gutschreiben — ein eigener Beleg mit Bezug auf diese Rechnung">Gutschrift …</button>
+            }
+            @if (belege.Count == 0)
+            {
+                <button class="knopf sekundaer" @onclick="StornoOeffnen" title="Hebt die Rechnung ganz auf — ein eigener Beleg mit Bezug auf diese Rechnung">Stornieren …</button>
+            }
+        }
+        <button class="knopf" disabled="@_laedtPdf" @onclick="PdfAsync" title="Der Beleg als PDF — wie die Angebotsseite, ohne Deckblatt und Nachschaltseiten">@(_laedtPdf ? "Erzeugt PDF …" : "PDF ansehen")</button>
+    </div>
+
+    @if (r.Probe)
+    {
+        <div class="zert-hinweis">
+            <b>Probe-Beleg aus dem Schattenbetrieb.</b> Er hat keine Rechnungsnummer und wird nicht versendet — weder an den Kunden noch an DATEV.
+            @if (darf && r.Art == "rechnung" && r.AboId is null)
+            {
+                <button class="knopf sekundaer klein" style="margin-left:8px" @onclick="ProbeLoeschenAsync"
+                        title="Löscht diese Probe-Rechnung samt ihren Gutschriften und ihrem Storno — zum Aufräumen nach dem Durchspielen">Probe-Rechnung löschen</button>
+            }
+        </div>
+    }
+    @if (!fest)
+    {
+        <div class="zert-hinweis">
+            <b>Noch nicht festgeschrieben.</b> Stimmt etwas nicht, nehmen Sie den Lauf im <a href="rechnungslauf">Rechnungslauf</a> zurück und rechnen neu.
+            Dort wird der Lauf auch festgeschrieben — danach korrigieren nur noch Gutschrift und Storno.
+        </div>
+    }
+    @if (r.ERechnungFehlt is { Count: > 0 } fehlt)
+    {
+        <div class="kat-hinweis">
+            <b>Noch keine E-Rechnung:</b> Das PDF entsteht ohne das Rechnungs-XML (ZUGFeRD), bis das ergänzt ist —
+            @foreach (var f in fehlt) { <span> @f</span> }
+            Die Angaben pflegen Sie am <a href="kunden/@r.KundeId">Kunden</a>.
+        </div>
+    }
+    @if (_fehler is not null)
+    {
+        <div class="fehler">@_fehler</div>
+    }
+
+    <div class="ang-raster">
+        <div>
+            <div class="karte">
+                <div class="karte-kopf">Positionen <span class="hinweis-klein">netto · gerechnet in ganzen Abo-Monaten</span></div>
+                <div class="karte-koerper eng">
+                    <table class="liste abo-positionen">
+                        <thead><tr><th>Position</th><th>Zeitraum</th><th class="kat-zahl">Menge</th><th class="kat-zahl">Einzelpreis</th><th class="kat-zahl">Monate</th><th class="kat-zahl">Betrag</th></tr></thead>
+                        <tbody>
+                            @foreach (var z in r.Zeilen)
+                            {
+                                <tr>
+                                    <td>
+                                        <b>@z.Bezeichnung</b> @Rechnungslauf.ZeilenMarke(z)
+                                        @if (!string.IsNullOrWhiteSpace(z.Beschreibung)) { <div class="neben" style="white-space:pre-line">@z.Beschreibung</div> }
+                                    </td>
+                                    <td>@Rechnungslauf.Zeitraum(z)</td>
+                                    <td class="kat-zahl">@z.Menge.ToString("0.##")</td>
+                                    <td class="kat-zahl">@Eur(z.Einzelpreis)@(z.Art == "einmalig" || z.Monate is null ? "" : z.Preisangabe == "jahr" ? " je Jahr" : " je Monat")</td>
+                                    <td class="kat-zahl">@(z.Monate?.ToString() ?? "")</td>
+                                    <td class="kat-zahl">@Eur(z.Betrag)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            @if (belege.Count > 0)
+            {
+                <div class="karte">
+                    <div class="karte-kopf">Gutschriften und Storno zu dieser Rechnung
+                        <span class="hinweis-klein">@(r.Storniert ? "die Rechnung ist ganz aufgehoben" : $"von der Rechnung bleiben {Eur(r.Rest)} netto")</span></div>
+                    <div class="karte-koerper eng">
+                        <table class="liste">
+                            <tbody>
+                                @foreach (var b in belege)
+                                {
+                                    <tr>
+                                        <td><a href="rechnungen/@b.Id">@b.Kennung</a></td>
+                                        <td>@b.Rechnungsdatum.ToString("dd.MM.yyyy")</td>
+                                        <td class="kat-zahl">@Eur(b.Netto) netto</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <aside>
+            <div class="karte">
+                <div class="karte-kopf">Summen</div>
+                <div class="karte-koerper kat-summen" style="border-top:none; margin-top:0">
+                    <div><span>Netto</span><b>@Eur(r.Netto)</b></div>
+                    <div><span>@(r.Steuerfall == "inland" ? $"Umsatzsteuer {r.SteuerProzent:0.##} %" : r.Steuerfall == "eu" ? "USt EU 0 % — Steuerschuld beim Empfänger" : "Drittland 0 %")</span><b>@Eur(r.Steuer)</b></div>
+                    <div><span>Brutto</span><b>@Eur(r.Brutto)</b></div>
+                </div>
+            </div>
+            <div class="karte">
+                <div class="karte-kopf">Angaben</div>
+                <div class="karte-koerper kat-summen" style="border-top:none; margin-top:0">
+                    <div><span>@(r.Art == "rechnung" ? "Rechnungsdatum" : "Datum")</span><b>@r.Rechnungsdatum.ToString("dd.MM.yyyy")</b></div>
+                    @if (r.BezugId is { } zu) { <div><span>Bezieht sich auf</span><b><a href="rechnungen/@zu">@r.BezugKennung</a></b></div> }
+                    @if (r.Grund is not null) { <div><span>Grund</span><b style="white-space:pre-line; text-align:right">@r.Grund</b></div> }
+                    <div><span>Leistungszeitraum</span><b>@(r.LeistungVon is { } von && r.LeistungBis is { } bis ? $"{von:dd.MM.yyyy} – {bis:dd.MM.yyyy}" : "—")</b></div>
+                    <div><span>Bestellnummer des Kunden</span><b>@(r.Bestellnummer ?? "keine")</b></div>
+                    @if (r.Kundenreferenz is not null) { <div><span>Kundenreferenz</span><b>@r.Kundenreferenz</b></div> }
+                    @if (r.Art == "rechnung") { <div><span>Zahlungsziel</span><b>@r.ZahlungszielTage Tage — fällig @r.Faellig.ToString("dd.MM.yyyy")</b></div> }
+                    @if (r.LaufStichtag is { } stichtag) { <div><span>Rechnungslauf</span><b>zum @stichtag.ToString("dd.MM.yyyy")</b></div> }
+                    <div>
+                        <span>Sprache des PDF</span>
+                        @if (darf && !fest)
+                        {
+                            <select value="@r.Sprache" @onchange="SpracheAsync" title="Änderbar, bis der Lauf festgeschrieben ist">
+                                <option value="de">Deutsch</option>
+                                <option value="en">Englisch</option>
+                            </select>
+                        }
+                        else
+                        {
+                            <b>@(r.Sprache == "en" ? "Englisch" : "Deutsch")</b>
+                        }
+                    </div>
+                    <div>
+                        <span title="ZUGFeRD: Im PDF steckt das Rechnungs-XML nach EN 16931 — damit ist es eine E-Rechnung">E-Rechnung (ZUGFeRD)</span>
+                        @if (r.ERechnungFehlt is { Count: > 0 })
+                        {
+                            <b>noch nicht — Angaben fehlen</b>
+                        }
+                        else if (_xmlUrl is not null)
+                        {
+                            <b><a href="@_xmlUrl" download="@($"{r.Kennung}.xml")">XML speichern</a></b>
+                        }
+                        else
+                        {
+                            <b>im PDF enthalten <button type="button" class="mehr" @onclick="XmlAsync" title="Das Rechnungs-XML allein, so wie es im PDF steckt">XML holen</button></b>
+                        }
+                    </div>
+                    @if (r.FestgeschriebenAm is { } am) { <div><span>Festgeschrieben</span><b>@am.ToLocalTime().ToString("dd.MM.yyyy HH:mm")@(r.FestgeschriebenVon is not null ? $" von {r.FestgeschriebenVon}" : "")</b></div> }
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    @if (_storno)
+    {
+        @* Ein Klick neben das Fenster schließt es bewusst nicht — sonst wäre die Eingabe weg *@
+        <div class="vorschau-overlay">
+            <div class="fenster" style="width:min(620px, 100%)">
+                <div class="fenster-kopf">
+                    <h2>@r.Kennung stornieren</h2>
+                    <button class="mehr" disabled="@_arbeitet" @onclick="() => _storno = false">Schließen</button>
+                </div>
+                <div class="fenster-inhalt ang-angaben">
+                    <div class="neben" style="margin:0">
+                        Es entsteht ein eigener Beleg, der die Rechnung <b>ganz</b> aufhebt (@Eur(-r.Netto) netto). Die Rechnung selbst bleibt unverändert stehen.
+                        Soll nur ein Teil zurück, nehmen Sie stattdessen „Gutschrift …“.
+                    </div>
+                    <label>Grund <input type="text" maxlength="500" @bind="_grund" placeholder="steht auf dem Storno, z. B. falsche Bestellnummer" /></label>
+                    @if (r.NeuBerechnenMoeglich)
+                    {
+                        <label class="kat-haken"><input type="checkbox" @bind="_neuBerechnen" />
+                            <span><b>Neu berechnen lassen</b> — @(r.AboId is not null ? "das Abo steht danach wieder wie vor dieser Rechnung" : "das Einmalangebot gilt wieder als nicht berechnet"); der nächste Rechnungslauf stellt die berichtigte Rechnung. Ohne Haken bleibt es beim Storno.</span></label>
+                    }
+                    else
+                    {
+                        <div class="neben" style="margin:0">Neu berechnen lässt sich hier nicht: Zu diesem Abo gibt es schon eine jüngere Rechnung.</div>
+                    }
+                    @if (_fensterFehler is not null) { <div class="fehler" style="margin:0">@_fensterFehler</div> }
+                </div>
+                <div class="fenster-fuss">
+                    <button class="knopf" disabled="@_arbeitet" @onclick="StornierenAsync">@(_arbeitet ? "Storniert …" : "Rechnung stornieren")</button>
+                    <button class="knopf sekundaer" disabled="@_arbeitet" @onclick="() => _storno = false">Abbrechen</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_gutschrift)
+    {
+        <div class="vorschau-overlay">
+            <div class="fenster" style="width:min(760px, 100%)">
+                <div class="fenster-kopf">
+                    <h2>Gutschrift zu @r.Kennung</h2>
+                    <button class="mehr" disabled="@_arbeitet" @onclick="() => _gutschrift = false">Schließen</button>
+                </div>
+                <div class="fenster-inhalt ang-angaben">
+                    <div class="neben" style="margin:0">
+                        Kreuzen Sie an, was gutgeschrieben wird — den Betrag können Sie verkleinern. Es entsteht ein eigener Beleg mit Bezug auf diese Rechnung;
+                        die Rechnung bleibt unverändert. Noch offen: <b>@Eur(r.Rest) netto</b>.
+                    </div>
+                    <table class="liste">
+                        <thead><tr><th></th><th>Zeile</th><th class="kat-zahl">berechnet</th><th class="kat-zahl">Gutschrift netto</th></tr></thead>
+                        <tbody>
+                            @foreach (var z in _gZeilen)
+                            {
+                                <tr>
+                                    <td><input type="checkbox" @bind="z.Gewaehlt" /></td>
+                                    <td>@z.Bezeichnung<div class="neben">@z.Zeitraum</div></td>
+                                    <td class="kat-zahl">@Eur(z.Berechnet)</td>
+                                    <td class="kat-zahl"><input type="number" step="0.01" min="0.01" max="@z.Berechnet.ToString(System.Globalization.CultureInfo.InvariantCulture)" style="width:120px; text-align:right" disabled="@(!z.Gewaehlt)" @bind="z.Betrag" /></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <div style="text-align:right">Gutschrift gesamt: <b>@Eur(_gZeilen.Where(z => z.Gewaehlt).Sum(z => z.Betrag)) netto</b></div>
+                    <label>Grund <input type="text" maxlength="500" @bind="_grund" placeholder="steht auf der Gutschrift, z. B. Kulanz wegen Ausfall" /></label>
+                    @if (_fensterFehler is not null) { <div class="fehler" style="margin:0">@_fensterFehler</div> }
+                </div>
+                <div class="fenster-fuss">
+                    <button class="knopf" disabled="@_arbeitet" @onclick="GutschreibenAsync">@(_arbeitet ? "Erstellt …" : "Gutschrift erstellen")</button>
+                    <button class="knopf sekundaer" disabled="@_arbeitet" @onclick="() => _gutschrift = false">Abbrechen</button>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@if (_pdfUrl is not null && _r is not null)
+{
+    <div class="vorschau-overlay" @onclick="PdfSchliessenAsync">
+        <div class="fenster ang-vorschau" @onclick:stopPropagation>
+            <div class="fenster-kopf">
+                <h2>@_r.Kennung</h2>
+                <a class="knopf sekundaer klein" href="@_pdfUrl" target="_blank">In neuem Tab öffnen</a>
+                <a class="knopf sekundaer klein" href="@_pdfUrl" download="@($"{_r.Kennung}.pdf")">Herunterladen</a>
+                <button type="button" class="knopf klein" @onclick="PdfSchliessenAsync">Schließen</button>
+            </div>
+            <iframe src="@_pdfUrl" title="Der Beleg als PDF"></iframe>
+        </div>
+    </div>
+}
+
+@code {
+    private string? _pdfUrl;
+    private bool _laedtPdf;
+
+    private async Task PdfAsync()
+    {
+        _laedtPdf = true;
+        try
+        {
+            var pdf = await Http.GetByteArrayAsync($"api/rechnungen/{Id}/pdf");
+            await PdfSchliessenAsync();
+            _pdfUrl = await JS.InvokeAsync<string>("dateiVorschau.erzeugeUrl", Convert.ToBase64String(pdf), "application/pdf");
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Das PDF konnte nicht erzeugt werden.";
+        }
+        finally
+        {
+            _laedtPdf = false;
+        }
+    }
+
+    private async Task PdfSchliessenAsync()
+    {
+        if (_pdfUrl is null)
+            return;
+        var url = _pdfUrl;
+        _pdfUrl = null;
+        await JS.InvokeVoidAsync("dateiVorschau.freigeben", url);
+    }
+
+    private string? _xmlUrl;
+
+    /// <summary>Holt das Rechnungs-XML und bietet es zum Speichern an.</summary>
+    private async Task XmlAsync()
+    {
+        _fehler = null;
+        try
+        {
+            var antwort = await Http.GetAsync($"api/rechnungen/{Id}/xml");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _xmlUrl = await JS.InvokeAsync<string>("dateiVorschau.erzeugeUrl", Convert.ToBase64String(await antwort.Content.ReadAsByteArrayAsync()), "application/xml");
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Das XML konnte nicht geholt werden.";
+        }
+    }
+
+    private async Task XmlFreigebenAsync()
+    {
+        if (_xmlUrl is null)
+            return;
+        var url = _xmlUrl;
+        _xmlUrl = null;
+        await JS.InvokeVoidAsync("dateiVorschau.freigeben", url);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await XmlFreigebenAsync(); }
+        catch (JSDisconnectedException) { /* Seite schon verlassen */ }
+        try { await PdfSchliessenAsync(); }
+        catch (JSDisconnectedException) { /* Seite schon verlassen */ }
+    }
+
+    [Parameter] public int Id { get; set; }
+
+    private RechnungAnsicht? _r;
+    private RechnungZugang? _zugang;
+    private string? _fehler;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _r = null;
+        _fehler = null;
+        _storno = _gutschrift = false;
+        await XmlFreigebenAsync();
+        await LadenAsync();
+    }
+
+    private async Task LadenAsync()
+    {
+        try
+        {
+            var antwort = await Http.GetAsync($"api/rechnungen/{Id}");
+            if (antwort.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                _fehler = "Rechnungen sehen Vertrieb, Admin, Compliance und Buchhaltung.";
+            else if (antwort.StatusCode == System.Net.HttpStatusCode.NotFound)
+                _fehler = "Diese Rechnung gibt es nicht (mehr).";
+            else
+            {
+                antwort.EnsureSuccessStatusCode();
+                _r = await antwort.Content.ReadFromJsonAsync<RechnungAnsicht>();
+                _zugang ??= await Http.GetFromJsonAsync<RechnungZugang>("api/rechnungslauf-zugang");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Die Rechnung konnte nicht geladen werden.";
+        }
+    }
+
+    // --- Sprache, Storno, Gutschrift ---------------------------------------------------
+    private bool _storno, _gutschrift, _arbeitet, _neuBerechnen;
+    private string? _grund, _fensterFehler;
+    private List<GZeile> _gZeilen = [];
+
+    private sealed class GZeile
+    {
+        public int Nr { get; init; }
+        public string Bezeichnung { get; init; } = "";
+        public string Zeitraum { get; init; } = "";
+        public decimal Berechnet { get; init; }
+        public bool Gewaehlt { get; set; }
+        public decimal Betrag { get; set; }
+    }
+
+    private async Task SpracheAsync(ChangeEventArgs e)
+    {
+        _fehler = null;
+        var antwort = await Http.PutAsJsonAsync($"api/rechnungen/{Id}/sprache", new RechnungSpracheDaten(e.Value?.ToString() ?? "de"));
+        if (!antwort.IsSuccessStatusCode)
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+        await LadenAsync();
+    }
+
+    private void StornoOeffnen()
+    {
+        _grund = null;
+        _neuBerechnen = false;
+        _fensterFehler = null;
+        _storno = true;
+    }
+
+    private void GutschriftOeffnen()
+    {
+        if (_r is not { } r)
+            return;
+        _grund = null;
+        _fensterFehler = null;
+        _gZeilen = r.Zeilen.Where(z => z.Betrag > 0).Select(z => new GZeile
+        {
+            Nr = z.Nr, Bezeichnung = z.Bezeichnung, Zeitraum = Rechnungslauf.Zeitraum(z), Berechnet = z.Betrag, Betrag = z.Betrag,
+        }).ToList();
+        _gutschrift = true;
+    }
+
+    private Task StornierenAsync() =>
+        BelegAsync($"api/rechnungen/{Id}/storno", new RechnungStornieren(_grund, _neuBerechnen), "Das Storno konnte nicht erstellt werden.");
+
+    private Task GutschreibenAsync() =>
+        BelegAsync($"api/rechnungen/{Id}/gutschrift",
+            new RechnungGutschreiben(_grund, _gZeilen.Where(z => z.Gewaehlt).Select(z => new GutschriftZeileDaten(z.Nr, z.Betrag)).ToList()),
+            "Die Gutschrift konnte nicht erstellt werden.");
+
+    /// <summary>Legt den Beleg an und springt zu ihm.</summary>
+    private async Task BelegAsync<T>(string adresse, T daten, string fehlertext)
+    {
+        _fensterFehler = null;
+        _arbeitet = true;
+        try
+        {
+            var antwort = await Http.PostAsJsonAsync(adresse, daten);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fensterFehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            Navigation.NavigateTo($"rechnungen/{await antwort.Content.ReadFromJsonAsync<int>()}");
+        }
+        catch (HttpRequestException)
+        {
+            _fensterFehler = fehlertext;
+        }
+        finally
+        {
+            _arbeitet = false;
+        }
+    }
+
+    private async Task ProbeLoeschenAsync()
+    {
+        if (!await Rueckfrage.FragenAsync($"{_r?.Kennung} löschen? Ihre Gutschriften und ihr Storno gehen mit.", "Probe-Rechnung löschen"))
+            return;
+        _fehler = null;
+        var antwort = await Http.DeleteAsync($"api/rechnungen/{Id}");
+        if (antwort.IsSuccessStatusCode)
+            Navigation.NavigateTo("rechnungslauf");
+        else
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+    }
+
+    private static string Eur(decimal betrag) => betrag.ToString("N2") + " €";
+}

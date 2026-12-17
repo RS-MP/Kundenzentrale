@@ -1,0 +1,515 @@
+@page "/abos/{Id:int}"
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+@* Ein Abo: oben, wie es mit der Verlängerung steht; darunter Positionen mit Preisen, rechts
+   Laufzeit, Verlängerungsart und Bestellnummern. Erweiterung (Upsell) und Erneuerung sind zwei
+   getrennte Knöpfe (MP 15.12.2026). Ein Abo aus Odoo ist hier nur zu lesen. *@
+
+<PageTitle>@(_a is null ? "Abo" : $"Abo {_a.Nummer}") · Kundenzentrale</PageTitle>
+
+@if (_keinZugriff)
+{
+    <div class="karte"><div class="leer-hinweis">Abos sehen Vertrieb, Admin, Compliance und Buchhaltung.</div></div>
+}
+else if (_a is null)
+{
+    <div class="@(_fehler is null ? "leer-hinweis" : "fehler")">@(_fehler ?? "Lade Abo …")</div>
+}
+else
+{
+    var a = _a;
+    var einheit = a.Preisangabe == "jahr" ? "je Jahr" : "je Monat";
+    var laeuft = a.Status == "Laufend";
+    var gekuendigt = a.Lage == "gekuendigt";
+
+    <div class="seitenkopf">
+        <h1>Abo @a.Nummer</h1>
+        @if (gekuendigt && laeuft) { <span class="pill kritisch">endet am @a.Ende?.ToString("dd.MM.yyyy")</span> }
+        @if (a.Probe) { <span class="pill akzent" title="Hier entstanden, zum Durchspielen — ohne S-Nummer, ohne Rechnung">Probe</span> }
+        @if (!laeuft) { <span class="pill ruhig">@(a.Status == "Abgeloest" ? "abgelöst" : a.Status == "Beendet" ? "beendet" : "Entwurf")</span> }
+        <span class="untertitel">für <a href="kunden/@a.KundeId">@a.Kunde</a> (@a.Kundennummer)@(a.Verkaeufer is not null ? $" · Verkäufer {a.Verkaeufer}" : "")</span>
+        <span style="flex:1"></span>
+        <a class="knopf sekundaer" href="abos">Zur Liste</a>
+        @if (a.DarfAnbieten)
+        {
+            <a class="knopf sekundaer" href="produktkatalog?abo=@a.Id"
+               title="Zusätzliche Positionen zum laufenden Abo — im Produktkatalog markieren, was dazukommt. Berechnet wird anteilig nach Monaten bis zur nächsten Verlängerung.">Erweiterung anbieten (Upsell)</a>
+            <button class="knopf @(a.Lage is "erneuerung" or "zurueckgehalten" ? "" : "sekundaer")" disabled="@_arbeitet" @onclick="ErneuerungAsync"
+                    title="Die Positionen dieses Abos als Angebot für den nächsten Zeitraum — damit der Kunde neu bestellen kann.">Erneuerung anbieten</button>
+        }
+    </div>
+
+    @if (_fehler is not null)
+    {
+        <div class="fehler">@_fehler</div>
+    }
+    @if (_meldung is not null)
+    {
+        <div class="zert-hinweis">@_meldung</div>
+    }
+
+    @* Der Stand der Verlängerung steht ungefragt oben *@
+    @if (laeuft)
+    {
+        <div class="zert-hinweis abo-stand @(a.Lage is "zurueckgehalten" or "gekuendigt" ? "kritisch" : a.Lage == "erneuerung" ? "warnung" : "")">
+            <div>
+                <b>@(a.Lage switch
+                   {
+                       "zurueckgehalten" => "Rechnung zurückgehalten",
+                       "gekuendigt" => a.KuendigungGrund is null ? "Gekündigt" : $"Gekündigt ({a.KuendigungGrund})",
+                       "erneuerung" => "Erneuerungsangebot fällig",
+                       "bestellt" => "Bestellung liegt vor",
+                       "offen" => "Abo mit Ablaufdatum",
+                       _ => "Verlängert sich automatisch",
+                   })</b>
+                — @a.LageText
+                @if (a.ErneuerungsAufgabeId is not null)
+                {
+                    <text> Die Aufgabe „Erneuerungsangebot erstellen“ ist offen (<a href="kunden/@a.KundeId">in der Kundenakte</a>).</text>
+                }
+            </div>
+            @if (a.EndeVorgangId is { } vorgangId)
+            {
+                <a class="knopf sekundaer klein" href="vorgaenge/@vorgangId" title="Der Vorgang, mit dem der Kunde in der Shared Cloud deaktiviert wird">Zum Vorgang „@a.EndeVorgang“</a>
+            }
+            @if (gekuendigt && a.DarfSchreiben)
+            {
+                <button class="knopf sekundaer klein" disabled="@_arbeitet" @onclick="KuendigungZuruecknehmenAsync"
+                        title="Das Abo läuft weiter; die offenen Schritte des Vorgangs zur Deaktivierung entfallen.">Kündigung zurücknehmen</button>
+            }
+            @if (a.DarfPausieren)
+            {
+                <button class="knopf sekundaer klein" disabled="@_arbeitet" @onclick="PausierenAsync"
+                        title="Die Bestellung ist auf dem Weg: 30 Tage keine Nachricht, die Aufgabe rückt auf das Ende der Pause. Die Rechnung bleibt zurückgehalten, bis die Bestellnummer eingetragen ist.">
+                    Bestellung ist unterwegs — 30 Tage pausieren
+                </button>
+            }
+        </div>
+    }
+    @if (!laeuft && a.Ende is { } beendetAm)
+    {
+        <div class="zert-hinweis abo-stand">
+            <div><b>Beendet</b> — das Abo ist am @beendetAm.ToString("dd.MM.yyyy") ausgelaufen@(a.KuendigungGrund is null ? "" : $" ({a.KuendigungGrund})").</div>
+            @if (a.EndeVorgangId is { } beendetVorgang) { <a class="knopf sekundaer klein" href="vorgaenge/@beendetVorgang">Zum Vorgang „@a.EndeVorgang“</a> }
+        </div>
+    }
+    @if (!a.Probe)
+    {
+        <div class="zert-hinweis">
+            <b>Dieses Abo führt bis zur Umstellung Odoo.</b> Hier steht es zum Lesen, ohne Preise. Erweiterung und Erneuerung lassen sich
+            als Probe-Angebot durchspielen; bestellt und berechnet wird bis dahin in Odoo.
+        </div>
+    }
+
+    <div class="ang-raster">
+        <div>
+            <div class="karte">
+                <div class="karte-kopf">Positionen <span class="hinweis-klein">netto · Preise @einheit · berechnet wird @(a.IntervallMonate == 12 ? "jährlich" : $"für {a.IntervallMonate} Monate") im Voraus</span></div>
+                <div class="karte-koerper eng">
+                    @if (a.Positionen.Count == 0)
+                    {
+                        <div class="leer-hinweis">Keine Positionen.</div>
+                    }
+                    else
+                    {
+                        <table class="liste abo-positionen">
+                            <thead><tr><th>Position</th><th class="kat-zahl">Menge</th><th class="kat-zahl">Einzelpreis</th><th class="kat-zahl">Betrag</th></tr></thead>
+                            <tbody>
+                                @foreach (var p in a.Positionen)
+                                {
+                                    <tr class="@(p.GiltHeute ? "" : "abo-ruht")">
+                                        <td>
+                                            <b>@p.Bezeichnung</b>
+                                            @if (!string.IsNullOrWhiteSpace(p.Beschreibung)) { <div class="neben" style="white-space:pre-line">@p.Beschreibung</div> }
+                                            @if (Geltung(p) is { } geltung) { <div class="neben">@geltung</div> }
+                                        </td>
+                                        <td class="kat-zahl">@p.Menge.ToString("0.##")</td>
+                                        <td class="kat-zahl">@(p.Einzelpreis is { } preis ? Eur(preis) : "—")</td>
+                                        <td class="kat-zahl">@(p.Einzelpreis is { } e ? Eur(Math.Round(p.Menge * e, 2, MidpointRounding.AwayFromZero)) : "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+
+            @if (a.Probe)
+            {
+                <div class="karte">
+                    <div class="karte-kopf">Rechnungen <span class="hinweis-klein">Probe-Rechnungen aus dem <a href="rechnungslauf">Rechnungslauf</a> · berechnet bis @(a.AbgerechnetBis?.ToString("dd.MM.yyyy") ?? "— noch nichts")</span></div>
+                    <div class="karte-koerper eng">
+                        @if (_rechnungen is null || _rechnungen.Count == 0)
+                        {
+                            <div class="leer-hinweis">Noch keine Rechnung. Die erste entsteht im nächsten <a href="rechnungslauf">Rechnungslauf</a>.</div>
+                        }
+                        else
+                        {
+                            <table class="liste">
+                                <tbody>
+                                    @foreach (var x in _rechnungen)
+                                    {
+                                        <tr @onclick="@(() => Navigation.NavigateTo($"rechnungen/{x.Id}"))">
+                                            <td><a href="rechnungen/@x.Id" @onclick:stopPropagation>@x.Kennung</a>
+                                                @if (x.Storniert) { <span class="pill kritisch">storniert</span> }</td>
+                                            <td>@x.Rechnungsdatum.ToString("dd.MM.yyyy")</td>
+                                            <td>@(x.BezugKennung is not null ? $"zu {x.BezugKennung}" : x.LeistungVon is { } von && x.LeistungBis is { } bis ? $"{von:dd.MM.yyyy} – {bis:dd.MM.yyyy}" : "—")</td>
+                                            <td class="kat-zahl">@Eur(x.Netto)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </div>
+            }
+
+            <div class="karte">
+                <div class="karte-kopf">Angebote zu diesem Abo</div>
+                <div class="karte-koerper eng">
+                    @if (a.Angebote.Count == 0)
+                    {
+                        <div class="leer-hinweis">Noch keines. Oben „Erweiterung anbieten (Upsell)“ oder „Erneuerung anbieten“.</div>
+                    }
+                    else
+                    {
+                        <table class="liste">
+                            <tbody>
+                                @foreach (var x in a.Angebote)
+                                {
+                                    <tr @onclick="@(() => Navigation.NavigateTo($"angebote/eigene/{x.Id}"))">
+                                        <td><a href="angebote/eigene/@x.Id" @onclick:stopPropagation>@x.Kennung</a></td>
+                                        <td>@(x.Art switch { "erweiterung" => "Erweiterung (Upsell)", "erneuerung" => "Erneuerung", _ => "Erstes Angebot" })</td>
+                                        <td>@x.Angebotsdatum.ToString("dd.MM.yyyy")</td>
+                                        <td>@if (x.Bestellt) { <span class="pill gut">bestellt</span> } else { <span class="pill ruhig">offen</span> }</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+
+            @if (a.Protokoll.Count > 0)
+            {
+                <div class="karte">
+                    <div class="karte-kopf">Was am Abo geschehen ist <span class="hinweis-klein">neueste zuerst</span></div>
+                    <div class="karte-koerper">
+                        @foreach (var p in a.Protokoll)
+                        {
+                            <div class="abo-protokoll">
+                                <span class="neben">@p.Zeitpunkt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")@(p.Mitarbeiter is not null ? $" · {p.Mitarbeiter}" : "")</span>
+                                <div style="white-space:pre-line">@p.Text</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        <aside>
+            <div class="karte">
+                <div class="karte-kopf">Summen</div>
+                <div class="karte-koerper">
+                    @if (a.LaufendHeute is null)
+                    {
+                        <div class="neben" style="margin:0">Zu diesem Abo sind hier keine Preise geführt.</div>
+                    }
+                    else
+                    {
+                        <div class="kat-summen" style="border-top:none; margin-top:0; padding-top:0">
+                            <div><span>Laufend @einheit (heute)</span><b>@Eur(a.LaufendHeute.Value)</b></div>
+                            @if (a.Jahresbetrag is { } jahr)
+                            {
+                                <div title="Jede Position für die Monate, die sie im nächsten Zeitraum gilt"><span>@(a.IntervallMonate == 12 ? "Nächste Jahresrechnung" : $"Nächste Rechnung für {a.IntervallMonate} Monate")@(a.NaechsteVerlaengerung is { } t ? $" ({t:dd.MM.yyyy})" : "")</span><b>@Eur(jahr)</b></div>
+                            }
+                        </div>
+                        <div class="neben" style="margin-top:8px">
+                            netto@(a.Steuerfall == "inland" ? ", zzgl. 19 % MwSt." : ", 0 % USt") · Zahlungsziel @a.ZahlungszielTage Tage
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="karte">
+                <div class="karte-kopf">Laufzeit</div>
+                <div class="karte-koerper kat-summen" style="border-top:none; margin-top:0">
+                    <div><span>Beginn</span><b>@(a.Beginn?.ToString("dd.MM.yyyy") ?? "—")</b></div>
+                    @if (a.NaechsteVerlaengerung is { } naechste && a.IntervallMonate > 0)
+                    {
+                        <div title="Abo-Monate zählen ab dem Tag des Startdatums — es gibt keine halben Monate"><span>Laufender Zeitraum</span><b>@naechste.AddMonths(-a.IntervallMonate).ToString("dd.MM.yyyy") – @naechste.AddDays(-1).ToString("dd.MM.yyyy")</b></div>
+                    }
+                    <div><span>@(a.Verlaengerung == "bestellung" ? "Läuft ab am" : "Nächste Verlängerung")</span><b>@(a.NaechsteVerlaengerung?.ToString("dd.MM.yyyy") ?? "—")</b></div>
+                    <div><span>Laufzeit und Abrechnung</span><b>@(a.IntervallMonate == 12 ? "12 Monate, jährlich" : $"alle {a.IntervallMonate} Monate")</b></div>
+                    @if (a.Ende is { } ende) { <div><span>Ende</span><b>@ende.ToString("dd.MM.yyyy")</b></div> }
+                </div>
+            </div>
+
+            <div class="karte">
+                <div class="karte-kopf">Verlängerung und Bestellnummer</div>
+                <fieldset class="karte-koerper ang-angaben abo-angaben" disabled="@(!a.DarfSchreiben)">
+                    <div style="display:grid; gap:6px">
+                        <label class="kat-haken"><input type="radio" name="abo-verl" checked="@(_art == "auto")" @onchange='() => _art = "auto"' />
+                            <span><b>Automatisch</b> — jedes Jahr eine Rechnung, ohne Angebot und Bestellung</span></label>
+                        <label class="kat-haken"><input type="radio" name="abo-verl" checked="@(_art == "dauerhaft")" @onchange='() => _art = "dauerhaft"' />
+                            <span><b>Automatisch, Bestellnummer gilt dauerhaft</b> — sie steht auf jeder Rechnung</span></label>
+                        <label class="kat-haken"><input type="radio" name="abo-verl" checked="@(_art == "bestellung")" @onchange='() => _art = "bestellung"' />
+                            <span><b>Nur mit neuer Bestellung</b> — Abo mit Ablaufdatum, jedes Jahr ein Angebot</span></label>
+                    </div>
+                    <label>@(_art == "dauerhaft" ? "Bestellnummer des Kunden (dauerhaft)" : "Bestellnummer für den laufenden Zeitraum")
+                        <input type="text" maxlength="100" @bind="_bestellnummer" placeholder="keine" />
+                    </label>
+                    @if (_art != "dauerhaft")
+                    {
+                        <label>Bestellnummer für den Zeitraum ab @(a.NaechsteVerlaengerung?.ToString("dd.MM.yyyy") ?? "der nächsten Verlängerung")
+                            <input type="text" maxlength="100" @bind="_folge" placeholder="@(_art == "bestellung" ? "noch keine — die Rechnung wartet darauf" : "keine")" />
+                        </label>
+                    }
+                    <label>Kundenreferenz
+                        <input type="text" maxlength="100" @bind="_referenz" placeholder="optional" />
+                    </label>
+                    <div class="neben" style="margin:0">
+                        Auf der nächsten Rechnung steht:
+                        <b>@(a.BestellnummerNaechsteRechnung ?? (a.Verlaengerung == "bestellung" ? "noch nichts — Bestellung fehlt" : "keine Bestellnummer"))</b>
+                    </div>
+                    @if (a.DarfSchreiben)
+                    {
+                        <button type="button" class="knopf" disabled="@_arbeitet" @onclick="SpeichernAsync">Speichern</button>
+                    }
+                </fieldset>
+            </div>
+
+            @if (a.DarfSchreiben && laeuft && !gekuendigt)
+            {
+                <button type="button" class="knopf sekundaer" disabled="@_arbeitet" @onclick="KuendigungOeffnen"
+                        title="Der Kunde hat gekündigt — oder das Abo ist abgelaufen und wird nicht erneuert. Es entsteht der Vorgang, mit dem der Kunde in der Shared Cloud deaktiviert wird.">Kündigung eintragen / Abo beenden …</button>
+            }
+            @if (a.DarfSchreiben)
+            {
+                <button type="button" class="knopf sekundaer" disabled="@_arbeitet" @onclick="LoeschenAsync"
+                        title="Löscht das Probe-Abo; sein Angebot gilt danach wieder als nicht bestellt.">Probe-Abo löschen</button>
+            }
+        </aside>
+    </div>
+}
+
+@if (_kuendigung && _a is { } k)
+{
+    @* Ein Klick neben das Fenster schließt es bewusst nicht — sonst wäre die Eingabe weg *@
+    <div class="vorschau-overlay">
+        <div class="fenster" style="width:min(600px, 100%)">
+            <div class="fenster-kopf">
+                <h2>Abo @k.Nummer beenden</h2>
+                <button class="mehr" disabled="@_arbeitet" @onclick="() => _kuendigung = false">Schließen</button>
+            </div>
+            <div class="fenster-inhalt ang-angaben">
+                <div style="display:grid; gap:6px">
+                    <label class="kat-haken"><input type="radio" name="kgrund" checked="@(_kGrund == "Kunde hat gekündigt")" @onchange='() => _kGrund = "Kunde hat gekündigt"' /> <span>Der Kunde hat gekündigt</span></label>
+                    <label class="kat-haken"><input type="radio" name="kgrund" checked="@(_kGrund == "abgelaufen, nicht erneuert")" @onchange='() => _kGrund = "abgelaufen, nicht erneuert"' /> <span>Abgelaufen — der Kunde erneuert nicht</span></label>
+                </div>
+                <label>Letzter Tag des Abos<input type="date" @bind="_kEnde" />
+                    <span>Vorbelegt mit dem Ende des laufenden Zeitraums.</span></label>
+                <label>Anmerkung<input type="text" maxlength="200" @bind="_kAnmerkung" placeholder="optional, z. B. Kündigung per E-Mail vom …" /></label>
+                <div class="neben" style="margin:0">
+                    Mit dem Eintragen entsteht ein <b>Vorgang</b>, damit der Kunde in der Shared Cloud deaktiviert wird. Seine Schritte starten am Tag nach dem Ende.
+                    @if (k.Probe) { <text> Bei diesem Probe-Abo trägt der Vorgang den Hinweis „PROBE — NICHTS DEAKTIVIEREN“.</text> }
+                </div>
+                @if (_kFehler is not null) { <div class="fehler" style="margin:0">@_kFehler</div> }
+            </div>
+            <div class="fenster-fuss">
+                <button class="knopf" disabled="@_arbeitet" @onclick="KuendigenAsync">@(_arbeitet ? "Trägt ein …" : "Eintragen und Vorgang anlegen")</button>
+                <button class="knopf sekundaer" disabled="@_arbeitet" @onclick="() => _kuendigung = false">Abbrechen</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    // --- Kündigung ---------------------------------------------------------------------
+    private bool _kuendigung;
+    private string _kGrund = "Kunde hat gekündigt";
+    private string? _kAnmerkung, _kFehler;
+    private DateOnly _kEnde;
+
+    private void KuendigungOeffnen()
+    {
+        if (_a is not { } a)
+            return;
+        var heute = DateOnly.FromDateTime(DateTime.Now);
+        var zurueckgehalten = a.Lage == "zurueckgehalten";
+        _kGrund = zurueckgehalten ? "abgelaufen, nicht erneuert" : "Kunde hat gekündigt";
+        // Abgelaufen ohne Bestellung: Der bezahlte Zeitraum ist schon vorbei — sonst endet das Abo mit dem laufenden Zeitraum
+        _kEnde = zurueckgehalten ? heute : a.NaechsteVerlaengerung?.AddDays(-1) ?? heute;
+        _kAnmerkung = null;
+        _kFehler = null;
+        _kuendigung = true;
+    }
+
+    private async Task KuendigenAsync()
+    {
+        _kFehler = null;
+        _arbeitet = true;
+        try
+        {
+            var grund = string.IsNullOrWhiteSpace(_kAnmerkung) ? _kGrund : $"{_kGrund} — {_kAnmerkung.Trim()}";
+            var antwort = await Http.PostAsJsonAsync($"api/abos/{Id}/kuendigung", new AboKuendigen(_kEnde, grund));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _kFehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _kuendigung = false;
+            await LadenAsync();
+            _meldung = "Eingetragen. Der Vorgang zur Deaktivierung ist angelegt.";
+        }
+        catch (HttpRequestException)
+        {
+            _kFehler = "Das hat nicht geklappt — bitte noch einmal versuchen.";
+        }
+        finally
+        {
+            _arbeitet = false;
+        }
+    }
+
+    private Task KuendigungZuruecknehmenAsync() => AusfuehrenAsync(
+        () => Http.DeleteAsync($"api/abos/{Id}/kuendigung"), "Kündigung zurückgenommen — das Abo läuft weiter.");
+
+    [Parameter] public int Id { get; set; }
+
+    private AboDetail? _a;
+    private bool _keinZugriff, _arbeitet;
+    private string? _fehler, _meldung;
+
+    private string _art = "auto";
+    private string? _bestellnummer, _folge, _referenz;
+    private List<RechnungKurz>? _rechnungen;
+
+    protected override async Task OnParametersSetAsync() => await LadenAsync();
+
+    private async Task LadenAsync()
+    {
+        try
+        {
+            var antwort = await Http.GetAsync($"api/abos/{Id}");
+            if (antwort.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                _keinZugriff = true;
+                return;
+            }
+            if (antwort.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                _a = null;
+                _fehler = "Dieses Abo gibt es nicht (mehr).";
+                return;
+            }
+            antwort.EnsureSuccessStatusCode();
+            _a = await antwort.Content.ReadFromJsonAsync<AboDetail>();
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Das Abo konnte nicht geladen werden.";
+            return;
+        }
+        if (_a is not { } a)
+            return;
+        _art = a.Verlaengerung == "bestellung" ? "bestellung" : a.BestellnummerDauerhaft ? "dauerhaft" : "auto";
+        _bestellnummer = a.Bestellnummer;
+        _folge = a.FolgeBestellnummer;
+        _referenz = a.Kundenreferenz;
+        try { _rechnungen = a.Probe ? await Http.GetFromJsonAsync<List<RechnungKurz>>($"api/rechnungen?aboId={Id}") : null; }
+        catch (HttpRequestException) { _rechnungen = null; /* die Karte zeigt dann „noch keine“ */ }
+    }
+
+    private static string? Geltung(AboPositionAnsicht p) => (p.GueltigAb, p.GueltigBis) switch
+    {
+        ({ } ab, { } bis) => $"gilt vom {ab:dd.MM.yyyy} bis {bis:dd.MM.yyyy}",
+        ({ } ab, null) => $"gilt ab {ab:dd.MM.yyyy}",
+        (null, { } bis) => $"gilt bis {bis:dd.MM.yyyy}",
+        _ => null,
+    };
+
+    private async Task SpeichernAsync()
+    {
+        if (_art == "dauerhaft" && string.IsNullOrWhiteSpace(_bestellnummer))
+        {
+            _fehler = "„Bestellnummer gilt dauerhaft“ braucht eine Bestellnummer.";
+            return;
+        }
+        await AusfuehrenAsync(
+            () => Http.PutAsJsonAsync($"api/abos/{Id}/angaben", new AboAngabenSpeichern(
+                _art == "bestellung" ? "bestellung" : "automatisch", _referenz, _bestellnummer, _art == "dauerhaft",
+                _art == "dauerhaft" ? null : _folge)),
+            "Gespeichert.");
+    }
+
+    private Task PausierenAsync() => AusfuehrenAsync(
+        () => Http.PostAsync($"api/abos/{Id}/pausieren", null), "Pausiert — für 30 Tage kommt keine Nachricht.");
+
+    private async Task AusfuehrenAsync(Func<Task<HttpResponseMessage>> aufruf, string meldung)
+    {
+        _fehler = null;
+        _meldung = null;
+        _arbeitet = true;
+        try
+        {
+            var antwort = await aufruf();
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            await LadenAsync();
+            _meldung = meldung;
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Das hat nicht geklappt — bitte noch einmal versuchen.";
+        }
+        finally
+        {
+            _arbeitet = false;
+        }
+    }
+
+    /// <summary>Legt das Erneuerungsangebot mit den Positionen des Abos an und öffnet es.</summary>
+    private async Task ErneuerungAsync()
+    {
+        if (_a is not { } a)
+            return;
+        _fehler = null;
+        _arbeitet = true;
+        try
+        {
+            var antwort = await Http.PostAsJsonAsync("api/eigene-angebote", new AngebotAnlegen(a.KundeId, null, null, "de", "erneuerung", a.Id));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            Navigation.NavigateTo($"angebote/eigene/{await antwort.Content.ReadFromJsonAsync<int>()}");
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Das Erneuerungsangebot konnte nicht angelegt werden.";
+        }
+        finally
+        {
+            _arbeitet = false;
+        }
+    }
+
+    private async Task LoeschenAsync()
+    {
+        if (!await Rueckfrage.FragenAsync($"Probe-Abo {_a?.Nummer} für {_a?.Kunde} löschen? Sein Angebot gilt danach wieder als nicht bestellt.", "Abo löschen"))
+            return;
+        var antwort = await Http.DeleteAsync($"api/abos/{Id}");
+        if (antwort.IsSuccessStatusCode)
+            Navigation.NavigateTo("abos");
+        else
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+    }
+
+    private static string Eur(decimal betrag) => betrag.ToString("N2") + " €";
+}

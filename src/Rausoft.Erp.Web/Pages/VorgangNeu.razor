@@ -14,6 +14,15 @@
 {
     <div class="fehler">@_fehler</div>
 }
+@if (_chance is { } chance)
+{
+    <div class="zert-hinweis">
+        Aus der Verkaufschance <a href="verkaufschancen/@chance.Id"><b>@chance.Titel</b></a>.
+        @(chance.Status == "offen"
+            ? "Mit „Vorgang anlegen“ wird sie als gewonnen abgeschlossen."
+            : "Der Vorgang wird an die gewonnene Verkaufschance gehängt.")
+    </div>
+}
 
 @if (_typen is null)
 {
@@ -38,7 +47,11 @@ else
                 {
                     <div style="margin-bottom:16px; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap">
                         <b>@k.Name</b><span class="neben">@k.Nummer</span>
-                        <button class="textknopf" @onclick="KundeAendern">ändern</button>
+                        @* Aus einer Verkaufschance steht der Kunde fest *@
+                        @if (_chance is null)
+                        {
+                            <button class="textknopf" @onclick="KundeAendern">ändern</button>
+                        }
                     </div>
                 }
                 else
@@ -110,7 +123,7 @@ else
 
                 <div class="formular-aktionen">
                     <button class="knopf" disabled="@(_sende || _kunde is null || _typ is null)" @onclick="AnlegenAsync">Vorgang anlegen</button>
-                    <a class="knopf sekundaer" href="vorgaenge">Abbrechen</a>
+                    <a class="knopf sekundaer" href="@(_chance is { } zurueck ? $"verkaufschancen/{zurueck.Id}" : "vorgaenge")">Abbrechen</a>
                     @if (_kunde is null || _typ is null)
                     {
                         <span class="neben">Bitte Kunde und Vorgangstyp wählen.</span>
@@ -204,6 +217,10 @@ else
     [SupplyParameterFromQuery(Name = "kunde")] public int? KundeId { get; set; }
     /// <summary>Odoo-Auftrag vorbelegen — Sprung aus der Liste „Bestätigte Aufträge ohne Vorgang“.</summary>
     [SupplyParameterFromQuery(Name = "auftrag")] public string? Auftrag { get; set; }
+    /// <summary>Verkaufschance, die mit diesem Vorgang gewonnen wird — Sprung aus „Gewonnen …“.</summary>
+    [SupplyParameterFromQuery(Name = "chance")] public int? ChanceId { get; set; }
+
+    private VerkaufschanceDetail? _chance;
 
     private sealed record KundeWahl(int Id, string Name, string Nummer);
     private sealed record Manuell(string Titel, int BereichId, int FristTage, int? WartetAufNr);
@@ -240,6 +257,22 @@ else
             _typen = await Http.GetFromJsonAsync<VorgangstypenUebersicht>("api/vorgangstypen");
             if (!string.IsNullOrWhiteSpace(Auftrag) && Auftrag.Trim().Length <= 30)
                 _odoo = Auftrag.Trim().ToUpperInvariant();
+            if (ChanceId is { } chanceId)
+            {
+                _chance = await Http.GetFromJsonAsync<VerkaufschanceDetail>($"api/verkaufschancen/{chanceId}");
+                if (_chance is { KundeId: null })
+                {
+                    _fehler = "Die Verkaufschance ist noch keinem Kunden zugeordnet — bitte erst dort über „Bearbeiten“ zuordnen.";
+                    _chance = null;
+                }
+                else if (_chance is { VorgangId: not null } || _chance is { Status: "verloren" })
+                {
+                    _fehler = _chance.Status == "verloren" ? "Die Verkaufschance ist als verloren abgeschlossen." : "Zu dieser Verkaufschance gibt es schon einen Vorgang.";
+                    _chance = null;
+                }
+                else if (_chance is not null)
+                    KundeId = _chance.KundeId;
+            }
             if (KundeId is { } id)
             {
                 var k = await Http.GetFromJsonAsync<KundeDetail>($"api/kunden/{id}");
@@ -370,7 +403,8 @@ else
                 DateOnly.FromDateTime(_start),
                 _entfernt.ToList(),
                 _bedingungen.ToList(),
-                _manuelle.Select(m => new ManuellerSchrittAnlegen(m.Titel, m.BereichId, m.FristTage, m.WartetAufNr, null)).ToList());
+                _manuelle.Select(m => new ManuellerSchrittAnlegen(m.Titel, m.BereichId, m.FristTage, m.WartetAufNr, null)).ToList(),
+                _chance?.Id);
             var antwort = await Http.PostAsJsonAsync("api/vorgaenge", anlage);
             if (antwort.IsSuccessStatusCode)
             {

@@ -17,7 +17,7 @@ namespace Rausoft.Erp.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -1379,6 +1379,9 @@ namespace Rausoft.Erp.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("AbgeloestOdooId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Art")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
@@ -1460,6 +1463,9 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<int?>("VerkaufschanceId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("VertragId")
                         .HasColumnType("int");
 
@@ -1484,6 +1490,9 @@ namespace Rausoft.Erp.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AbgeloestOdooId")
+                        .HasFilter("[AbgeloestOdooId] IS NOT NULL");
+
                     b.HasIndex("ErledigtVonId");
 
                     b.HasIndex("ErstelltVonId");
@@ -1491,6 +1500,9 @@ namespace Rausoft.Erp.Data.Migrations
                     b.HasIndex("OdooId")
                         .IsUnique()
                         .HasFilter("[OdooId] IS NOT NULL");
+
+                    b.HasIndex("VerkaufschanceId")
+                        .HasFilter("[VerkaufschanceId] IS NOT NULL");
 
                     b.HasIndex("VertragId");
 
@@ -1591,7 +1603,7 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<int>("Kanal")
                         .HasColumnType("int");
 
-                    b.Property<int>("KundeId")
+                    b.Property<int?>("KundeId")
                         .HasColumnType("int");
 
                     b.Property<int>("MitarbeiterId")
@@ -1607,6 +1619,9 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<int?>("TextbausteinId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("VerkaufschanceId")
+                        .HasColumnType("int");
+
                     b.Property<string>("VertragsdokumentIds")
                         .HasMaxLength(400)
                         .HasColumnType("nvarchar(400)");
@@ -1616,6 +1631,9 @@ namespace Rausoft.Erp.Data.Migrations
                     b.HasIndex("AktivitaetId");
 
                     b.HasIndex("KundeId");
+
+                    b.HasIndex("VerkaufschanceId")
+                        .HasFilter("[VerkaufschanceId] IS NOT NULL");
 
                     b.HasIndex("MitarbeiterId", "Status");
 
@@ -1670,8 +1688,8 @@ namespace Rausoft.Erp.Data.Migrations
 
                     b.Property<string>("Wert")
                         .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("nvarchar(1000)");
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
 
                     b.HasKey("Id");
 
@@ -1931,6 +1949,9 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<DateTime?>("OdooStand")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("VerkaufsStufeId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Verwendung")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -1944,6 +1965,8 @@ namespace Rausoft.Erp.Data.Migrations
                     b.HasIndex("OdooId")
                         .IsUnique()
                         .HasFilter("[OdooId] IS NOT NULL");
+
+                    b.HasIndex("VerkaufsStufeId");
 
                     b.ToTable("Textbausteine", (string)null);
                 });
@@ -2043,20 +2066,66 @@ namespace Rausoft.Erp.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateOnly?>("AbgerechnetBis")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("AblaufGemeldetFuer")
+                        .HasColumnType("date");
+
                     b.Property<DateOnly?>("Auftragsdatum")
                         .HasColumnType("date");
 
                     b.Property<DateOnly?>("Beginn")
                         .HasColumnType("date");
 
+                    b.Property<string>("Bestellnummer")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("BestellnummerDauerhaft")
+                        .HasColumnType("bit");
+
+                    b.Property<DateOnly?>("BestellungPausiertBis")
+                        .HasColumnType("date");
+
                     b.Property<DateOnly?>("Ende")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("EndeVorgangId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("ErneuerungGemeldetFuer")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("ErneuerungsAufgabeId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ErstelltAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ErstelltVonId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FolgeBestellnummer")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateOnly?>("GekuendigtAm")
                         .HasColumnType("date");
 
                     b.Property<int>("IntervallMonate")
                         .HasColumnType("int");
 
+                    b.Property<string>("KuendigungGrund")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<int>("KundeId")
                         .HasColumnType("int");
+
+                    b.Property<string>("Kundenreferenz")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateOnly?>("LaufzeitBeginn")
                         .HasColumnType("date");
@@ -2080,22 +2149,46 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<int>("Preisangabe")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Probe")
+                        .HasColumnType("bit");
+
                     b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Steuerfall")
                         .HasColumnType("int");
 
                     b.Property<int?>("UrsprungOdooId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("VerkaeuferId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Verlaengerung")
+                        .HasColumnType("int");
+
                     b.Property<int?>("VorgaengerOdooId")
                         .HasColumnType("int");
 
+                    b.Property<int>("ZahlungszielTage")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("EndeVorgangId");
+
+                    b.HasIndex("ErneuerungsAufgabeId");
 
                     b.HasIndex("KundeId");
 
                     b.HasIndex("OdooId")
                         .IsUnique()
                         .HasFilter("[OdooId] IS NOT NULL");
+
+                    b.HasIndex("VerkaeuferId");
 
                     b.ToTable("Abos");
                 });
@@ -2108,8 +2201,29 @@ namespace Rausoft.Erp.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateOnly?>("AbgerechnetBis")
+                        .HasColumnType("date");
+
                     b.Property<int>("AboId")
                         .HasColumnType("int");
+
+                    b.Property<string>("Beschreibung")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<decimal?>("Einzelpreis")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly?>("GueltigAb")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("GueltigBis")
+                        .HasColumnType("date");
+
+                    b.Property<string>("KatalogSchluessel")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
 
                     b.Property<decimal>("Menge")
                         .HasPrecision(9, 2)
@@ -2120,11 +2234,790 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<int>("Reihenfolge")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AboId");
 
                     b.ToTable("AboPositionen");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.AboProtokoll", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AboId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MitarbeiterId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime>("Zeitpunkt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MitarbeiterId");
+
+                    b.HasIndex("AboId", "Zeitpunkt");
+
+                    b.ToTable("AboProtokolle");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.Rechnung", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AboId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AboNummer")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("Art")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Bestellnummer")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("BezugRechnungId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Brutto")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("ErstelltAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("FestgeschriebenAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("FestgeschriebenVonId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Grund")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("KundeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Kundenreferenz")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateOnly?>("LeistungBis")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("LeistungVon")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Netto")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("NeuerZeitraum")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Nummer")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("ProbeNr")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("Rechnungsdatum")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("RechnungslaufId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Sprache")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)")
+                        .HasDefaultValue("de");
+
+                    b.Property<decimal>("Steuer")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("SteuerProzent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<int>("Steuerfall")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("VorherAbgerechnetBis")
+                        .HasColumnType("date");
+
+                    b.Property<string>("VorherBestellnummer")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("VorherFolgeBestellnummer")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateOnly?>("VorherNaechsteVerlaengerung")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ZahlungszielTage")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AboId");
+
+                    b.HasIndex("BezugRechnungId");
+
+                    b.HasIndex("FestgeschriebenVonId");
+
+                    b.HasIndex("KundeId");
+
+                    b.HasIndex("Nummer")
+                        .IsUnique()
+                        .HasFilter("[Nummer] IS NOT NULL");
+
+                    b.HasIndex("RechnungslaufId");
+
+                    b.ToTable("Rechnungen", (string)null);
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.RechnungPosition", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AboPositionId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("AngebotId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Art")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Beschreibung")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<decimal>("Betrag")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Bezeichnung")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateOnly?>("Bis")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Einzelpreis")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Menge")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
+                    b.Property<int?>("Monate")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Preisangabe")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RechnungId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Reihenfolge")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("Von")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("VorherAbgerechnetBis")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RechnungId");
+
+                    b.ToTable("RechnungPositionen", (string)null);
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.Rechnungslauf", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("ErstelltAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ErstelltVonId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("Stichtag")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ErstelltVonId");
+
+                    b.ToTable("Rechnungslaeufe", (string)null);
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Tickets.Ticket", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AbsenderAdresse")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<string>("AbsenderName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int?>("AnsprechpartnerId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Betreff")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("CcAdressen")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("ErledigtAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ErledigtVonId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ErstelltAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("KundeId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("LetzteNachrichtAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("NeuesSeit")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ZustaendigId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KundeId");
+
+                    b.HasIndex("LetzteNachrichtAm");
+
+                    b.HasIndex("ZustaendigId");
+
+                    b.HasIndex("Status", "ZustaendigId");
+
+                    b.ToTable("Tickets", (string)null);
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Tickets.TicketAnhang", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ContentId")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("Dateiname")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<long>("Groesse")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("Inhalt")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<int>("TicketNachrichtId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TicketNachrichtId");
+
+                    b.ToTable("TicketAnhaenge", (string)null);
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Tickets.TicketNachricht", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("An")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int>("Art")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Automatisch")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Betreff")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Cc")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Hinweis")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("InhaltHtml")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("InhaltText")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("MessageId")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<int?>("MitarbeiterId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("PostfachGeloeschtAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("TicketId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Von")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<string>("VonName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("Zeitpunkt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique()
+                        .HasFilter("[MessageId] IS NOT NULL");
+
+                    b.HasIndex("MitarbeiterId");
+
+                    b.HasIndex("TicketId", "Zeitpunkt");
+
+                    b.ToTable("TicketNachrichten", (string)null);
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.Angebot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AboId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("Angebotsdatum")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Art")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Bestellnummer")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("BestelltAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("EinmaligBerechnet")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("ErstelltAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ErstelltVonId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("GeaendertAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly>("GueltigBis")
+                        .HasColumnType("date");
+
+                    b.Property<int>("KundeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Kundenreferenz")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("LaufzeitMonate")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("MitDeckblatt")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("MitNachschaltseiten")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Nummer")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("Preisangabe")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PreislistenVersion")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProbeNr")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Sprache")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)");
+
+                    b.Property<int>("Steuerfall")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("VerkaeuferId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("VerkaufschanceId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ZahlungszielTage")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AboId")
+                        .HasFilter("[AboId] IS NOT NULL");
+
+                    b.HasIndex("ErstelltVonId");
+
+                    b.HasIndex("KundeId");
+
+                    b.HasIndex("Nummer")
+                        .IsUnique()
+                        .HasFilter("[Nummer] IS NOT NULL");
+
+                    b.HasIndex("VerkaeuferId");
+
+                    b.HasIndex("VerkaufschanceId")
+                        .HasFilter("[VerkaufschanceId] IS NOT NULL");
+
+                    b.ToTable("Angebote");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.AngebotPosition", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AngebotId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("BefristetMonate")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Beschreibung")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Bezeichnung")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<bool>("Einmalig")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("Einzelpreis")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("KatalogSchluessel")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<decimal>("Menge")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
+                    b.Property<int>("Rabatt")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RabattMonate")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("RabattWert")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("Reihenfolge")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AngebotId");
+
+                    b.ToTable("AngebotPositionen");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.VerkaufsStufe", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Aktiv")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("BeiAngebot")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("OdooId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Reihenfolge")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OdooId")
+                        .IsUnique()
+                        .HasFilter("[OdooId] IS NOT NULL");
+
+                    b.ToTable("VerkaufsStufen");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.Verkaufschance", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("AbgeschlossenAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("AnfrageId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
+
+                    b.Property<DateTime>("ErstelltAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ErstelltVonId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Firma")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Kontakt")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int?>("KundeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Notiz")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("OdooLeadId")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StufeId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("StufeSeit")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Telefon")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Titel")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int?>("VerkaeuferId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("VerkaeuferName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("VerlustGrund")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int?>("VorgangId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("ZurueckgestelltBis")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ZurueckgestelltGrund")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AnfrageId")
+                        .IsUnique()
+                        .HasFilter("[AnfrageId] IS NOT NULL");
+
+                    b.HasIndex("ErstelltVonId");
+
+                    b.HasIndex("KundeId");
+
+                    b.HasIndex("OdooLeadId")
+                        .IsUnique()
+                        .HasFilter("[OdooLeadId] IS NOT NULL");
+
+                    b.HasIndex("StufeId");
+
+                    b.HasIndex("VerkaeuferId");
+
+                    b.HasIndex("VorgangId");
+
+                    b.HasIndex("Status", "StufeId");
+
+                    b.ToTable("Verkaufschancen");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.VerkaufschanceEreignis", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("MitarbeiterId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("VerkaufschanceId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("Zeitpunkt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MitarbeiterId");
+
+                    b.HasIndex("VerkaufschanceId", "Zeitpunkt");
+
+                    b.ToTable("VerkaufschanceEreignisse");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Vorgaenge.VerkaufsMerker", b =>
@@ -2254,6 +3147,9 @@ namespace Rausoft.Erp.Data.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<bool>("Aktiv")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("BeiAboEnde")
                         .HasColumnType("bit");
 
                     b.Property<string>("Beschreibung")
@@ -2423,6 +3319,46 @@ namespace Rausoft.Erp.Data.Migrations
                     b.HasIndex("Produkt", "Kategorie");
 
                     b.ToTable("FaqEintraege");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Wiki.PreislistenUebersetzung", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Deutsch")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Englisch")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("GeaendertAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("GeaendertVonId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Schluessel")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GeaendertVonId");
+
+                    b.HasIndex("Schluessel")
+                        .IsUnique();
+
+                    b.ToTable("PreislistenUebersetzungen");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Wiki.PreislistenVersion", b =>
@@ -3453,6 +4389,11 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasForeignKey("KundeId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Rausoft.Erp.Domain.Vertrieb.Verkaufschance", "Verkaufschance")
+                        .WithMany()
+                        .HasForeignKey("VerkaufschanceId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("Rausoft.Erp.Domain.Contracts.Vertrag", "Vertrag")
                         .WithMany()
                         .HasForeignKey("VertragId")
@@ -3483,6 +4424,8 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Navigation("ErstelltVon");
 
                     b.Navigation("Kunde");
+
+                    b.Navigation("Verkaufschance");
 
                     b.Navigation("Vertrag");
 
@@ -3523,8 +4466,7 @@ namespace Rausoft.Erp.Data.Migrations
                     b.HasOne("Rausoft.Erp.Domain.Customers.Kunde", "Kunde")
                         .WithMany()
                         .HasForeignKey("KundeId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "Mitarbeiter")
                         .WithMany()
@@ -3571,9 +4513,16 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasForeignKey("GeaendertVonId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("Rausoft.Erp.Domain.Vertrieb.VerkaufsStufe", "VerkaufsStufe")
+                        .WithMany()
+                        .HasForeignKey("VerkaufsStufeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("EntferntVon");
 
                     b.Navigation("GeaendertVon");
+
+                    b.Navigation("VerkaufsStufe");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Shared.TextbausteinAnhang", b =>
@@ -3621,13 +4570,34 @@ namespace Rausoft.Erp.Data.Migrations
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.Abo", b =>
                 {
+                    b.HasOne("Rausoft.Erp.Domain.Vorgaenge.Vorgang", "EndeVorgang")
+                        .WithMany()
+                        .HasForeignKey("EndeVorgangId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Aufgabe", "ErneuerungsAufgabe")
+                        .WithMany()
+                        .HasForeignKey("ErneuerungsAufgabeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Rausoft.Erp.Domain.Customers.Kunde", "Kunde")
                         .WithMany()
                         .HasForeignKey("KundeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "Verkaeufer")
+                        .WithMany()
+                        .HasForeignKey("VerkaeuferId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("EndeVorgang");
+
+                    b.Navigation("ErneuerungsAufgabe");
+
                     b.Navigation("Kunde");
+
+                    b.Navigation("Verkaeufer");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.AboPosition", b =>
@@ -3639,6 +4609,244 @@ namespace Rausoft.Erp.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Abo");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.AboProtokoll", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Subscriptions.Abo", "Abo")
+                        .WithMany("Protokoll")
+                        .HasForeignKey("AboId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "Mitarbeiter")
+                        .WithMany()
+                        .HasForeignKey("MitarbeiterId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Abo");
+
+                    b.Navigation("Mitarbeiter");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.Rechnung", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Subscriptions.Abo", "Abo")
+                        .WithMany()
+                        .HasForeignKey("AboId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rausoft.Erp.Domain.Subscriptions.Rechnung", "BezugRechnung")
+                        .WithMany()
+                        .HasForeignKey("BezugRechnungId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "FestgeschriebenVon")
+                        .WithMany()
+                        .HasForeignKey("FestgeschriebenVonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rausoft.Erp.Domain.Customers.Kunde", "Kunde")
+                        .WithMany()
+                        .HasForeignKey("KundeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Rausoft.Erp.Domain.Subscriptions.Rechnungslauf", "Rechnungslauf")
+                        .WithMany("Rechnungen")
+                        .HasForeignKey("RechnungslaufId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Abo");
+
+                    b.Navigation("BezugRechnung");
+
+                    b.Navigation("FestgeschriebenVon");
+
+                    b.Navigation("Kunde");
+
+                    b.Navigation("Rechnungslauf");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.RechnungPosition", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Subscriptions.Rechnung", "Rechnung")
+                        .WithMany("Positionen")
+                        .HasForeignKey("RechnungId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Rechnung");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.Rechnungslauf", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "ErstelltVon")
+                        .WithMany()
+                        .HasForeignKey("ErstelltVonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ErstelltVon");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Tickets.Ticket", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Customers.Kunde", "Kunde")
+                        .WithMany()
+                        .HasForeignKey("KundeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "Zustaendig")
+                        .WithMany()
+                        .HasForeignKey("ZustaendigId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Kunde");
+
+                    b.Navigation("Zustaendig");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Tickets.TicketAnhang", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Tickets.TicketNachricht", "Nachricht")
+                        .WithMany("Anhaenge")
+                        .HasForeignKey("TicketNachrichtId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Nachricht");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Tickets.TicketNachricht", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "Mitarbeiter")
+                        .WithMany()
+                        .HasForeignKey("MitarbeiterId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Rausoft.Erp.Domain.Tickets.Ticket", "Ticket")
+                        .WithMany("Nachrichten")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Mitarbeiter");
+
+                    b.Navigation("Ticket");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.Angebot", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Subscriptions.Abo", "Abo")
+                        .WithMany()
+                        .HasForeignKey("AboId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "ErstelltVon")
+                        .WithMany()
+                        .HasForeignKey("ErstelltVonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rausoft.Erp.Domain.Customers.Kunde", "Kunde")
+                        .WithMany()
+                        .HasForeignKey("KundeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "Verkaeufer")
+                        .WithMany()
+                        .HasForeignKey("VerkaeuferId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rausoft.Erp.Domain.Vertrieb.Verkaufschance", "Verkaufschance")
+                        .WithMany()
+                        .HasForeignKey("VerkaufschanceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Abo");
+
+                    b.Navigation("ErstelltVon");
+
+                    b.Navigation("Kunde");
+
+                    b.Navigation("Verkaeufer");
+
+                    b.Navigation("Verkaufschance");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.AngebotPosition", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Vertrieb.Angebot", "Angebot")
+                        .WithMany("Positionen")
+                        .HasForeignKey("AngebotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Angebot");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.Verkaufschance", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Customers.Anfrage", "Anfrage")
+                        .WithMany()
+                        .HasForeignKey("AnfrageId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "ErstelltVon")
+                        .WithMany()
+                        .HasForeignKey("ErstelltVonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rausoft.Erp.Domain.Customers.Kunde", "Kunde")
+                        .WithMany()
+                        .HasForeignKey("KundeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rausoft.Erp.Domain.Vertrieb.VerkaufsStufe", "Stufe")
+                        .WithMany()
+                        .HasForeignKey("StufeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "Verkaeufer")
+                        .WithMany()
+                        .HasForeignKey("VerkaeuferId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rausoft.Erp.Domain.Vorgaenge.Vorgang", "Vorgang")
+                        .WithMany()
+                        .HasForeignKey("VorgangId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Anfrage");
+
+                    b.Navigation("ErstelltVon");
+
+                    b.Navigation("Kunde");
+
+                    b.Navigation("Stufe");
+
+                    b.Navigation("Verkaeufer");
+
+                    b.Navigation("Vorgang");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.VerkaufschanceEreignis", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "Mitarbeiter")
+                        .WithMany()
+                        .HasForeignKey("MitarbeiterId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Rausoft.Erp.Domain.Vertrieb.Verkaufschance", "Verkaufschance")
+                        .WithMany("Ereignisse")
+                        .HasForeignKey("VerkaufschanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Mitarbeiter");
+
+                    b.Navigation("Verkaufschance");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Vorgaenge.VerkaufsMerker", b =>
@@ -3735,6 +4943,16 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Navigation("GeaendertVon");
 
                     b.Navigation("Kunde");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Wiki.PreislistenUebersetzung", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "GeaendertVon")
+                        .WithMany()
+                        .HasForeignKey("GeaendertVonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("GeaendertVon");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Wiki.PreislistenVersion", b =>
@@ -4003,6 +5221,38 @@ namespace Rausoft.Erp.Data.Migrations
             modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.Abo", b =>
                 {
                     b.Navigation("Positionen");
+
+                    b.Navigation("Protokoll");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.Rechnung", b =>
+                {
+                    b.Navigation("Positionen");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Subscriptions.Rechnungslauf", b =>
+                {
+                    b.Navigation("Rechnungen");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Tickets.Ticket", b =>
+                {
+                    b.Navigation("Nachrichten");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Tickets.TicketNachricht", b =>
+                {
+                    b.Navigation("Anhaenge");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.Angebot", b =>
+                {
+                    b.Navigation("Positionen");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Vertrieb.Verkaufschance", b =>
+                {
+                    b.Navigation("Ereignisse");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Vorgaenge.Vorgang", b =>

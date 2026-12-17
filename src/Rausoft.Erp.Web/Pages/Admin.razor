@@ -384,11 +384,28 @@
                 </span>
             </div>
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px">
+                <button class="knopf sekundaer" disabled="@(_chatter?.Laeuft == true)" @onclick='() => ChatterStartenAsync("chancen-probe")'>Verkaufschancen übernehmen: Probelauf</button>
+                <button class="knopf" disabled="@(_chatter?.Laeuft == true)" @onclick='() => ChatterStartenAsync("chancen-import")'>Verkaufschancen übernehmen</button>
+                <span style="color:var(--muted); font-size:12.5px">
+                    Einmalig zum Umzug des CRM: legt die in Odoo offenen Verkaufschancen mit Stufe, Verkäufer und geplanten Aktivitäten
+                    unter „Verkaufschancen“ an. Odoo wird nur gelesen. Der Probelauf zeigt die Liste vorab; ein erneuter Lauf legt nichts
+                    doppelt an. Übernommene Chancen werden danach hier geführt, nicht mehr in Odoo.
+                </span>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px">
                 <button class="knopf sekundaer" disabled="@(_chatter?.Laeuft == true)" @onclick='() => ChatterStartenAsync("mahn")'>Mahnstatus prüfen</button>
                 <span style="color:var(--muted); font-size:12.5px">
                     Zeigt, über welche Felder Odoo Mahnungen und Mahnstufen hergibt und wie viele Rechnungen mehr als
                     30 Tage über der Fälligkeit liegen (nur lesen, ohne Kundennamen und Beträge) —
                     Grundlage für die Zahlungswarnung in der Kundenakte.
+                </span>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px">
+                <button class="knopf sekundaer" disabled="@(_chatter?.Laeuft == true)" @onclick='() => ChatterStartenAsync("produkte")'>Produkte prüfen</button>
+                <span style="color:var(--muted); font-size:12.5px">
+                    Listet die Odoo-Produkte mit ihren Auswahlwerten und zeigt, welche in laufenden Abos stehen, welche nur in
+                    alten Aufträgen und welche nie verwendet wurden (nur lesen, ohne Preise und Kundennamen) —
+                    Grundlage für den Produktkatalog der Kundenzentrale.
                 </span>
             </div>
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px">
@@ -644,6 +661,11 @@
             };
         yield return new Kachel("Outlook & Kundenmails", "App-Registrierung, Add-in „In Kundenakte“ und die Freigabe von Mails an Kunden", "admin/outlook",
             !outlook ? "nicht eingerichtet" : frei ? "Kundenmails freigegeben" : "Kundenmails: Probebetrieb", !outlook ? "warnung" : frei ? "gut" : "warnung");
+        var tickets = !string.IsNullOrWhiteSpace(EinstellungsWert("Tickets.ImapHost"));
+        var ticketsFrei = string.Equals(EinstellungsWert("Tickets.AntwortenFreigegeben")?.Trim(), "Ja", StringComparison.OrdinalIgnoreCase);
+        yield return new Kachel("Ticket-Postfach", "Support-Postfach des Ticketsystems: Server, Konto, Signatur, Abruf und Freigabe der Antworten", "admin/ticket-postfach",
+            !tickets ? "nicht eingerichtet" : _testsystem ? "Postfach eingetragen" : ticketsFrei ? "Antworten freigegeben" : "Antworten: Probebetrieb",
+            !tickets ? "warnung" : _testsystem || ticketsFrei ? "gut" : "warnung");
         yield return new Kachel("Vorgangstypen", "Vorlagen für Vorgänge: welche Schritte in welchem Bereich anfallen", "vorgaenge/typen");
     }
 
@@ -737,7 +759,7 @@
         (_einstellungen ?? []).Where(e => !e.Schluessel.StartsWith("ServicePortal.")
             && !e.Schluessel.StartsWith("Odoo.") && !e.Schluessel.StartsWith("OdooTest.") && !e.Schluessel.StartsWith("Mail.") && !e.Schluessel.StartsWith("Zertifikate.")
             && !e.Schluessel.StartsWith("Verkauf.") && !e.Schluessel.StartsWith("Zahlungen.") && !e.Schluessel.StartsWith("Outlook.")
-            && !e.Schluessel.StartsWith("Anfragen."));
+            && !e.Schluessel.StartsWith("Anfragen.") && !e.Schluessel.StartsWith("Tickets."));
 
     private IEnumerable<EinstellungEintrag> AnfragenEinstellungen() =>
         (_einstellungen ?? []).Where(e => e.Schluessel.StartsWith("Anfragen."));
@@ -1086,7 +1108,10 @@
             "anfragen" => "Auswertung der Website-Anfragen",
             "anfragen-probe" => "Probelauf Übernahme der Website-Anfragen",
             "anfragen-import" => "Übernahme der Website-Anfragen",
+            "chancen-probe" => "Probelauf Übernahme der Verkaufschancen",
+            "chancen-import" => "Übernahme der Verkaufschancen",
             "mahn" => "Prüfung des Mahnstatus",
+            "produkte" => "Auswertung der Odoo-Produkte",
             "kontakte-probe" => "Probelauf Kontakte-Import",
             _ => "Lauf",
         };

@@ -39,6 +39,21 @@ public class AkteLageController(ErpDbContext db, AngemeldeterMitarbeiter angemel
             .ToList();
         var vertrieb = BereichsAufgabe.Fuer(MitarbeiterRolle.Vertrieb, staende, "Vertrieb", "Sales");
         var buchhaltung = BereichsAufgabe.Fuer(MitarbeiterRolle.Buchhaltung, staende, "Buchhaltung", "BackOffice", "Back Office");
+        var support = BereichsAufgabe.Fuer(MitarbeiterRolle.Support, staende, "Support", "Technik");
+
+        // Offene Support-Tickets — jeder soll in der Akte sehen, dass eines offen oder in Arbeit ist (MP 09.12.2026)
+        var tickets = await db.Tickets.AsNoTracking()
+            .Where(t => t.KundeId == id && t.Status != Domain.Tickets.TicketStatus.Erledigt)
+            .OrderByDescending(t => t.LetzteNachrichtAm)
+            .Select(t => new { t.Id, t.Betreff, t.Status }).ToListAsync(ct);
+        var ticketText = tickets.Count switch
+        {
+            0 => null,
+            1 => $"Ticket {Domain.Tickets.TicketRegeln.Nummer(tickets[0].Id)} ({Domain.Tickets.TicketRegeln.StatusText(tickets[0].Status)}): {VorgangsHilfen.Kuerzen(tickets[0].Betreff, 70)}",
+            _ => $"{tickets.Count} Tickets offen (" + string.Join(", ", tickets.GroupBy(t => t.Status).OrderBy(g => g.Key)
+                .Select(g => $"{g.Count()} {Domain.Tickets.TicketRegeln.StatusText(g.Key)}")) + ")",
+        };
+        var ticketsGenannt = false;
 
         // Offene Aufgaben je Bereich (Person → ihr Bereich, sonst der Pool); Vorgangsschritte erst, wenn sie dran sind
         var aufgaben = await db.Aufgaben.AsNoTracking()
@@ -57,6 +72,14 @@ public class AkteLageController(ErpDbContext db, AngemeldeterMitarbeiter angemel
         // Offene Angebote (Erneuerung, Upsell, Neugeschäft) — Sache des Vertriebs
         var abos = await db.Abos.AsNoTracking().Where(a => a.KundeId == id).ToListAsync(ct);
         var angebote = Domain.Subscriptions.AboHistorie.Bilden(abos).SelectMany(k => k.OffeneAngebote).ToList();
+
+        // Offene Verkaufschancen der Pipeline — ebenfalls Sache des Vertriebs (MP 15.12.2026)
+        var chancen = await db.Verkaufschancen.AsNoTracking()
+            .Where(c => c.KundeId == id && c.Status == Domain.Vertrieb.VerkaufschanceStatus.Offen)
+            .OrderBy(c => c.ErstelltAm)
+            .Select(c => new { c.Titel, Stufe = c.Stufe!.Name }).ToListAsync(ct);
+        var chancenText = Domain.Vertrieb.VerkaufschancenRegeln.LageText(chancen.Select(c => (c.Titel, c.Stufe)).ToList());
+        var chancenGenannt = false;
 
         var zahlung = await zahlungslage.FuerKundeAsync(id, false, ct);
 
@@ -113,6 +136,16 @@ public class AkteLageController(ErpDbContext db, AngemeldeterMitarbeiter angemel
                           + (zahlung.Ausgesetzt is not null ? " (Warnung ausgesetzt)" : ""));
                 kritisch = zahlung.Warnen;
             }
+            if (b.Name == support && ticketText is not null)
+            {
+                teile.Add(ticketText);
+                ticketsGenannt = true;
+            }
+            if (b.Name == vertrieb && chancenText is not null)
+            {
+                teile.Add(chancenText);
+                chancenGenannt = true;
+            }
             if (b.Name == vertrieb && angebote.Count > 0)
                 teile.Add(angebote.Count == 1
                     ? $"{AngebotsName(angebote[0].Rolle)} {angebote[0].Abo.Nummer} offen"
@@ -134,6 +167,12 @@ public class AkteLageController(ErpDbContext db, AngemeldeterMitarbeiter angemel
             zeilen.Add(new LageZeile(b.Name, teile.Count > 0 ? string.Join(" · ", teile) : "nichts offen", kritisch,
                 kontakt?.Am, kontakt?.Art, kontakt?.Wer));
         }
+        // Kein Bereich für den Support eingerichtet: Die Tickets stehen trotzdem da
+        if (ticketText is not null && !ticketsGenannt)
+            zeilen.Add(new LageZeile("Support", ticketText, false, null, null, null));
+        // Ebenso ohne eingerichteten Vertriebsbereich: Die Verkaufschance steht trotzdem da
+        if (chancenText is not null && !chancenGenannt)
+            zeilen.Insert(0, new LageZeile("Vertrieb", chancenText, false, null, null, null));
         return Ok(zeilen);
     }
 

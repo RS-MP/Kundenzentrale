@@ -1,0 +1,337 @@
+@page "/admin/ticket-postfach"
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<PageTitle>Ticket-Postfach · Kundenzentrale</PageTitle>
+
+<div class="seitenkopf">
+    <h1>Ticket-Postfach</h1>
+    <span class="untertitel">Administration · Änderungen werden protokolliert</span>
+    <span style="flex:1"></span>
+    <a class="knopf sekundaer" href="admin">‹ Zur Übersicht</a>
+</div>
+
+@if (_fehler is not null)
+{
+    <div class="fehler">@_fehler</div>
+}
+
+@if (_p is null)
+{
+    @if (_fehler is null) { <div class="leer-hinweis">Lade Einstellungen …</div> }
+}
+else
+{
+    @if (_p.Testsystem)
+    {
+        <div class="zert-hinweis">
+            <strong>Testsystem:</strong> Hier gehört ein eigenes Test-Postfach hinein, nie das echte Support-Postfach — eingelesene Mails
+            werden im Postfach in einen Unterordner verschoben. Abgerufen wird nur auf Knopfdruck (Seite „Tickets“), und Antworten gehen
+            nie an Kunden, sondern an den Mitarbeiter, der sie schreibt.
+        </div>
+    }
+
+    <div class="karte">
+        <div class="karte-kopf"><h2>Postfach</h2><span class="neben">Server und Konto lassen sich jederzeit wechseln</span></div>
+        <div class="karte-koerper">
+            <div class="formular">
+                <label>Posteingangsserver (IMAP)
+                    <input type="text" @bind="_imapHost" placeholder="z. B. imap.ionos.de" />
+                </label>
+                <label>IMAP-Port
+                    <input type="number" min="1" max="65535" @bind="_imapPort" />
+                    <span class="hinweis-klein">993 = TLS sofort, sonst STARTTLS (Pflicht)</span>
+                </label>
+                <label>Postausgangsserver (SMTP)
+                    <input type="text" @bind="_smtpHost" placeholder="z. B. smtp.ionos.de" />
+                </label>
+                <label>SMTP-Port
+                    <input type="number" min="1" max="65535" @bind="_smtpPort" />
+                    <span class="hinweis-klein">587 = STARTTLS, 465 = TLS sofort</span>
+                </label>
+                <label>Benutzername
+                    <input type="text" @bind="_benutzer" placeholder="meist die E-Mail-Adresse" autocomplete="off" />
+                </label>
+                <label>Passwort
+                    <input type="password" @bind="_passwort" autocomplete="new-password"
+                           placeholder="@(_p.PasswortGesetztAm is null ? "noch nicht gesetzt" : "gesetzt — leer lassen, um es zu behalten")" />
+                    <span class="hinweis-klein">
+                        @(_p.PasswortGesetztAm is { } am
+                            ? $"Verschlüsselt gespeichert am {am.ToLocalTime():dd.MM.yyyy HH:mm}; es wird nie wieder angezeigt."
+                            : "Wird verschlüsselt gespeichert und nie wieder angezeigt.")
+                    </span>
+                </label>
+                <label>Support-Adresse (Absender der Antworten)
+                    <input type="text" @bind="_adresse" placeholder="z. B. support@idprove.de" />
+                </label>
+                <label>Absendername
+                    <input type="text" @bind="_absenderName" placeholder="z. B. ID.prove Support" />
+                </label>
+                <label>Ordner für eingelesene Mails
+                    <input type="text" @bind="_ordner" />
+                    <span class="hinweis-klein">Wird im Postfach angelegt. Automatische Mails ohne Ticket landen in „@(_ordner)-Automatisch“.</span>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div class="karte">
+        <div class="karte-kopf"><h2>Signatur</h2><span class="neben">unter jeder Antwort: Name des Mitarbeiters, darunter diese Support-Angaben</span></div>
+        <div class="karte-koerper">
+            <div class="neben" style="margin-bottom:6px">
+                Hier nur, was für alle gilt: Firma, E-Mail-Adresse und Telefonnummer des Supports, Pflichtangaben.
+                <strong>Keinen eigenen Namen</strong> — über diesen Angaben steht bei jeder Antwort von selbst der Name dessen, der sie schreibt.
+            </div>
+            @* Schreibfeld wie bei der Antwort: Man sieht die Signatur, wie sie hinausgeht — niemand muss HTML lesen oder schreiben *@
+            <div class="ticket-signatur-name">Vorname Nachname <span class="hinweis-klein">(wird je Antwort eingesetzt)</span></div>
+            <div class="ticket-leiste" role="toolbar" aria-label="Formatierung">
+                <button type="button" title="Fett (Strg+B)" @onclick='() => FormatAsync("bold")'><b>F</b></button>
+                <button type="button" title="Kursiv (Strg+I)" @onclick='() => FormatAsync("italic")'><i>K</i></button>
+                <button type="button" title="Unterstrichen (Strg+U)" @onclick='() => FormatAsync("underline")'><u>U</u></button>
+                <button type="button" title="Aufzählung" @onclick='() => FormatAsync("insertUnorderedList")'>• Liste</button>
+                <button type="button" title="Nimmt Schrift, Farbe und Größe vom markierten Text — z. B. nach dem Einfügen aus einem anderen Programm" @onclick='() => FormatAsync("removeFormat")'>Formatierung entfernen</button>
+            </div>
+            <iframe @ref="_signaturFeld" @key="_signaturNr" class="ticket-editor ticket-signatur" sandbox="allow-same-origin" referrerpolicy="no-referrer"
+                    title="Support-Angaben" srcdoc="@TicketRahmen.Schreibfeld(_signatur, 90)"></iframe>
+            <div class="hinweis-klein" style="margin-top:6px">
+                Einfach hineinschreiben oder aus Outlook, Word oder Odoo einfügen (Strg+V) — Schrift, Farbe und Verweise bleiben, beim Speichern
+                wird der Rest aufgeräumt. Umschalt+Eingabe macht eine neue Zeile ohne Abstand.
+                Bilder (Logo) gehen nicht mit.
+            </div>
+        </div>
+    </div>
+
+    <div class="karte">
+        <div class="karte-kopf"><h2>Betrieb</h2></div>
+        <div class="karte-koerper">
+            <label class="ll-haken">
+                <input type="checkbox" @bind="_abrufAktiv" /> Postfach im Hintergrund abrufen (alle zwei Minuten)
+            </label>
+            @if (_p.Testsystem)
+            {
+                <div class="hinweis-klein" style="margin:2px 0 10px 22px">Wirkt nur im Produktivsystem — im Testsystem läuft nichts von selbst.</div>
+            }
+            <label class="ll-haken" style="margin-top:8px">
+                <input type="checkbox" @bind="_antwortenFrei" /> Antworten gehen an den Kunden
+            </label>
+            <div class="hinweis-klein" style="margin:2px 0 0 22px">
+                @(_p.Testsystem
+                    ? "Wirkt nur im Produktivsystem — im Testsystem geht nie eine Antwort an einen Kunden."
+                    : "Solange das aus ist (Probebetrieb), geht jede Antwort an den Mitarbeiter selbst, der sie schreibt.")
+            </div>
+
+            <div class="formular-aktionen">
+                <button class="knopf" disabled="@_laeuft" @onclick="SpeichernAsync">@(_speichert ? "Speichert …" : "Speichern")</button>
+                <button class="knopf sekundaer" disabled="@_laeuft" @onclick="PruefenAsync"
+                        title="Meldet sich mit den gespeicherten Angaben an Posteingang und Postausgang an. Liest und sendet nichts.">
+                    @(_prueft ? "Prüft …" : "Verbindung prüfen")
+                </button>
+                @if (_gespeichert) { <span class="status gut">Gespeichert</span> }
+            </div>
+
+            @if (_pruefung is not null)
+            {
+                <div style="margin-top:12px; display:flex; flex-direction:column; gap:4px">
+                    <span class="status @(_pruefung.ImapGut ? "gut" : "kritisch")">Posteingang: @_pruefung.ImapMeldung</span>
+                    @if (_pruefung.SmtpMeldung.Length > 0)
+                    {
+                        <span class="status @(_pruefung.SmtpGut ? "gut" : "kritisch")">Postausgang: @_pruefung.SmtpMeldung</span>
+                    }
+                </div>
+            }
+            <div class="neben" style="margin-top:12px">
+                @(_p.LetzterAbruf is { } abruf ? $"Letzter Abruf: {abruf.ToLocalTime():dd.MM.yyyy HH:mm}" : "Noch nicht abgerufen.")
+                @if (_p.LetzterFehler is not null) { <span class="krittext"> · @_p.LetzterFehler</span> }
+            </div>
+        </div>
+    </div>
+
+    @* Das Postfach ist klein (2 GB): Was in der Kundenzentrale liegt, muss dort nicht bleiben (MP 09.12.2026) *@
+    <div class="karte">
+        <div class="karte-kopf"><h2>Postfach aufräumen</h2><span class="neben">damit das Postfach nicht vollläuft</span></div>
+        <div class="karte-koerper">
+            <label style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13.5px">
+                Mails erledigter Tickets
+                <input type="number" min="0" max="3650" @bind="_aufraeumTage" style="width:80px" aria-label="Tage bis zum Löschen" />
+                Tage nach „Erledigt“ aus dem Postfach löschen <span class="hinweis-klein">(0 = nie)</span>
+            </label>
+            <div class="hinweis-klein" style="margin-top:6px">
+                Gelöscht werden die eingegangenen Mails des Tickets, die Kopien unserer Antworten in „Gesendet“ und — nach derselben Frist —
+                aussortierte automatische Mails. Endgültig, ohne Papierkorb. Danach liegen die Mails nur noch in der Kundenzentrale;
+                was beim Einlesen nicht übernommen wurde (zu große oder gesperrte Anhänge), ist dann weg. Der Posteingang und offene
+                Tickets werden nie angefasst. Ein gelöschtes Ticket (Spam) verschwindet sofort auch aus dem Postfach.
+                @(_p.Testsystem ? "Im Testsystem läuft das nur über den Knopf." : "Läuft einmal nachts von selbst, solange der Abruf im Hintergrund eingeschaltet ist.")
+            </div>
+            <div class="formular-aktionen">
+                <button class="knopf sekundaer" disabled="@_laeuft" @onclick="AufraeumenAsync"
+                        title="Speichert die Frist und räumt das Postfach jetzt auf.">@(_raeumtAuf ? "Räumt auf …" : "Jetzt aufräumen")</button>
+            </div>
+            @if (_aufraeumErgebnis is not null)
+            {
+                <div class="zert-hinweis" style="margin:10px 0 0; white-space:pre-line">@_aufraeumErgebnis</div>
+            }
+            <div class="neben" style="margin-top:12px">@LetztesAufraeumenText()</div>
+        </div>
+    </div>
+}
+
+@code {
+    private TicketPostfach? _p;
+    private string _imapHost = "", _smtpHost = "", _benutzer = "", _adresse = "", _absenderName = "", _signatur = "", _ordner = "";
+    private int _imapPort = 993, _smtpPort = 587;
+    private string? _passwort;
+    private bool _abrufAktiv, _antwortenFrei;
+    private int _aufraeumTage = 30;
+    private bool _raeumtAuf;
+    private string? _aufraeumErgebnis;
+    private string? _fehler;
+    private bool _speichert, _prueft, _gespeichert;
+    private bool _laeuft => _speichert || _prueft || _raeumtAuf;
+    private TicketPostfachPruefung? _pruefung;
+
+    protected override Task OnInitializedAsync() => LadenAsync();
+
+    private async Task LadenAsync()
+    {
+        try
+        {
+            var antwort = await Http.GetAsync("api/tickets/postfach");
+            if (antwort.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                _fehler = "Das Ticket-Postfach richtet ein Administrator ein.";
+                return;
+            }
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            _p = await antwort.Content.ReadFromJsonAsync<TicketPostfach>();
+            if (_p is null)
+                return;
+            (_imapHost, _imapPort, _smtpHost, _smtpPort) = (_p.ImapHost, _p.ImapPort, _p.SmtpHost, _p.SmtpPort);
+            (_benutzer, _adresse, _absenderName, _signatur, _ordner) = (_p.Benutzer, _p.Adresse, _p.AbsenderName, _p.SignaturHtml, _p.OrdnerVerarbeitet);
+            (_abrufAktiv, _antwortenFrei) = (_p.AbrufAktiv, _p.AntwortenFreigegeben);
+            _aufraeumTage = _p.AufraeumTage;
+            _passwort = null;
+            // Neuer Schlüssel = neuer Rahmen: Das Feld zeigt die gespeicherte (aufgeräumte) Fassung
+            _signaturNr++;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Die Einstellungen konnten nicht geladen werden: {ex.Message}";
+        }
+    }
+
+    private async Task<bool> SpeichernAsync()
+    {
+        _speichert = true;
+        _gespeichert = false;
+        _fehler = null;
+        try
+        {
+            // Was im Schreibfeld steht, ist die Signatur — auch wenn seit dem letzten Speichern nichts getippt wurde
+            _signatur = await JS.InvokeAsync<string>("ticketEditor.lesen", _signaturFeld);
+            var antwort = await Http.PutAsJsonAsync("api/tickets/postfach", new TicketPostfachSpeichern(
+                _imapHost, _imapPort, _smtpHost, _smtpPort, _benutzer, _adresse, _absenderName, _signatur, _ordner,
+                _abrufAktiv, _antwortenFrei, string.IsNullOrEmpty(_passwort) ? null : _passwort, _aufraeumTage));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return false;
+            }
+            await LadenAsync();
+            _gespeichert = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Speichern fehlgeschlagen: {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            _speichert = false;
+        }
+    }
+
+    /// <summary>Geprüft wird, was gespeichert ist — deshalb vorher speichern.</summary>
+    private async Task PruefenAsync()
+    {
+        _pruefung = null;
+        if (!await SpeichernAsync())
+            return;
+        _prueft = true;
+        try
+        {
+            var antwort = await Http.PostAsync("api/tickets/postfach/pruefen", null);
+            if (antwort.IsSuccessStatusCode)
+                _pruefung = await antwort.Content.ReadFromJsonAsync<TicketPostfachPruefung>();
+            else
+                _fehler = await antwort.Content.ReadAsStringAsync();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Die Prüfung ist fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _prueft = false;
+        }
+    }
+
+    /// <summary>Aufgeräumt wird mit der gespeicherten Frist — deshalb vorher speichern.</summary>
+    private async Task AufraeumenAsync()
+    {
+        _aufraeumErgebnis = null;
+        if (!await SpeichernAsync())
+            return;
+        _raeumtAuf = true;
+        try
+        {
+            var antwort = await Http.PostAsync("api/tickets/postfach/aufraeumen", null);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await antwort.Content.ReadAsStringAsync();
+                return;
+            }
+            var a = await antwort.Content.ReadFromJsonAsync<TicketAufraeumen>();
+            if (a is not null)
+            {
+                var zeilen = new List<string>
+                {
+                    a.Geloescht + a.Automatische == 0 && a.Meldungen.Count == 0 ? "Es war nichts fällig."
+                        : $"{a.Geloescht} Mail(s) erledigter Tickets und {a.Automatische} automatische Mail(s) aus dem Postfach gelöscht.",
+                };
+                if (a.Belegung is not null)
+                    zeilen.Add($"Belegung des Postfachs: {a.Belegung}");
+                zeilen.AddRange(a.Meldungen);
+                _aufraeumErgebnis = string.Join("\n", zeilen);
+            }
+            await LadenAsync();
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Das Aufräumen ist fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _raeumtAuf = false;
+        }
+    }
+
+    /// <summary>Stand des letzten Laufs: „Zeitpunkt|Mails|automatische|Belegung“.</summary>
+    private string LetztesAufraeumenText()
+    {
+        var teile = (_p?.LetztesAufraeumen ?? "").Split('|');
+        if (teile.Length < 3 || !DateTime.TryParse(teile[0], null, System.Globalization.DateTimeStyles.RoundtripKind, out var am))
+            return "Noch nicht aufgeräumt.";
+        var text = $"Zuletzt aufgeräumt: {am.ToLocalTime():dd.MM.yyyy HH:mm} — {teile[1]} Mail(s) erledigter Tickets, {teile[2]} automatische.";
+        return teile.Length > 3 && teile[3].Length > 0 ? $"{text} Belegung: {teile[3]}" : text;
+    }
+
+    private ElementReference _signaturFeld;
+
+    private async Task FormatAsync(string befehl) => await JS.InvokeVoidAsync("ticketEditor.befehl", _signaturFeld, befehl);
+    private int _signaturNr;
+}

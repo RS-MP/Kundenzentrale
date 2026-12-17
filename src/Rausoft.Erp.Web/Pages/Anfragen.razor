@@ -1,6 +1,7 @@
 @page "/anfragen"
 @inject HttpClient Http
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 
 @*
    Anfragen aus Website-Formularen: Der Mitarbeiter fügt den Text der
@@ -336,6 +337,16 @@
                                                    NachLauf="EintragErsetzen" />
 
                                     <div class="formular-aktionen">
+                                        @* Der Weg in die Pipeline der Kundenzentrale — ohne Umweg über Odoo *@
+                                        @if (e.VerkaufschanceId is { } chanceId)
+                                        {
+                                            <a class="knopf" href="verkaufschancen/@chanceId">Zur Verkaufschance</a>
+                                        }
+                                        else
+                                        {
+                                            <button class="knopf" disabled="@_sende" @onclick="@(() => VerkaufschanceAnlegenAsync(e))"
+                                                    title="Legt aus dieser Anfrage eine Verkaufschance in der Pipeline an (Firma, Kontakt und Kunde werden übernommen)">Verkaufschance anlegen</button>
+                                        }
                                         @if (e.KundeId is not null)
                                         {
                                             <button class="knopf sekundaer" disabled="@_sende" @onclick="@(() => ZuordnenAsync(e, null))">Zuordnung lösen</button>
@@ -506,6 +517,13 @@
             _sende = false;
         }
     }
+
+    /// <summary>Aus der Anfrage wird eine Verkaufschance der Pipeline; danach geht es auf deren Seite weiter.</summary>
+    private Task VerkaufschanceAnlegenAsync(AnfrageEintrag e) =>
+        AusfuehrenAsync(
+            () => Http.PostAsJsonAsync("api/verkaufschancen",
+                new VerkaufschanceSpeichern(null, null, null, null, null, null, null, null, null, e.Id)),
+            async antwort => Nav.NavigateTo($"verkaufschancen/{await antwort.Content.ReadFromJsonAsync<int>()}"));
 
     private Task AuslesenAsync()
     {

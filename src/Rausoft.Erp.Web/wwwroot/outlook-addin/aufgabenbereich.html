@@ -30,6 +30,9 @@
         .vertrag label.haken input { display: inline; width: auto; margin: 0 6px 0 0; padding: 0; vertical-align: -2px; }
         .vertrag button { margin: 8px 0 4px; }
         .vertrag button:disabled { opacity: .6; cursor: default; }
+        /* Kundensuche: je Treffer ein Knopf über die ganze Breite */
+        .treffer button { display: block; width: 100%; text-align: left; margin: 4px 0 0; background: #fff; overflow-wrap: anywhere; }
+        .treffer button:hover, .treffer button:focus-visible { border-color: #1d5fa8; background: #eef4fb; }
     </style>
     <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 </head>
@@ -50,14 +53,16 @@
         <div id="art"></div>
         <div class="neben" id="hinweis"></div>
         <ul id="kunden"></ul>
+        <div id="wahl"></div>
         <div class="neben" id="wer" style="margin-top:8px"></div>
     </div>
 
     <div class="neben" style="margin-top:12px">
         Wird ein Kunde gefunden, lässt sich die Mail mit Text und Anhängen in seine Akte übernehmen.
         Hängt ein unterschriebener Vertrag als PDF an dieser Mail, lässt er sich hier gleich ablegen —
-        auch ein Vertrag von vor der Kundenzentrale. Mails ohne gefundenen Kunden bleiben vorerst in Outlook.
+        auch ein Vertrag von vor der Kundenzentrale. Wird kein Kunde gefunden oder ist es der falsche,
+        lässt er sich unter dem Ergebnis nach Firmenname oder Kundennummer suchen und wählen.
     </div>
-    <script src="aufgabenbereich.js?v=20261204b"></script>
+    <script src="aufgabenbereich.js?v=20261208a"></script>
 </body>
 </html>

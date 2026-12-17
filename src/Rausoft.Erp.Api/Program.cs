@@ -125,8 +125,12 @@ builder.Services.AddSingleton<AltCrmZugang>();
 builder.Services.AddScoped<KundennummerDienst>();
 builder.Services.AddScoped<AnsprechpartnerDienst>();
 builder.Services.AddScoped<VerkaufsUeberwachung>();
+builder.Services.AddScoped<AboUeberwachung>();
+builder.Services.AddScoped<AboEndeDienst>();
+builder.Services.AddScoped<RechnungslaufDienst>();
 builder.Services.AddScoped<ZahlungsDienst>();
 builder.Services.AddScoped<ZahlungslageDienst>();
+builder.Services.AddScoped<TicketPostfachDienst>();
 // Hintergrund-Takte nur im Produktivsystem: Server-Status-Meldung ans Portal,
 // Zertifikats-Erinnerungen per Mail, Vorgangs-Abgleich mit Odoo (stündlich, nur
 // lesend), Nachfass-Aufgaben zu offenen Angeboten, Einlesen der Kontoauszüge. Im Testsystem läuft nichts von selbst — alles nur auf Knopfdruck.
@@ -136,7 +140,11 @@ if (!instanz.Testsystem)
     builder.Services.AddHostedService<ZertifikatHintergrund>();
     builder.Services.AddHostedService<VorgangsAbgleichHintergrund>();
     builder.Services.AddHostedService<VerkaufsHintergrund>();
+    // Abos mit Ablaufdatum: Aufgabe „Erneuerungsangebot erstellen“ 90 Tage vor dem Ablauf (kein Odoo-Zugriff)
+    builder.Services.AddHostedService<AboHintergrund>();
     builder.Services.AddHostedService<ZahlungsHintergrund>();
+    // Support-Postfach des Ticketsystems: alle zwei Minuten, wenn unter Administration → Ticket-Postfach eingeschaltet
+    builder.Services.AddHostedService<TicketHintergrund>();
 }
 // Löschfrist der Klick-Kennungen von Website-Anfragen — gilt auch im Testsystem
 builder.Services.AddHostedService<AnfragenAufraeumen>();
@@ -325,8 +333,24 @@ app.MapControllers();
 // So läuft die App an der Site-Wurzel UND als IIS-Unteranwendung (z. B.
 // /Kundenzentrale wie beim Urlaubsplaner) — der Basispfad kommt pro Request
 // aus PathBase, an den Dateien muss nichts angepasst werden.
+//
+// Schreibweise des Basispfads: IIS unterscheidet Groß und Klein nicht, Microsoft bei der
+// Rücksprungadresse der Outlook-Anmeldung schon (AADSTS50011, 11.12.2026: jemand hatte
+// „/Kundenzentrale-test“ getippt). Wer die Seite in abweichender Schreibweise öffnet, wird
+// deshalb auf die Schreibweise umgeleitet, die in "Hosting:PfadSchreibweise" steht (z. B. "/Kundenzentrale-Test", so wie die Rücksprungadresse
+// bei Microsoft eingetragen ist). Ohne die Angabe bleibt alles wie getippt. IIS selbst taugt nicht als
+// Quelle: Es meldet den Pfad in Großbuchstaben (auf dem Testserver ausprobiert).
+var pfadSchreibweise = builder.Configuration["Hosting:PfadSchreibweise"]?.TrimEnd('/');
 app.MapFallback(async context =>
 {
+    if (!string.IsNullOrEmpty(pfadSchreibweise) && pfadSchreibweise.StartsWith('/') && !pfadSchreibweise.StartsWith("//")
+        && HttpMethods.IsGet(context.Request.Method)
+        && context.Request.PathBase.Value is { Length: > 0 } getippt
+        && getippt != pfadSchreibweise && string.Equals(getippt, pfadSchreibweise, StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Redirect(pfadSchreibweise + context.Request.Path + context.Request.QueryString);
+        return;
+    }
     var datei = Path.Combine(app.Environment.WebRootPath ?? "", "index.html");
     if (!File.Exists(datei))
     {

@@ -15,6 +15,18 @@ public static class MailZuordnung
     public const string Mehrdeutig = "mehrdeutig";
     public const string Keine = "keine";
     public const string NurEigene = "intern";
+    /// <summary>Der Mitarbeiter hat den Kunden im Add-in selbst gewählt (MP 08.12.2026) — die Regeln oben fanden keinen oder den falschen.</summary>
+    public const string Gewaehlt = "gewaehlt";
+
+    /// <summary>So viele Treffer zeigt die Kundensuche im Add-in höchstens — der Aufgabenbereich ist schmal.</summary>
+    public const int MaxSuchtreffer = 10;
+
+    /// <summary>Suchtext für die Kundenwahl von Hand: ohne Rand, mindestens zwei Zeichen, höchstens 100; sonst null.</summary>
+    public static string? Suchbegriff(string? text)
+    {
+        var t = text?.Trim();
+        return t is { Length: >= 2 and <= 100 } ? t : null;
+    }
 
     /// <summary>Postfächer bei diesen Anbietern sagen nichts über die Firma des Absenders.</summary>
     private static readonly HashSet<string> Freemail = new(StringComparer.OrdinalIgnoreCase)

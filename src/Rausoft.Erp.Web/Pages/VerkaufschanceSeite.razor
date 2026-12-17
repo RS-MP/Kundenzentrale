@@ -1,0 +1,642 @@
+@page "/verkaufschancen/{Id:int}"
+@inject HttpClient Http
+@inject NavigationManager Nav
+
+<PageTitle>@(_c?.Titel ?? "Verkaufschance") · Kundenzentrale</PageTitle>
+
+<a class="zurueck" href="verkaufschancen">← Alle Verkaufschancen</a>
+
+@if (_fehler is not null)
+{
+    <div class="fehler" style="margin-top:10px">@_fehler</div>
+}
+
+@if (_c is { } c)
+{
+    var offen = c.Status == "offen";
+    <div class="vg-kopf" style="margin-top:10px">
+        <div class="titelblock">
+            <h1>@c.Anzeige</h1>
+            <div class="meta">
+                @c.Titel
+                @if (c.KundeId is { } kundeId)
+                {
+                    <span class="trenn">·</span><a href="kunden/@kundeId">Kundenakte @c.Kundennummer</a>
+                }
+                else
+                {
+                    <span class="trenn">·</span><span class="warntext">noch keinem Kunden zugeordnet</span>
+                }
+                <span class="trenn">·</span>@(c.Verkaeufer ?? "ohne Verkäufer")
+                <span class="trenn">·</span>angelegt @c.ErstelltAm.ToLocalTime().ToString("dd.MM.yyyy")@(c.ErstelltVon is not null ? $" von {c.ErstelltVon}" : "")
+            </div>
+        </div>
+        <span class="status @(c.Status == "gewonnen" ? "gut" : c.Status == "verloren" ? "kritisch" : "akzent")">
+            @(c.Status == "gewonnen" ? "Gewonnen" : c.Status == "verloren" ? "Verloren" : "Offen")
+        </span>
+
+        @* Stufe und Ausgang stehen fest oben — das ist die Hauptsache an einer Verkaufschance *@
+        <div class="vk-stufen">
+            @foreach (var s in c.Stufen.Where(s => s.Aktiv || s.Id == c.StufeId))
+            {
+                <button type="button" class="vk-stufe @(s.Id == c.StufeId ? "an" : "")"
+                        disabled="@(!offen || !c.DarfBearbeiten || _sende || s.Id == c.StufeId)"
+                        @onclick="() => StufeSetzenAsync(s.Id)">@s.Name</button>
+            }
+            <span class="neben" style="margin-left:6px">
+                @if (offen)
+                {
+                    <span>in dieser Stufe seit @c.StufeSeit.ToLocalTime().ToString("dd.MM.yyyy")</span>
+                }
+                else
+                {
+                    <span>abgeschlossen am @c.AbgeschlossenAm?.ToLocalTime().ToString("dd.MM.yyyy")@(c.VerlustGrund is not null ? $" — {c.VerlustGrund}" : "")</span>
+                }
+            </span>
+            <span style="flex:1"></span>
+            @if (c.DarfBearbeiten)
+            {
+                @if (offen)
+                {
+                    <button class="knopf klein" style="color:var(--knopf-text)" disabled="@_sende" @onclick="GewonnenOeffnen">Gewonnen …</button>
+                    <button class="knopf sekundaer klein" disabled="@_sende" @onclick="() => { _verloren = !_verloren; _bearbeiten = false; _gewonnen = false; _zurueck = false; }">Verloren …</button>
+                    <button class="knopf sekundaer klein" disabled="@_sende" @onclick="ZurueckOeffnen"
+                            title="Die Chance wartet auf den Kunden oder ruht: bis zu einem Datum aus der Pipeline nehmen">Zurückstellen …</button>
+                }
+                else
+                {
+                    <button class="knopf sekundaer klein" disabled="@_sende" @onclick="OeffnenAsync">Wieder öffnen</button>
+                }
+                <button class="knopf sekundaer klein" disabled="@(c.KundeId is null && c.Email is null)" @onclick="() => _mailFenster = true"
+                        title="@(c.KundeId is null && c.Email is null ? "An dieser Verkaufschance steht keine E-Mail-Adresse — bitte über „Bearbeiten“ eintragen oder einen Kunden zuordnen" : "E-Mail, z. B. mit der Vorlage „Infomappe“ — der Versand steht danach an dieser Verkaufschance")">✉ E-Mail</button>
+                <button class="knopf sekundaer klein" @onclick="() => { _bearbeiten = !_bearbeiten; _verloren = false; _gewonnen = false; }">Bearbeiten</button>
+                @if (c.DarfLoeschen && !c.AusOdoo)
+                {
+                    <button class="knopf sekundaer klein" disabled="@_sende" @onclick="LoeschenAsync">Löschen</button>
+                }
+            }
+        </div>
+
+        @if (offen && c.BestelltHinweis is not null)
+        {
+            <div class="pl-bestellt breit">✓ @c.BestelltHinweis Wenn das diese Verkaufschance ist: „Gewonnen“.</div>
+        }
+        @if (offen && c.ZurueckgestelltBis is { } zBis && !_zurueck)
+        {
+            <div class="pl-zurueck-band @(c.Zurueckgestellt ? "" : "wieder")">
+                @if (c.Zurueckgestellt)
+                {
+                    <span>⏸ <b>Zurückgestellt bis @zBis.ToString("dd.MM.yyyy")</b> — @c.ZurueckgestelltGrund. Bis dahin steht die Chance nicht in der Pipeline.</span>
+                }
+                else
+                {
+                    <span>▶ <b>Wiedervorlage erreicht</b> (zurückgestellt bis @zBis.ToString("dd.MM.yyyy")) — @c.ZurueckgestelltGrund</span>
+                }
+                @if (c.DarfBearbeiten)
+                {
+                    <button class="knopf klein" style="color:var(--knopf-text)" disabled="@_sende" @onclick="WeiterbearbeitenAsync">@(c.Zurueckgestellt ? "Jetzt weiterbearbeiten" : "Es geht weiter")</button>
+                    <button class="knopf sekundaer klein" disabled="@_sende" @onclick="ZurueckOeffnen">@(c.Zurueckgestellt ? "Datum ändern" : "Erneut zurückstellen")</button>
+                }
+            </div>
+        }
+        @if (_zurueck && offen)
+        {
+            <div class="vg-hinweis bearbeiten">
+                <div style="font-weight:600">Zurückstellen — bis wann, und worauf wird gewartet?</div>
+                <div class="pl-zurueck-form">
+                    <label>Wieder zeigen am<input type="date" @bind="_zurueckBis" /></label>
+                    <label style="flex:1 1 260px">Grund<input type="text" maxlength="300" @bind="_zurueckGrund" placeholder="z. B. Kunde entscheidet nach der Budgetrunde im Februar" /></label>
+                </div>
+                <div class="neben" style="margin-top:4px">
+                    Bis dahin steht die Chance nicht in der Pipeline; über „Zurückgestellte zeigen“ bleibt sie sichtbar. Am gewählten Tag ist sie von selbst wieder da.
+                </div>
+                <div style="display:flex; gap:8px; margin-top:6px">
+                    <button class="knopf klein" style="color:var(--knopf-text)" disabled="@_sende" @onclick="ZurueckstellenAsync">Zurückstellen</button>
+                    <button class="knopf sekundaer klein" @onclick="() => _zurueck = false">Abbrechen</button>
+                </div>
+            </div>
+        }
+        @* Gewonnen heißt: jetzt wird geliefert. Der Vorgang dazu entsteht im selben Schritt oder wird gewählt. *@
+        @if (_gewonnen && offen)
+        {
+            var laufende = (c.KundenVorgaenge ?? []).Where(v => !v.Abgeschlossen).ToList();
+            <div class="vg-hinweis bearbeiten">
+                <div style="font-weight:600">Gewonnen — mit welchem Vorgang wird der Auftrag abgearbeitet?</div>
+                @if (c.KundeId is null)
+                {
+                    <div class="warntext" style="margin-top:4px">
+                        Ein Vorgang braucht einen Kunden. Diese Verkaufschance ist noch keinem zugeordnet — bitte erst über „Bearbeiten“ zuordnen,
+                        oder ohne Vorgang abschließen und ihn später nachholen.
+                    </div>
+                }
+                <div class="pl-wahl">
+                    <label class="@(c.KundeId is null ? "aus" : "")">
+                        <input type="radio" name="gewonnen-vorgang" disabled="@(c.KundeId is null)" checked="@(_vorgangWahl == "neu")" @onchange='() => _vorgangWahl = "neu"' />
+                        <span><b>Neuen Vorgang anlegen</b><br /><span class="neben">Vorgangstyp, Odoo-Auftrag und Schritte wählen Sie im nächsten Schritt; mit dem Anlegen ist die Verkaufschance gewonnen.</span></span>
+                    </label>
+                    <label class="@(laufende.Count == 0 ? "aus" : "")">
+                        <input type="radio" name="gewonnen-vorgang" disabled="@(laufende.Count == 0)" checked="@(_vorgangWahl == "vorhanden")" @onchange='() => _vorgangWahl = "vorhanden"' />
+                        <span>
+                            <b>Vorhandenen Vorgang wählen</b><br />
+                            @if (laufende.Count == 0)
+                            {
+                                <span class="neben">Zu diesem Kunden läuft kein Vorgang.</span>
+                            }
+                            else
+                            {
+                                <select @bind="_vorgangId" @bind:after='() => _vorgangWahl = "vorhanden"'>
+                                    <option value="0">— bitte wählen —</option>
+                                    @foreach (var v in laufende)
+                                    {
+                                        <option value="@v.Id">@v.Titel · gestartet @VorgangAnzeige.Datum(v.Start)</option>
+                                    }
+                                </select>
+                            }
+                        </span>
+                    </label>
+                    <label>
+                        <input type="radio" name="gewonnen-vorgang" checked="@(_vorgangWahl == "ohne")" @onchange='() => _vorgangWahl = "ohne"' />
+                        <span><b>Ohne Vorgang</b><br /><span class="neben">Es ist nichts abzuarbeiten — oder der Vorgang wird später nachgeholt (die Seite erinnert daran).</span></span>
+                    </label>
+                </div>
+                <div style="display:flex; gap:8px; margin-top:8px">
+                    <button class="knopf klein" style="color:var(--knopf-text)" disabled="@(_sende || (_vorgangWahl == "vorhanden" && _vorgangId == 0))" @onclick="GewonnenAsync">
+                        @(_vorgangWahl == "neu" ? "Weiter: Vorgang anlegen" : "Als gewonnen abschließen")
+                    </button>
+                    <button class="knopf sekundaer klein" @onclick="() => _gewonnen = false">Abbrechen</button>
+                </div>
+            </div>
+        }
+        @if (c.Status == "gewonnen")
+        {
+            <div class="pl-vorgang">
+                @if (c.VorgangId is { } vorgangId)
+                {
+                    <span>Vorgang: <a href="vorgaenge/@vorgangId"><b>@(c.VorgangTitel ?? "öffnen")</b></a></span>
+                    @if (c.DarfBearbeiten)
+                    {
+                        <button class="textknopf" disabled="@_sende" @onclick="() => VorgangSetzenAsync(null)">lösen</button>
+                    }
+                }
+                else
+                {
+                    var waehlbar = c.KundenVorgaenge ?? [];
+                    <span class="warntext" style="font-weight:600">Zu dieser gewonnenen Verkaufschance gibt es keinen Vorgang.</span>
+                    @if (c.DarfBearbeiten && c.KundeId is not null)
+                    {
+                        <a class="knopf klein" style="color:var(--knopf-text)" href="vorgaenge/neu?chance=@c.Id">Vorgang anlegen</a>
+                        @if (waehlbar.Count > 0)
+                        {
+                            <select @bind="_vorgangId">
+                                <option value="0">— oder vorhandenen wählen —</option>
+                                @foreach (var v in waehlbar)
+                                {
+                                    <option value="@v.Id">@v.Titel · gestartet @VorgangAnzeige.Datum(v.Start)@(v.Abgeschlossen ? " (abgeschlossen)" : "")</option>
+                                }
+                            </select>
+                            <button class="knopf sekundaer klein" disabled="@(_sende || _vorgangId == 0)" @onclick="() => VorgangSetzenAsync(_vorgangId)">Zuordnen</button>
+                        }
+                    }
+                    else if (c.DarfBearbeiten)
+                    {
+                        <span class="neben">Dafür erst einem Kunden zuordnen („Bearbeiten“).</span>
+                    }
+                }
+            </div>
+        }
+        @if (_verloren)
+        {
+            <div class="vg-hinweis bearbeiten">
+                <label>Woran lag es? — steht danach an der Verkaufschance und in der Kundenakte
+                    <input type="text" maxlength="300" @bind="_grund" placeholder="z. B. Preis, anderer Anbieter, Projekt verschoben, keine Rückmeldung" />
+                </label>
+                @if (c.Aufgaben.Any(a => !a.Erledigt))
+                {
+                    <div class="neben" style="margin-top:4px">Die @c.Aufgaben.Count(a => !a.Erledigt) offene(n) Aufgabe(n) dieser Verkaufschance entfallen damit.</div>
+                }
+                <div style="display:flex; gap:8px; margin-top:6px">
+                    <button class="knopf klein" style="color:var(--knopf-text)" disabled="@_sende" @onclick="VerlorenAsync">Als verloren abschließen</button>
+                    <button class="knopf sekundaer klein" @onclick="() => _verloren = false">Abbrechen</button>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (_bearbeiten)
+    {
+        <div class="karte" style="margin-bottom:16px">
+            <div class="karte-kopf"><h2>Verkaufschance bearbeiten</h2></div>
+            <VerkaufschanceFormular ChanceId="c.Id" Bisher="c" Stufen="c.Stufen" Mitarbeiter="c.Mitarbeiter" Fertig="BearbeitetAsync" />
+        </div>
+    }
+    @if (c.KundeId is { } kid)
+    {
+        <KundenHinweise KundeId="kid" Vorsatz="Zum Kunden" />
+    }
+
+    @if (_mailFenster)
+    {
+        @* Ohne Kunden (Website-Anfrage) geht die Mail an den Kontakt der Chance *@
+        <EmailFenster KundeId="c.KundeId ?? 0" VerkaufschanceId="c.Id" Geschlossen="MailFensterZuAsync" />
+    }
+    @* Passt ein Kunde aus dem Bestand? Dann ist die Zuordnung ein Klick — danach läuft der Rest von selbst *@
+    @if (c.KundeId is null && c.DarfBearbeiten && _kundentreffer is { Count: > 0 } passende)
+    {
+        <div class="zert-hinweis">
+            <strong>Im Kundenbestand gefunden — gehört die Verkaufschance dazu?</strong>
+            <div class="pl-kundentreffer">
+                @foreach (var t in passende)
+                {
+                    <span>
+                        <button class="knopf klein" style="color:var(--knopf-text)" disabled="@_sende" @onclick="() => KundeZuordnenAsync(t.KundeId)">
+                            @t.Firmenname (@t.Kundennummer) zuordnen
+                        </button>
+                        <span class="neben">@t.Grund@(t.Archiviert ? " · im Archiv" : "")</span>
+                    </span>
+                }
+            </div>
+        </div>
+    }
+
+    <div class="vg-raster">
+        <div>
+            <div class="karte">
+                <div class="karte-kopf">
+                    <h2>Aufgaben</h2>
+                    <span class="neben" title="Anrufe, Termine, Wiedervorlagen — sie stehen auch unter „Meine Aufgaben“@(c.KundeId is not null ? " und in der Kundenakte" : "")">Anrufe, Termine, Wiedervorlagen</span>
+                    <span style="flex:1"></span>
+                    @if (offen)
+                    {
+                        <button class="knopf klein" style="color:var(--knopf-text)" @onclick="() => { _neueAufgabe = !_neueAufgabe; _aufgabeBearbeiten = null; }">+ Aufgabe</button>
+                    }
+                </div>
+                @if (_neueAufgabe)
+                {
+                    <AufgabeFormular KundeId="c.KundeId" VerkaufschanceId="c.Id" Fertig="AufgabeFertigAsync" />
+                }
+                @if (c.Aufgaben.Count == 0 && !_neueAufgabe)
+                {
+                    <div class="leer-hinweis">
+                        @(offen ? "Kein nächster Schritt geplant — ohne Aufgabe erinnert niemand an diese Verkaufschance." : "Keine Aufgaben.")
+                    </div>
+                }
+                @foreach (var a in c.Aufgaben)
+                {
+                    <div class="ma-zeile @(a.Erledigt ? "pl-erledigt" : "")">
+                        <div class="ma-datum @(a.Ueberfaellig ? "krittext" : "")">
+                            @if (a.Erledigt)
+                            {
+                                <div class="neben">erledigt @a.ErledigtAm?.ToLocalTime().ToString("dd.MM.")</div>
+                            }
+                            else if (a.Faellig is { } f)
+                            {
+                                <div>@f.ToString("dd.MM.")</div>
+                                <div class="neben">@VorgangAnzeige.Relativ(f)</div>
+                            }
+                            else
+                            {
+                                <div class="neben">ohne Datum</div>
+                            }
+                        </div>
+                        <div class="ma-haupt">
+                            <div class="ma-titel">@a.Titel</div>
+                            <div class="ma-meta">
+                                <span>@(a.Art ?? "To-do")</span>
+                                <span class="trenn">·</span><span>@(a.Zustaendig ?? "niemand")</span>
+                            </div>
+                            @if (a.Beschreibung is not null)
+                            {
+                                <div class="neben" style="white-space:pre-wrap; margin-top:3px">@a.Beschreibung</div>
+                            }
+                        </div>
+                        <div class="ma-akt">
+                            @if (a.DarfErledigen)
+                            {
+                                <button class="knopf @(a.Erledigt ? "sekundaer" : "") klein" style="@(a.Erledigt ? null : "color:var(--knopf-text)")" disabled="@_sende"
+                                        @onclick="() => ErledigtAsync(a)">@(a.Erledigt ? "Wieder öffnen" : "Erledigt")</button>
+                            }
+                            @if (a.DarfBearbeiten && !a.Erledigt)
+                            {
+                                <button class="knopf sekundaer klein"
+                                        @onclick="() => { _aufgabeBearbeiten = _aufgabeBearbeiten == a.Id ? null : a.Id; _neueAufgabe = false; }">Bearbeiten</button>
+                            }
+                        </div>
+                    </div>
+                    @if (_aufgabeBearbeiten == a.Id)
+                    {
+                        <AufgabeFormular @key="a.Id" KundeId="c.KundeId" VerkaufschanceId="c.Id" AufgabeId="a.Id" Fertig="AufgabeFertigAsync" />
+                    }
+                }
+            </div>
+
+            <div class="karte">
+                <div class="karte-kopf"><h2>Verlauf der Verkaufschance</h2></div>
+                <div class="erfassen">
+                    <div class="reihe" style="align-items:center">
+                        <input type="text" style="flex:1 1 260px" maxlength="4000" placeholder="Notiz — z. B. was im Gespräch herauskam"
+                               @bind="_notiz" @bind:event="oninput" @onkeydown="NotizTasteAsync" />
+                        <button class="knopf klein" style="color:var(--knopf-text)" disabled="@(_sende || string.IsNullOrWhiteSpace(_notiz))" @onclick="NotizAsync">Notiz speichern</button>
+                    </div>
+                </div>
+                <ul class="vg-verlauf">
+                    @foreach (var e in c.Verlauf)
+                    {
+                        <li>
+                            <span class="wann">@e.Zeitpunkt.ToLocalTime().ToString("dd.MM.yy HH:mm")</span>
+                            <div>
+                                <div class="wer">@(e.Von ?? "Kundenzentrale (automatisch)")</div>
+                                <div class="vg-text">@e.Text</div>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </div>
+
+        <div>
+            @* Was der Kunde wann angefragt und erhalten hat — auf einen Blick, ohne den Verlauf zu lesen (MP 15.12.2026) *@
+            <div class="karte">
+                <div class="karte-kopf">
+                    <h2>Was der Kunde erhalten hat</h2>
+                    <span class="neben" title="Website-Anfragen, von dieser Verkaufschance aus gesendete E-Mails und Angebote aus dem Odoo-Import">mit Datum</span>
+                </div>
+                @if (c.Stationen is not { Count: > 0 })
+                {
+                    <div class="leer-hinweis">Noch nichts — hier erscheinen Anfragen des Kunden, gesendete E-Mails (z. B. die Infomappe) und Angebote.</div>
+                }
+                else
+                {
+                    <ul class="vg-verlauf">
+                        @foreach (var st in c.Stationen)
+                        {
+                            <li>
+                                <span class="wann">@st.Datum.ToString("dd.MM.yyyy")</span>
+                                <div>
+                                    <strong>@(st.Art == "mail" ? "✉ " : st.Art == "angebot" ? "€ " : "↘ ")@st.Text</strong>
+                                    @if (st.Zusatz is not null) { <div class="wer">@st.Zusatz</div> }
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+
+            <div class="karte">
+                <div class="karte-kopf"><h2>Kontakt</h2></div>
+                <div class="karte-koerper pl-fakten">
+                    <div><span>Firma</span><span>@(c.Kundenname ?? c.Firma ?? "—")</span></div>
+                    @if (c.Kundenname is not null && c.Firma is not null && c.Firma != c.Kundenname)
+                    {
+                        <div><span>laut Interessent</span><span>@c.Firma</span></div>
+                    }
+                    <div><span>Kontakt</span><span>@(c.Kontakt ?? "—")</span></div>
+                    <div><span>E-Mail</span><span>@if (c.Email is not null) { <a href="mailto:@c.Email">@c.Email</a> } else { <text>—</text> }</span></div>
+                    <div><span>Telefon</span><span>@if (c.Telefon is not null) { <a href="tel:@c.Telefon">@c.Telefon</a> } else { <text>—</text> }</span></div>
+                    <div><span>Verkäufer</span><span>@(c.Verkaeufer ?? "—")</span></div>
+                    @if (c.AnfrageHerkunft is not null)
+                    {
+                        <div><span>Herkunft</span><span>Website-Anfrage: @c.AnfrageHerkunft · <a href="anfragen">Anfragen</a></span></div>
+                    }
+                    else if (c.AusOdoo)
+                    {
+                        <div><span>Herkunft</span><span>aus Odoo übernommen</span></div>
+                    }
+                </div>
+                @if (c.Notiz is not null)
+                {
+                    <div class="karte-koerper" style="border-top:1px solid var(--border); white-space:pre-wrap">@c.Notiz</div>
+                }
+            </div>
+
+            <div class="karte">
+                <div class="karte-kopf">
+                    <h2>Angebote in Odoo</h2>
+                    <span class="neben">Stand des letzten Odoo-Imports</span>
+                </div>
+                @if (c.KundeId is null)
+                {
+                    <div class="leer-hinweis">Angebote erscheinen hier, sobald die Verkaufschance einem Kunden zugeordnet ist („Bearbeiten“).</div>
+                }
+                else if (c.Angebote.Count == 0)
+                {
+                    <div class="leer-hinweis">Zu diesem Kunden kennt der Odoo-Import kein Angebot. Angebote werden bis zur Umstellung in Odoo geschrieben.</div>
+                }
+                else
+                {
+                    <ul class="vg-verlauf">
+                        @foreach (var a in c.Angebote)
+                        {
+                            <li>
+                                <span class="wann">@(a.Datum is { } datum ? VorgangAnzeige.Datum(datum) : "ohne Datum")</span>
+                                <div><strong>@a.Nummer</strong> · <span class="@(a.Offen ? "warntext" : "")">@a.Stand</span></div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </div>
+    </div>
+}
+else if (_fehler is null)
+{
+    <div class="leer-hinweis">Lade Verkaufschance …</div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private VerkaufschanceDetail? _c;
+    private List<AnfrageDublette>? _kundentreffer;
+    private string? _fehler;
+    private bool _sende, _bearbeiten, _verloren, _gewonnen, _zurueck, _neueAufgabe, _mailFenster;
+    private DateOnly? _zurueckBis;
+    private string _zurueckGrund = "";
+    /// <summary>"neu" · "vorhanden" · "ohne"</summary>
+    private string _vorgangWahl = "neu";
+    private int _vorgangId;
+    private int? _aufgabeBearbeiten;
+    private string _grund = "", _notiz = "";
+
+    protected override Task OnParametersSetAsync() => LadenAsync();
+
+    private async Task LadenAsync()
+    {
+        try
+        {
+            var antwort = await Http.GetAsync($"api/verkaufschancen/{Id}");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _c = null;
+                _fehler = antwort.StatusCode == System.Net.HttpStatusCode.NotFound
+                    ? "Diese Verkaufschance gibt es nicht (mehr)." : await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _c = await antwort.Content.ReadFromJsonAsync<VerkaufschanceDetail>();
+            _kundentreffer = _c is { KundeId: null, DarfBearbeiten: true }
+                ? await Http.GetFromJsonAsync<List<AnfrageDublette>>($"api/verkaufschancen/{Id}/kundentreffer")
+                : null;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Die Verkaufschance konnte nicht geladen werden: {ex.Message}";
+        }
+    }
+
+    private Task StufeSetzenAsync(int stufeId) =>
+        SendenAsync(() => Http.PutAsJsonAsync($"api/verkaufschancen/{Id}/stufe", new VerkaufschanceStufeSetzen(stufeId)));
+
+    private async Task KundeZuordnenAsync(int kundeId)
+    {
+        if (await SendenAsync(() => Http.PutAsJsonAsync($"api/verkaufschancen/{Id}/kunde", new AnfrageKundeSetzen(kundeId))))
+            AufgabenSignal.Melden();
+    }
+
+    /// <summary>Nach dem Senden kann die Stufe gewechselt haben — deshalb neu laden.</summary>
+    private async Task MailFensterZuAsync(bool geaendert)
+    {
+        _mailFenster = false;
+        if (geaendert)
+            await LadenAsync();
+    }
+
+    private void ZurueckOeffnen()
+    {
+        _zurueck = !_zurueck;
+        _verloren = _gewonnen = _bearbeiten = false;
+        // Vorgabe: in vier Wochen bzw. das bisherige Datum, wenn es noch in der Zukunft liegt
+        _zurueckBis = _c is { Zurueckgestellt: true } ? _c.ZurueckgestelltBis : DateOnly.FromDateTime(DateTime.Now).AddDays(28);
+        _zurueckGrund = _c?.ZurueckgestelltGrund ?? "";
+    }
+
+    private async Task ZurueckstellenAsync()
+    {
+        if (await SendenAsync(() => Http.PutAsJsonAsync($"api/verkaufschancen/{Id}/zurueckstellen", new VerkaufschanceZurueckstellen(_zurueckBis, _zurueckGrund))))
+            _zurueck = false;
+    }
+
+    private Task WeiterbearbeitenAsync() => SendenAsync(() => Http.DeleteAsync($"api/verkaufschancen/{Id}/zurueckstellen"));
+
+    private void GewonnenOeffnen()
+    {
+        _zurueck = false;
+        _gewonnen = !_gewonnen;
+        _verloren = false;
+        _bearbeiten = false;
+        _vorgangId = 0;
+        // Vorgabe: neuer Vorgang — ohne Kunden geht nur „ohne Vorgang“
+        _vorgangWahl = _c?.KundeId is null ? "ohne" : "neu";
+    }
+
+    private async Task GewonnenAsync()
+    {
+        if (_vorgangWahl == "neu")
+        {
+            // Die Chance wird erst mit dem Anlegen des Vorgangs gewonnen — wer dort abbricht, hat nichts verändert
+            Nav.NavigateTo($"vorgaenge/neu?chance={Id}");
+            return;
+        }
+        var vorgang = _vorgangWahl == "vorhanden" && _vorgangId > 0 ? _vorgangId : (int?)null;
+        if (await SendenAsync(() => Http.PostAsJsonAsync($"api/verkaufschancen/{Id}/abschluss", new VerkaufschanceAbschluss(true, null, vorgang))))
+        {
+            _gewonnen = false;
+            _vorgangId = 0;
+        }
+    }
+
+    private async Task VorgangSetzenAsync(int? vorgangId)
+    {
+        if (await SendenAsync(() => Http.PutAsJsonAsync($"api/verkaufschancen/{Id}/vorgang", new VerkaufschanceVorgangSetzen(vorgangId))))
+            _vorgangId = 0;
+    }
+
+    private async Task VerlorenAsync()
+    {
+        if (await SendenAsync(() => Http.PostAsJsonAsync($"api/verkaufschancen/{Id}/abschluss", new VerkaufschanceAbschluss(false, _grund))))
+        {
+            _verloren = false;
+            _grund = "";
+            AufgabenSignal.Melden();
+        }
+    }
+
+    private async Task OeffnenAsync()
+    {
+        if (await SendenAsync(() => Http.PostAsync($"api/verkaufschancen/{Id}/oeffnen", null)))
+            AufgabenSignal.Melden();
+    }
+
+    private async Task LoeschenAsync()
+    {
+        if (!await Rueckfrage.FragenAsync(
+                $"Verkaufschance „{_c?.Titel}“ löschen?\n\nLöschen ist für Irrtümer gedacht (doppelt angelegt). Eine verlorene Chance bitte als „verloren“ abschließen — dann bleibt sie nachvollziehbar. {(_c?.KundeId is null ? "Die Aufgaben dieser Verkaufschance werden mitgelöscht." : "Die Aufgaben bleiben als gewöhnliche Aufgaben des Kunden stehen.")}",
+                "Verkaufschance löschen"))
+            return;
+        _fehler = null;
+        var antwort = await Http.DeleteAsync($"api/verkaufschancen/{Id}");
+        if (!antwort.IsSuccessStatusCode)
+        {
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+            return;
+        }
+        Nav.NavigateTo("verkaufschancen");
+    }
+
+    private async Task BearbeitetAsync(int? id)
+    {
+        _bearbeiten = false;
+        if (id is not null)
+            await LadenAsync();
+    }
+
+    private async Task AufgabeFertigAsync(bool gespeichert)
+    {
+        _neueAufgabe = false;
+        _aufgabeBearbeiten = null;
+        if (gespeichert)
+            await LadenAsync();
+    }
+
+    private async Task ErledigtAsync(ChanceAufgabe a)
+    {
+        if (await SendenAsync(() => Http.PutAsJsonAsync($"api/kunden/aufgaben/{a.Id}/erledigt", new ErledigtSetzen(!a.Erledigt))))
+            AufgabenSignal.Melden();
+    }
+
+    private async Task NotizTasteAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_notiz))
+            await NotizAsync();
+    }
+
+    private async Task NotizAsync()
+    {
+        if (await SendenAsync(() => Http.PostAsJsonAsync($"api/verkaufschancen/{Id}/notiz", new VerkaufschanceNotiz(_notiz))))
+            _notiz = "";
+    }
+
+    private async Task<bool> SendenAsync(Func<Task<HttpResponseMessage>> aufruf)
+    {
+        _fehler = null;
+        _sende = true;
+        try
+        {
+            var antwort = await aufruf();
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return false;
+            }
+            await LadenAsync();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _fehler = $"Das hat nicht geklappt: {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+}

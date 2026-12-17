@@ -216,6 +216,160 @@ Claude kopieren" den fertigen Textblock für den Systemprompt bzw. die
 Projektanweisungen; interne Begründungen sind ausgenommen. Kundennamen und
 Preise gehören nicht in Leitlinien.
 
+## Verkaufschancen
+
+Bereich **Verkaufschancen**: jeder Interessent auf dem Weg zum Auftrag als Karte,
+je Stufe eine Spalte. Auf der Karte stehen Firma, Titel, der **nächste Schritt**
+und der Verkäufer. Steht dort „kein nächster Schritt geplant“, erinnert niemand an
+diese Chance — dann eine Aufgabe anlegen.
+
+- **Anlegen:** „+ Verkaufschance“ (Telefon, Messe, Partner-Tipp) oder auf der Seite
+  **Anfragen** an einer Website-Anfrage „Verkaufschance anlegen“. Den Kunden im
+  Bestand suchen und zuordnen; gibt es ihn noch nicht, reicht der Firmenname — die
+  Zuordnung lässt sich später über „Bearbeiten“ nachholen.
+- **Stufe ändern:** Karte in eine andere Spalte ziehen, oder die Karte öffnen und
+  oben die Stufe anklicken.
+- **Aufgaben** (Anruf, Termin, Wiedervorlage): auf der Seite der Chance
+  „+ Aufgabe“. Sie stehen wie alle Aufgaben unter **Meine Aufgaben** und in der
+  Kundenakte und lassen sich weitergeben oder in den Pool eines Bereichs legen.
+- **Notiz:** im Verlauf der Chance eintragen, was im Gespräch herauskam.
+- **Gewonnen:** „Gewonnen …“ fragt, mit welchem Vorgang der Auftrag abgearbeitet
+  wird. „Neuen Vorgang anlegen“ führt auf die Seite „Vorgang anlegen“ — der Kunde
+  steht schon fest, Sie wählen Vorgangstyp, Odoo-Auftrag und was bestellt wurde;
+  mit dem Anlegen ist die Chance gewonnen. Läuft zum Kunden schon ein Vorgang,
+  wählen Sie ihn stattdessen aus. „Ohne Vorgang“ geht auch — die Seite der Chance
+  erinnert dann daran und bietet das Nachholen an.
+- **E-Mail mit Vorlage:** Auf der Seite der Chance „✉ E-Mail“ — Vorlage wählen
+  (z. B. Infomappe), senden. Der Versand steht danach an der Chance. Ist die Vorlage
+  einer Stufe zugeordnet, **rückt die Chance von selbst in diese Stufe**; das
+  Mailfenster kündigt es an. Aus der Kundenakte gesendet gilt dasselbe, wenn der
+  Kunde genau eine offene Verkaufschance hat.
+- **Noch kein Kunde** (Anfrage über die Website): „✉ E-Mail“ geht trotzdem — an
+  die Adresse der Chance, mit der Anrede „Guten Tag Vorname Nachname“. Sobald der
+  Kunde im Bestand ist, ordnet die Kundenzentrale die Chance von selbst zu, wenn die
+  E-Mail-Adresse eindeutig zu einem Kunden gehört; sonst schlägt die Seite der
+  Chance passende Kunden vor („zuordnen“). Mit der Zuordnung stehen die bisherigen
+  Mails und Aufgaben in der Kundenakte.
+- **Angebot:** Sobald in Odoo ein Angebot an den Kunden gesendet ist, rückt die
+  Chance binnen einer Stunde in die Angebots-Stufe (ein Angebot im Entwurf erst
+  mit dem nächtlichen Import). Dafür muss die Chance einem Kunden zugeordnet sein.
+- **Von selbst geht es nur nach vorn.** Zurück oder eine Stufe überspringen: von
+  Hand, wie bisher.
+- **Was der Kunde erhalten hat:** Die Karte rechts auf der Seite der Chance zeigt
+  mit Datum, was er angefragt und bekommen hat — Anfrage, Infomappe, Angebot.
+  Dieselbe Folge steht in der Kundenakte an der Chance.
+- **Auslöser einrichten** (Vertrieb, Admin): „Stufen einrichten“ → an der Stufe
+  die E-Mail-Vorlagen wählen und bei der Angebots-Stufe den Haken „in Odoo ein
+  Angebot angelegt ist“ setzen.
+- **Zurückstellen:** Wartet die Chance auf den Kunden oder ruht sie, auf ihrer
+  Seite „Zurückstellen …“ wählen — mit Datum und Grund. Sie verschwindet aus der
+  Pipeline und steht am gewählten Tag von selbst wieder da. Dazwischen zeigt der
+  Schalter „Zurückgestellte zeigen“ auf der Pipeline-Seite alle ruhenden Chancen;
+  „Jetzt weiterbearbeiten“ holt eine vorzeitig zurück.
+- **Verloren:** „Verloren …“ mit Grund. Die offenen Aufgaben der Chance entfallen.
+  „Wieder öffnen“ holt Chance und Aufgaben zurück. Löschen ist nur für Irrtümer
+  gedacht.
+- **Angebote** werden weiter in Odoo geschrieben. Die Seite der Chance zeigt die
+  Angebote und Aufträge des Kunden aus Odoo; ist dort ein Auftrag bestätigt, steht
+  ein Hinweis an der Chance — „Gewonnen“ klicken Sie selbst.
+- **In der Kundenakte** steht eine offene Verkaufschance oben in der Lage-Zeile
+  „Vertrieb“ und unter „Offen bei diesem Kunden“ — mit Stufe, Verkäufer und
+  nächstem Schritt. So sehen auch Technik und Buchhaltung, dass der Vertrieb an
+  dem Kunden arbeitet.
+- **Stufen einrichten** (Vertrieb, Admin): umbenennen, ordnen, ergänzen, ausblenden.
+
+Ansehen kann die Verkaufschancen jeder; anlegen und ändern Vertrieb und Admin.
+
+## Abos (zum Durchspielen)
+
+Bereich **Abos** (Vertrieb, Admin, Compliance, Buchhaltung). Bis zur Umstellung führt
+Odoo die Abos; sie stehen hier zum Lesen. **Probe-Abos** entstehen aus einem
+Probe-Angebot und dienen dazu, den künftigen Ablauf an echten Fällen durchzuspielen —
+ohne Nummer, ohne Rechnung, ohne Versand.
+
+- **Abo anlegen:** am Angebot „Kunde hat bestellt …“ — Beginn, Bestellnummer des
+  Kunden und wie das Abo ins nächste Jahr geht: automatisch, automatisch mit
+  dauerhafter Bestellnummer oder nur mit neuer Bestellung (Abo mit Ablaufdatum).
+- **Erweiterung anbieten (Upsell):** am Abo. Im Produktkatalog nur markieren, was
+  dazukommt; das Angebot rechnet anteilig nach Monaten bis zur nächsten Verlängerung.
+- **Erneuerung anbieten:** am Abo. Das Angebot enthält die Positionen des Abos für das
+  nächste Jahr; mit „Kunde hat bestellt …“ trägt das Abo die neue Bestellnummer.
+- **Abo mit Ablaufdatum:** 90 Tage vor dem Ablauf bekommt der Verkäufer die Aufgabe
+  „Erneuerungsangebot erstellen“. Ohne Bestellung bis zum Ablauf läuft das Abo weiter,
+  die Rechnung wird zurückgehalten. Ist die Bestellung unterwegs: am Abo „30 Tage
+  pausieren“ (auch Buchhaltung). Im Testsystem startet die Prüfung der Knopf
+  „Erneuerungen jetzt prüfen“ auf der Liste.
+
+- **Laufzeit:** am Angebot wählbar — 12 Monate sind die Regel, 6 Monate möglich.
+- **Abo-Monate** zählen ab dem Tag des Startdatums (Abo vom 11.12.: 11.12.–10.01. …).
+  Halbe Monate gibt es nicht; eine Erweiterung gilt ab dem Beginn des Abo-Monats.
+- **Wechsel von Volumen oder Stufe:** „Erweiterung anbieten“, im Produktkatalog das neue
+  Volumen markieren. Das Angebot zieht das bisherige ab („abzüglich bisher“).
+- **Benutzer:** Für die Staffel zählen alle Benutzer, auch die enthaltenen. Bei einer
+  Erweiterung nur die neuen eintragen — der Bestand wird mitgezählt.
+- **Kündigung / Abo beenden:** am Abo „Kündigung eintragen / Abo beenden …“. Es entsteht
+  ein Vorgang, damit der Kunde in der Shared Cloud deaktiviert wird; seine Schritte
+  starten nach dem letzten Tag des Abos. Welche Schritte das sind, legen Admins und
+  Bereichsleiter unter **Vorgangstypen** fest (Haken „wird von selbst angelegt, wenn
+  ein Abo gekündigt wird oder endet“).
+
+## Rechnungslauf (Schattenlauf)
+
+Bereich **Rechnungslauf** unter Finanzen. Bis zur Umstellung stellt Odoo die Rechnungen;
+hier wird für die Probe-Abos mitgerechnet — ohne Rechnungsnummer, nichts wird versendet.
+
+- **Stichtag wählen:** Die Vorschau zeigt, was zu berechnen wäre, was zurückgehalten ist
+  (Bestellung fehlt) und wo ein Preis fehlt.
+- **Probe-Rechnungen erzeugen** (Buchhaltung, Admin): legt die Rechnungen an und schiebt
+  bei den Abos den Zeitraum weiter. Ein Lauf lässt sich zurücknehmen, bis er
+  festgeschrieben ist.
+- Eine Rechnung enthält je nach Fall den ersten oder den neuen Zeitraum, einmalige
+  Positionen, die restlichen Abo-Monate einer Erweiterung und bei einem Wechsel die
+  Gutschrift des Bisherigen.
+- **Einmalangebot** (nur einmalige Positionen): am Angebot „Kunde hat bestellt …“ — es
+  entsteht kein Abo; der nächste Lauf stellt die Positionen in Rechnung. Solange noch
+  keine Rechnung dazu existiert, lässt sich die Bestellung am Angebot zurücknehmen.
+- **Lauf festschreiben** (Buchhaltung, Admin): Die Rechnungen sind danach unveränderlich,
+  der Lauf lässt sich nicht mehr zurücknehmen.
+
+### Gutschrift und Storno
+
+An einer **festgeschriebenen** Rechnung (Buchhaltung, Admin):
+
+- **„Gutschrift …“** — Zeilen ankreuzen, Betrag bei Bedarf verkleinern, Grund eintragen.
+  Es entsteht ein eigener Beleg mit Bezug auf die Rechnung. Mehrere Gutschriften sind
+  möglich, zusammen nie mehr als die Rechnung netto ausmacht.
+- **„Stornieren …“** — hebt die Rechnung ganz auf. Mit dem Haken **„Neu berechnen
+  lassen“** steht das Abo wieder wie vor der Rechnung, und der nächste Lauf stellt die
+  berichtigte Rechnung. Das geht nur bei der jüngsten Rechnung des Abos.
+- Die Rechnung selbst bleibt immer unverändert stehen; an ihr sieht man ihre
+  Gutschriften, das Storno und was netto von ihr bleibt.
+
+**E-Rechnung (ZUGFeRD):** Das PDF einer Rechnung, Gutschrift oder eines Stornos trägt
+das Rechnungs-XML in sich. Fehlt dafür etwas am Kunden (PLZ, Ort, Land, bei Reverse
+Charge die USt-IdNr.), steht das oben auf der Seite der Rechnung — bis es ergänzt ist,
+entsteht das PDF ohne XML. Unter „Angaben“ lässt sich das XML einzeln holen.
+
+**Sprache:** Die Rechnung übernimmt die Sprache des Angebots (Deutsch oder Englisch).
+Bis zum Festschreiben lässt sie sich an der Rechnung umstellen; Gutschrift und Storno
+sprechen die Sprache ihrer Rechnung.
+
+## Angebote, Abos und Rechnungen in der Kundenakte
+
+In der Kundenakte steht rechts der Block **„Angebote, Abos & Rechnungen“** (Vertrieb,
+Admin, Compliance, Buchhaltung): die Angebote aus der Kundenzentrale, die Probe-Abos
+und die Probe-Rechnungen des Kunden. **„Neues Angebot“** öffnet den Produktkatalog für
+diesen Kunden.
+
+**Rabatte im Angebot:** an der Position „Rabatt“ eintragen — in % oder als fester
+Betrag, dauerhaft oder für eine Zahl von Monaten. Für mehrere Positionen auf einmal und
+für einen festen Betrag aufs ganze Angebot gibt es unter den Positionen den Knopf
+„Rabatt …“; World-Check ist dort zunächst ausgenommen. Der Rabatt steht im PDF, im Abo
+und auf jeder Rechnung als eigene Zeile.
+
+**Rechnung als PDF:** auf der Rechnung „PDF ansehen“ — sie sieht aus wie die
+Angebotsseite, ohne Deckblatt und Nachschaltseiten.
+
 ## Offene Angebote und Aufträge
 
 Bereich **Angebote**: drei Listen direkt aus Odoo.
@@ -351,6 +505,63 @@ klicken). Sie verschwinden für alle und kommen bei der nächsten Übernahme aus
 Odoo nicht wieder; unter „Entfernt“ (unter der Liste) lassen sie sich
 wiederherstellen.
 
+## Tickets (Support)
+
+Im Menü **Tickets** (nur mit der Rolle Support oder Admin) stehen die Anfragen aus
+dem Support-Postfach. Jede neue Mail wird ein Ticket mit einer Nummer (`T-00042`);
+Antworten des Kunden landen im selben Ticket.
+
+- **Alle offenen / Meine / Pool / Erledigt:** Die Liste öffnet mit allen offenen
+  Tickets, die eigenen sind am linken Rand markiert. Neue Tickets liegen im **Pool**,
+  bis sie jemand nimmt. Das **Suchfeld** durchsucht alle Tickets, auch erledigte,
+  bis in den Text der Mails — nützlich für „hatten wir das schon einmal?“. „ungelesen“ heißt: Es ist etwas eingegangen, das noch niemand
+  geöffnet hat.
+- **Ticket öffnen:** Links steht der Verlauf, die neueste Nachricht oben und
+  aufgeklappt; ältere stehen als eine Zeile und klappen per Klick auf („Alle
+  aufklappen“ oben rechts). Kundenmails stehen links, eigene Antworten und Notizen
+  eingerückt und farbig. Von einer Antwort ist nur der neue Text zu sehen — „Frühere
+  Mails anzeigen“ zeigt, was darunter zitiert ist. Ein Klick auf ein Bild in einer
+  Mail öffnet es groß. Rechts stehen Status (alle
+  vier Zustände jederzeit wählbar), Zuständig, Kunde, Empfänger und frühere
+  Tickets des Kunden. Oben bleiben **Antworten**, **Interne Notiz** und
+  **Übernehmen** immer erreichbar. Ist kein Kunde zugeordnet, lässt er sich rechts
+  über das Suchfeld zuordnen — erst dann erscheint das Ticket in seiner Akte.
+- **Antworten** öffnet ein Fenster mit Anrede und Signatur (Ihr Name, darunter die
+  Support-Angaben). Text hineinschreiben oder eine **Vorlage** wählen — der Text
+  bleibt bearbeitbar. **Senden** schickt die Antwort über das Support-Postfach; das
+  Ticket steht danach auf „Wartet auf Kunde“. **Erledigt** setzen Sie selbst über
+  den Status. Schreibt der Kunde wieder, öffnet sich das Ticket von selbst.
+- **Das Antwortfenster zurechtlegen:** Am Kopf des Fensters lässt es sich mit der
+  Maus verschieben, an der Ecke unten rechts größer oder kleiner ziehen. Das Ticket
+  dahinter bleibt lesbar und lässt sich weiter rollen. Ein Doppelklick auf den Kopf
+  setzt das Fenster zurück in die Mitte. Auf breiten Bildschirmen stellt **Rechts
+  andocken** die Antwort als Spalte neben den Verlauf; **Als Fenster** löst sie
+  wieder. Der Browser merkt sich Ihre Anordnung für diesen Rechner.
+- **In der Kundenakte** sehen alle Mitarbeiter die Tickets des Kunden (Lage, „Offen
+  bei diesem Kunden“, Verlauf) und können sie lesen. Bearbeiten können Support und Admin.
+- **Empfänger:** Über dem Antwortfeld stehen **An** und **Cc**. Beides lässt sich
+  ändern; es gilt dann für diese und alle weiteren Antworten des Tickets.
+- **Dateien mitschicken:** „Datei anhängen“ unter dem Antwortfeld. Dateien einer
+  Vorlage sind angehakt und lassen sich abwählen.
+- **Vorlagen:** Knopf **Antwortvorlagen** (Seite Tickets) — anlegen, ändern,
+  löschen. Eine gelungene Antwort wird über **„Als Vorlage übernehmen …“** an der
+  gesendeten Antwort zur Vorlage: Namen und Einzelheiten des Kunden herausnehmen,
+  benennen, speichern.
+- **Mail aus dem eigenen Postfach als Ticket:** In Outlook **Weiterleiten** an das
+  Support-Postfach und ganz oben **Support Weiterleitung** schreiben. Das Ticket
+  gehört dann dem Kunden, der die Mail geschrieben hat, und die übrigen
+  Empfänger der Mail stehen in Cc — die Antwort erreicht wieder die Richtigen.
+  Ohne diese zwei Wörter wird es ein Ticket von Ihnen selbst.
+- **Interne Notiz:** bleibt im Ticket und geht nie an den Kunden.
+- **Spam löschen:** Knopf **Löschen** oben rechts im Ticket. Das Ticket verschwindet
+  ganz, auch die Mail im Postfach. Hat schon jemand geantwortet, kann nur ein
+  Admin löschen — sonst bitte auf „Erledigt“ setzen.
+- **Anhänge** einer Mail lassen sich herunterladen. Dateiarten, die ein Programm
+  ausführen könnten, und sehr große Dateien werden nicht übernommen — das steht
+  dann an der Nachricht, die Datei liegt weiter im Postfach.
+- Steht über dem Antwortfeld „Testsystem“ oder „Probebetrieb“, geht die Antwort
+  an Sie selbst und nicht an den Kunden.
+
 ## Zahlungen (Buchhaltung)
 
 1. Kontoauszug im Online-Banking als **CSV-MT940** exportieren (nicht als PDF),
@@ -393,7 +604,9 @@ Administration → Benutzer & Rollen. Vertrauliche Verträge sieht vollständig 
 wer die Rolle „Vertrauliche Verträge" hat. Das Wiki pflegen Admin, Compliance
 und Wiki-Redakteure (nur ihre freigegebenen Themen). Kommunikationsleitlinien
 geben ausschließlich Compliance und Admin frei. Die Seite **Zahlungen** sehen nur
-Buchhaltung und Admin.
+Buchhaltung und Admin. **Tickets** bearbeiten Support und Admin; das
+Ticket-Postfach richtet ein Admin ein. **Verkaufschancen** sieht jeder; anlegen,
+ändern und abschließen dürfen Vertrieb und Admin.
 
 ## Bei Problemen
 

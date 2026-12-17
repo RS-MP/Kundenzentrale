@@ -501,3 +501,6 @@ appsettings.Production.json
 
 # n8n-Export des Website-Lead-Workflows (Vorlage fuer "Anfrage in Odoo"), bleibt lokal
 ID.prove Website Lead Tracking to Odoo.json
+
+# Muster-Angebote aus Odoo: echte Kunden und Preise, bleiben lokal
+/Angebote aus Odoo/

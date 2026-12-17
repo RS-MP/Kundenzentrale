@@ -53,7 +53,9 @@ public record AufgabeZeile(
     /// <summary>An der Aufgabe ist etwas passiert, das der Betrachter noch nicht gesehen hat.</summary>
     bool Neu = false,
     /// <summary>Verlauf an der Aufgabe, das Neueste zuerst.</summary>
-    List<AufgabeEreignisEintrag>? Verlauf = null);
+    List<AufgabeEreignisEintrag>? Verlauf = null,
+    /// <summary>Verkaufschance, zu der die Aufgabe gehört (Aktivität oder Wiedervorlage der Pipeline).</summary>
+    int? VerkaufschanceId = null);
 
 /// <summary>
 /// Was der Betrachter an einer Aufgabe darf (AufgabenRegeln, Entscheidung 04.12.2026): Den Auftrag

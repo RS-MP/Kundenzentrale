@@ -111,6 +111,9 @@ else
                 <div class="vg-feldgruppe">
                     <label class="vg-feld">Name<input type="text" maxlength="100" @bind="_name" disabled="@lesend" /></label>
                     <label class="vg-feld">Kurzbeschreibung<input type="text" maxlength="300" @bind="_beschreibung" disabled="@lesend" placeholder="erscheint beim Anlegen unter dem Namen" /></label>
+                    <label class="kat-haken" title="Wird ein Abo gekündigt oder endet es, legt die Kundenzentrale diesen Vorgang von selbst an — damit der Kunde in der Shared Cloud deaktiviert wird. Höchstens ein Vorgangstyp trägt den Haken.">
+                        <input type="checkbox" @bind="_beiAboEnde" disabled="@lesend" /> wird von selbst angelegt, wenn ein Abo gekündigt wird oder endet
+                    </label>
                 </div>
             </div>
             <div class="vg-tabelle-wrap">
@@ -212,6 +215,7 @@ else
     private bool _neu;
     private string _name = "";
     private string _beschreibung = "";
+    private bool _beiAboEnde;
     private List<Zeile> _zeilen = [];
     private bool _kopieOffen;
     private string _kopieName = "";
@@ -245,6 +249,7 @@ else
                 return;
             _name = _typ.Name;
             _beschreibung = _typ.Beschreibung ?? "";
+            _beiAboEnde = _typ.BeiAboEnde;
             var zeilen = _typ.Schritte.Select(s => new Zeile
             {
                 Titel = s.Titel, BereichId = s.BereichId, FristTage = s.FristTage, Bedingung = s.Bedingung,
@@ -267,6 +272,7 @@ else
         _typ = null;
         _name = "";
         _beschreibung = "";
+        _beiAboEnde = false;
         _zeilen = [new Zeile()];
         _fehler = null;
         _meldung = null;
@@ -298,7 +304,7 @@ else
             _zeilen.Select((z, i) => new VorgangstypSchrittDaten(i + 1, z.Titel, z.BereichId, z.FristTage,
                 z.WartetAuf is { } w && nr.TryGetValue(w, out var n) ? n : null,
                 string.IsNullOrWhiteSpace(z.Bedingung) ? null : z.Bedingung,
-                z.Benachrichtigung, string.IsNullOrWhiteSpace(z.Pflichtfeld) ? null : z.Pflichtfeld, z.AutoAbhaken)).ToList());
+                z.Benachrichtigung, string.IsNullOrWhiteSpace(z.Pflichtfeld) ? null : z.Pflichtfeld, z.AutoAbhaken)).ToList(), _beiAboEnde);
     }
 
     private Task SpeichernAsync() => AusfuehrenAsync(async () =>

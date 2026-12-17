@@ -40,7 +40,12 @@ public class Ausgangsmail
 {
     public int Id { get; set; }
 
-    public int KundeId { get; set; }
+    /// <summary>
+    /// Kunde, in dessen Akte die Mail steht. Leer bei einer Mail an den Kontakt einer Verkaufschance,
+    /// die noch keinem Kunden zugeordnet ist (Website-Anfrage, MP 15.12.2026) — sie steht dann nur an
+    /// der Chance und zieht mit der Zuordnung in die Akte um.
+    /// </summary>
+    public int? KundeId { get; set; }
     public Kunde? Kunde { get; set; }
 
     public int MitarbeiterId { get; set; }
@@ -71,6 +76,13 @@ public class Ausgangsmail
         (ids ?? []).Where(i => i > 0).Distinct().Take(40).ToList() is { Count: > 0 } liste ? $";{string.Join(';', liste)};" : null;
 
     public int? TextbausteinId { get; set; }
+
+    /// <summary>
+    /// Verkaufschance, zu der die Mail gehört — von deren Seite aus geschrieben oder, bei genau
+    /// einer offenen Chance des Kunden, von selbst zugeordnet. Grundlage für „Was der Kunde
+    /// erhalten hat“ und den automatischen Stufenwechsel.
+    /// </summary>
+    public int? VerkaufschanceId { get; set; }
 
     public MailKanal Kanal { get; set; }
 

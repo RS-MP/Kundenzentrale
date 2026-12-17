@@ -28,7 +28,9 @@ public class OdooImportController(OdooImportDienst dienst, ChatterImportDienst c
         if (start.Modus is not (ChatterImportDienst.ModusAnalyse or ChatterImportDienst.ModusDryRun
             or ChatterImportDienst.ModusImport or ChatterImportDienst.ModusAnfragen
             or ChatterImportDienst.ModusAnfragenProbe or ChatterImportDienst.ModusAnfragenImport
-            or ChatterImportDienst.ModusMahn or ChatterImportDienst.ModusKontakteProbe))
+            or ChatterImportDienst.ModusMahn or ChatterImportDienst.ModusKontakteProbe
+            or ChatterImportDienst.ModusProdukte
+            or ChatterImportDienst.ModusChancenProbe or ChatterImportDienst.ModusChancenImport))
             return BadRequest("Unbekannter Modus.");
         if (start.Modus == ChatterImportDienst.ModusAnalyse && string.IsNullOrWhiteSpace(start.Kunde))
             return BadRequest("Für die Analyse bitte einen Kunden angeben (KundenNr oder Odoo-ID); " +
@@ -36,7 +38,8 @@ public class OdooImportController(OdooImportDienst dienst, ChatterImportDienst c
         // Auswertung und Übernahme der Website-Anfragen laufen immer über alle Verkaufschancen
         var kunde = start.Modus is ChatterImportDienst.ModusAnfragen or ChatterImportDienst.ModusAnfragenProbe
             or ChatterImportDienst.ModusAnfragenImport or ChatterImportDienst.ModusMahn
-            or ChatterImportDienst.ModusKontakteProbe ? null : start.Kunde;
+            or ChatterImportDienst.ModusKontakteProbe or ChatterImportDienst.ModusProdukte
+            or ChatterImportDienst.ModusChancenProbe or ChatterImportDienst.ModusChancenImport ? null : start.Kunde;
         if (!chatter.Starten(start.Modus, kunde, start.AnhaengeLaden))
             return BadRequest("Es läuft bereits ein Chatter-Lauf.");
         return Ok(ChatterStatusErmitteln());

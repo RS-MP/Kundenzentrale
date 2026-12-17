@@ -27,6 +27,14 @@ public class Textbaustein
 
     public bool Aktiv { get; set; } = true;
 
+    /// <summary>
+    /// Stufe der Pipeline, in die eine offene Verkaufschance rückt, sobald eine Mail mit diesem
+    /// Baustein gesendet ist (z. B. „Infomappe“ → Stufe „Infomappe“). Gepflegt wird das an der
+    /// Stufe („Stufen einrichten“), nicht am Baustein.
+    /// </summary>
+    public int? VerkaufsStufeId { get; set; }
+    public Rausoft.Erp.Domain.Vertrieb.VerkaufsStufe? VerkaufsStufe { get; set; }
+
     /// <summary>Odoo mail.template-Id — macht die Übernahme wiederholbar.</summary>
     public int? OdooId { get; set; }
     public string? OdooModell { get; set; }
@@ -104,6 +112,9 @@ public static class AnhangAbgleich
         ".scr", ".pif", ".cpl", ".hta", ".jar", ".lnk", ".reg", ".dll", ".sys", ".iso", ".img", ".chm",
         ".html", ".htm", ".svg", ".docm", ".xlsm", ".pptm", ".dotm", ".xltm",
     };
+
+    /// <summary>Dateiart, die nicht angenommen wird (nach der Endung) — auch für Anhänge eingehender Mails.</summary>
+    public static bool IstGesperrt(string dateiname) => Gesperrt.Contains(Path.GetExtension(dateiname));
 
     public sealed record Plan(IReadOnlyList<OdooAnhangInfo> Laden, IReadOnlyList<int> EntfernenIds, IReadOnlyList<string> Hinweise);
 

@@ -96,6 +96,22 @@ if (args.Contains("mahn-analyse"))
     await new MahnAnalyse(odoo).AusfuehrenAsync();
     return 0;
 }
+// Modus "produkt-analyse": Produktstamm mit Auswahlwerten und tatsächlicher Verwendung
+// (laufende Abos, offene Angebote, nie verwendet) — nur lesen, ohne Preise und Kundennamen.
+// --ausgabe <Datei> schreibt den Bericht zusätzlich als Datei.
+if (args.Contains("produkt-analyse"))
+{
+    if (Option("--ausgabe") is { } datei)
+    {
+        await using var bericht = new StringWriter();
+        await new ProduktAnalyse(odoo, bericht).AusfuehrenAsync();
+        Console.Write(bericht.ToString());
+        await File.WriteAllTextAsync(datei, bericht.ToString());
+    }
+    else
+        await new ProduktAnalyse(odoo).AusfuehrenAsync();
+    return 0;
+}
 // Modus "anfragen-analyse": zählt, was Odoo zu früheren Website-Anfragen enthält
 // (Verkaufschancen mit Formular- und Herkunftsfeldern) — nur lesen.
 if (args.Contains("anfragen-analyse"))
@@ -108,6 +124,13 @@ if (args.Contains("anfragen-analyse"))
 if (args.Contains("anfragen-import"))
 {
     await new AnfragenImporter(odoo, dryRun: args.Contains("--dry-run")).AusfuehrenAsync();
+    return 0;
+}
+// Modus "chancen-import": übernimmt die offenen Verkaufschancen mit Stufe, Verkäufer und
+// geplanten Aktivitäten in die Pipeline (Odoo nur lesen); mit --dry-run wird nichts gespeichert.
+if (args.Contains("chancen-import"))
+{
+    await new VerkaufschancenImporter(odoo, dryRun: args.Contains("--dry-run")).AusfuehrenAsync();
     return 0;
 }
 if (args.Contains("chatter-import"))

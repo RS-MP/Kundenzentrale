@@ -13,9 +13,16 @@ public record OutlookKonfiguration(
     bool Eingerichtet, string? TenantId, string? ClientId, string? AnmeldeHinweis, string Angemeldet,
     bool Testsystem, string? EmpfaengerErzwungen);
 
-public record OutlookMail(string? Absender, List<string>? Empfaenger, string? Betreff, string? MessageId);
+/// <param name="KundeId">Der Mitarbeiter hat den Kunden selbst gewählt — dann gilt dieser statt der Suche über Adresse und Domäne.</param>
+public record OutlookMail(string? Absender, List<string>? Empfaenger, string? Betreff, string? MessageId, int? KundeId = null);
 
-/// <param name="Art">"adresse" · "domaene" · "mehrdeutig" · "keine" · "intern"</param>
+/// <summary>Treffer der Kundensuche im Add-in — nur was zum Erkennen des Kunden nötig ist.</summary>
+public record OutlookKundenTreffer(int Id, string Firmenname, string Kundennummer, string? Ort);
+
+/// <param name="Mehr">Es gibt mehr Treffer als gezeigt — genauer suchen.</param>
+public record OutlookKundenSuche(List<OutlookKundenTreffer> Treffer, bool Mehr);
+
+/// <param name="Art">"adresse" · "domaene" · "mehrdeutig" · "keine" · "intern" · "gewaehlt"</param>
 /// <param name="Dokumentarten">Dokumentarten für einen Vertrag von vor der Kundenzentrale (neues Dokument).</param>
 public record OutlookZuordnung(string Angemeldet, string Art, List<OutlookKunde> Kunden, string Hinweis,
     List<string>? Dokumentarten = null);

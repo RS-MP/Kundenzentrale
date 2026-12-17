@@ -38,7 +38,8 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
         var bausteine = await db.Textbausteine.AsNoTracking()
             .Where(t => t.Aktiv && t.EntferntAm == null)
             .OrderBy(t => t.Verwendung).ThenBy(t => t.Name)
-            .Select(t => new MailBaustein(t.Id, t.Name, t.Verwendung, t.Anhaenge.Count))
+            .Select(t => new MailBaustein(t.Id, t.Name, t.Verwendung, t.Anhaenge.Count,
+                t.VerkaufsStufe != null && t.VerkaufsStufe.Aktiv ? t.VerkaufsStufe.Name : null))
             .ToListAsync(ct);
         var ich = await IchAsync(ct);
         var umleitung = await UmleitungAsync(ich, ct);
@@ -47,6 +48,44 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
             await VertragsdokumenteAsync(kundeId, ct)));
 
     }
+
+    /// <summary>
+    /// Fenster „E-Mail“ von der Seite einer Verkaufschance aus. Mit zugeordnetem Kunden dasselbe
+    /// wie in der Akte. Ohne Kunden (Website-Anfrage, MP 15.12.2026) geht die Mail an den Kontakt
+    /// der Chance — <see cref="MailAuswahl.KundeId"/> ist dann 0.
+    /// </summary>
+    [HttpGet("chance/{chanceId:int}")]
+    public async Task<ActionResult<MailAuswahl>> AuswahlChance(int chanceId, CancellationToken ct)
+    {
+        var chance = await db.Verkaufschancen.AsNoTracking().Where(c => c.Id == chanceId)
+            .Select(c => new { c.KundeId, c.Firma, c.Kontakt, c.Email }).FirstOrDefaultAsync(ct);
+        if (chance is null)
+            return NotFound();
+        if (chance.KundeId is { } kundeId)
+            return await Auswahl(kundeId, ct);
+        var kontakt = MailRegeln.Adressen(chance.Email).Gueltig.FirstOrDefault() is { } adresse
+            ? new List<MailAnsprechpartner> { new(KontaktDerChance, chance.Kontakt ?? "Kontakt der Verkaufschance", adresse) }
+            : [];
+        var bausteine = await db.Textbausteine.AsNoTracking()
+            .Where(t => t.Aktiv && t.EntferntAm == null)
+            .OrderBy(t => t.Verwendung).ThenBy(t => t.Name)
+            .Select(t => new MailBaustein(t.Id, t.Name, t.Verwendung, t.Anhaenge.Count,
+                t.VerkaufsStufe != null && t.VerkaufsStufe.Aktiv ? t.VerkaufsStufe.Name : null))
+            .ToListAsync(ct);
+        var ich = await IchAsync(ct);
+        var umleitung = await UmleitungAsync(ich, ct);
+        return Ok(new MailAuswahl(0, Domain.Vertrieb.VerkaufschancenRegeln.Anzeige(null, chance.Firma, chance.Kontakt), kontakt, bausteine,
+            !string.IsNullOrWhiteSpace(ich?.MailSignaturHtml), umleitung.Aktiv, umleitung.Adresse, umleitung.Hinweis));
+    }
+
+    /// <summary>Platzhalter-Nummer für „der Kontakt der Chance“ in der Ansprechpartner-Auswahl — kein Datensatz.</summary>
+    private const int KontaktDerChance = -1;
+
+    /// <summary>Die Chance ohne Kunden, an deren Kontakt eine Mail geht; <c>null</c>, wenn es sie so nicht gibt.</summary>
+    private Task<Domain.Vertrieb.Verkaufschance?> ChanceOhneKundeAsync(int? chanceId, CancellationToken ct) =>
+        chanceId is { } id
+            ? db.Verkaufschancen.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.KundeId == null, ct)
+            : Task.FromResult<Domain.Vertrieb.Verkaufschance?>(null);
 
     /// <summary>
     /// Vertrags-PDFs des Kunden zum Anhängen: je Bestandteil die neueste Fassung, laufende und
@@ -98,15 +137,34 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
         var ich = await IchAsync(ct);
         if (ich is null)
             return Forbid();
-        var kunde = await db.Kunden.AsNoTracking().Where(k => k.Id == daten.KundeId)
-            .Select(k => new { k.Firmenname, k.Kundennummer }).FirstOrDefaultAsync(ct);
-        if (kunde is null)
-            return NotFound();
-        var ansprechpartner = daten.AnsprechpartnerId is not { } apId ? null
-            : await db.Ansprechpartner.AsNoTracking().Where(a => a.Id == apId && a.KundeId == daten.KundeId)
-                .Select(a => new { a.Anrede, a.Titel, a.Vorname, a.Nachname, a.Email }).FirstOrDefaultAsync(ct);
-        if (daten.AnsprechpartnerId is not null && ansprechpartner is null)
-            return BadRequest("Der Ansprechpartner gehört nicht zu diesem Kunden.");
+        // Empfänger-Seite: der Kunde mit Ansprechpartner — oder der Kontakt einer Chance ohne Kunden
+        string firma;
+        string? kundennummer, empfaengerName, empfaengerEmail, briefanrede;
+        if (daten.KundeId == 0)
+        {
+            if (await ChanceOhneKundeAsync(daten.VerkaufschanceId, ct) is not { } chance)
+                return NotFound();
+            (firma, kundennummer) = (chance.Firma ?? "", null);
+            (empfaengerName, empfaengerEmail) = (chance.Kontakt, chance.Email);
+            briefanrede = Domain.Vertrieb.VerkaufschancenRegeln.AnredeOhneKunde(chance.Kontakt);
+        }
+        else
+        {
+            var kunde = await db.Kunden.AsNoTracking().Where(k => k.Id == daten.KundeId)
+                .Select(k => new { k.Firmenname, k.Kundennummer }).FirstOrDefaultAsync(ct);
+            if (kunde is null)
+                return NotFound();
+            var ansprechpartner = daten.AnsprechpartnerId is not { } apId ? null
+                : await db.Ansprechpartner.AsNoTracking().Where(a => a.Id == apId && a.KundeId == daten.KundeId)
+                    .Select(a => new { a.Anrede, a.Titel, a.Vorname, a.Nachname, a.Email }).FirstOrDefaultAsync(ct);
+            if (daten.AnsprechpartnerId is not null && ansprechpartner is null)
+                return BadRequest("Der Ansprechpartner gehört nicht zu diesem Kunden.");
+            (firma, kundennummer) = (kunde.Firmenname, kunde.Kundennummer);
+            empfaengerName = ansprechpartner is null ? null : $"{ansprechpartner.Vorname} {ansprechpartner.Nachname}";
+            empfaengerEmail = ansprechpartner?.Email;
+            briefanrede = ansprechpartner is null ? null
+                : new Ansprechpartner { Anrede = ansprechpartner.Anrede, Titel = ansprechpartner.Titel, Nachname = ansprechpartner.Nachname }.Briefanrede();
+        }
         var baustein = daten.TextbausteinId is not { } bausteinId ? null
             : await db.Textbausteine.AsNoTracking().Where(t => t.Id == bausteinId && t.Aktiv && t.EntferntAm == null)
                 .Select(t => new { t.Id, t.Betreff, t.InhaltHtml }).FirstOrDefaultAsync(ct);
@@ -126,11 +184,8 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
             hinweise.Add(MailRegeln.EnthaeltSignatur(baustein?.InhaltHtml)
                 ? "Es ist noch keine Signatur hinterlegt — an ihrer Stelle steht dein Name."
                 : "Es ist noch keine Signatur hinterlegt — die Mail geht ohne.");
-        var werte = MailRegeln.Werte(kunde.Firmenname, kunde.Kundennummer,
-            ansprechpartner is null ? null : $"{ansprechpartner.Vorname} {ansprechpartner.Nachname}", ansprechpartner?.Email,
-            ich.Anzeigename, EchteAdresse(ich.Email), signatur,
-            ansprechpartner is null ? null
-                : new Ansprechpartner { Anrede = ansprechpartner.Anrede, Titel = ansprechpartner.Titel, Nachname = ansprechpartner.Nachname }.Briefanrede());
+        var werte = MailRegeln.Werte(firma, kundennummer, empfaengerName, empfaengerEmail,
+            ich.Anzeigename, EchteAdresse(ich.Email), signatur, briefanrede);
 
         var betreff = MailRegeln.Fuellen(string.IsNullOrWhiteSpace(daten.Betreff) ? baustein?.Betreff : daten.Betreff, werte, html: false).Trim();
         // Setzt der Baustein die Signatur selbst ein, kommt sie nicht noch einmal ans Ende
@@ -168,19 +223,29 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
             return BadRequest(fehler);
         if (string.IsNullOrWhiteSpace(daten.GraphId) || daten.GraphId.Length > 1000)
             return BadRequest("Die Kennung der Nachricht im Postfach fehlt.");
-        if (!await db.Kunden.AnyAsync(k => k.Id == daten.KundeId, ct))
+        // Mail an den Kontakt einer Chance ohne Kunden: keine Akte, kein Ansprechpartner-Datensatz
+        var ohneKunde = daten.KundeId == 0;
+        if (ohneKunde)
+        {
+            if (await ChanceOhneKundeAsync(daten.VerkaufschanceId, ct) is null)
+                return NotFound();
+            daten = daten with { AnsprechpartnerId = null, VertragsdokumentIds = null };
+        }
+        else if (!await db.Kunden.AnyAsync(k => k.Id == daten.KundeId, ct))
             return NotFound();
         if (daten.AnsprechpartnerId is { } apId && !await db.Ansprechpartner.AnyAsync(a => a.Id == apId && a.KundeId == daten.KundeId, ct))
             return BadRequest("Der Ansprechpartner gehört nicht zu diesem Kunden.");
         if (await db.Ausgangsmails.AnyAsync(m => m.MitarbeiterId == ich.Id && m.GraphId == daten.GraphId, ct))
             return Conflict("Diese Mail ist bereits festgehalten.");
+        if (!ohneKunde && daten.VerkaufschanceId is { } chanceId && !await db.Verkaufschancen.AnyAsync(c => c.Id == chanceId && c.KundeId == daten.KundeId, ct))
+            return BadRequest("Die Verkaufschance gehört nicht zu diesem Kunden.");
 
         var jetzt = DateTime.UtcNow;
         var html = OdooMailvorlage.Saeubern(daten.Html);
         var anhaenge = (daten.Anhaenge ?? []).Select(a => Dateinamen.Sicher(a, 200, "anhang")).Take(50).ToList();
         var mail = new Ausgangsmail
         {
-            KundeId = daten.KundeId,
+            KundeId = ohneKunde ? null : daten.KundeId,
             MitarbeiterId = ich.Id,
             AnsprechpartnerId = daten.AnsprechpartnerId,
             An = Liste(daten.An)!,
@@ -195,13 +260,15 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
                     .Select(d => d.Id).ToListAsync(ct))
                 : null,
             TextbausteinId = daten.TextbausteinId,
+            VerkaufschanceId = daten.VerkaufschanceId,
             Kanal = MailKanal.Postfach,
             GraphId = daten.GraphId,
             NachrichtenKennung = Kennung(daten.NachrichtenKennung),
             Status = daten.Gesendet ? AusgangsmailStatus.Gesendet : AusgangsmailStatus.Entwurf,
             AngelegtAm = jetzt,
             GesendetAm = daten.Gesendet ? jetzt : null,
-            Aktivitaet = new Aktivitaet
+            // Ohne Kunden gibt es keine Akte — die Mail steht an der Verkaufschance
+            Aktivitaet = ohneKunde ? null : new Aktivitaet
             {
                 KundeId = daten.KundeId,
                 Typ = AktivitaetsTyp.EMail,
@@ -214,6 +281,9 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
         };
         InVerlauf(mail);
         db.Ausgangsmails.Add(mail);
+        // Gesendet: Die Verkaufschance des Kunden hält den Versand fest und rückt vor, wenn der Baustein eine Stufe auslöst
+        if (daten.Gesendet)
+            await VerkaufschancenAutomatik.MailGesendetAsync(db, mail, ct);
         await db.SaveChangesAsync(ct);
         return Ok(mail.Id);
     }
@@ -229,7 +299,7 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
                         && (kundeId == null || m.KundeId == kundeId))
             .OrderByDescending(m => m.AngelegtAm)
             .Take(50)
-            .Select(m => new MailOffen(m.Id, m.GraphId!, m.KundeId, m.Kunde!.Firmenname, m.Betreff, m.An, m.AngelegtAm))
+            .Select(m => new MailOffen(m.Id, m.GraphId!, m.KundeId ?? 0, m.Kunde != null ? m.Kunde.Firmenname : "Verkaufschance ohne Kunden", m.Betreff, m.An, m.AngelegtAm))
             .ToListAsync(ct));
     }
 
@@ -265,12 +335,14 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
                     mail.Cc = Liste(daten.Cc);
                 }
                 mail.NachrichtenKennung = Kennung(daten.NachrichtenKennung) ?? mail.NachrichtenKennung;
-                mail.Aktivitaet ??= new Aktivitaet
-                {
-                    KundeId = mail.KundeId, Typ = AktivitaetsTyp.EMail, MitarbeiterId = mail.MitarbeiterId,
-                    AnsprechpartnerId = mail.AnsprechpartnerId, Richtung = AktivitaetsRichtung.Ausgehend, Betreff = "",
-                };
+                if (mail.KundeId is { } mailKunde)
+                    mail.Aktivitaet ??= new Aktivitaet
+                    {
+                        KundeId = mailKunde, Typ = AktivitaetsTyp.EMail, MitarbeiterId = mail.MitarbeiterId,
+                        AnsprechpartnerId = mail.AnsprechpartnerId, Richtung = AktivitaetsRichtung.Ausgehend, Betreff = "",
+                    };
                 InVerlauf(mail);
+                await VerkaufschancenAutomatik.MailGesendetAsync(db, mail, ct);
                 break;
             case "geloescht":
                 mail.Status = AusgangsmailStatus.Verworfen;
@@ -373,9 +445,11 @@ public class MailController(ErpDbContext db, AngemeldeterMitarbeiter angemeldet,
     }
 
     /// <summary>Schreibt den Stand der Mail in ihren Verlaufseintrag.</summary>
-    private static void InVerlauf(Ausgangsmail mail)
+    internal static void InVerlauf(Ausgangsmail mail)
     {
-        var eintrag = mail.Aktivitaet!;
+        // Mail an eine Chance ohne Kunden: Es gibt (noch) keine Akte
+        if (mail.Aktivitaet is not { } eintrag)
+            return;
         var gesendet = mail.Status == AusgangsmailStatus.Gesendet;
         eintrag.Zeitpunkt = mail.GesendetAm ?? mail.AngelegtAm;
         eintrag.Betreff = VorgangsHilfen.Kuerzen(gesendet ? mail.Betreff : $"E-Mail vorbereitet: {mail.Betreff}", 300);

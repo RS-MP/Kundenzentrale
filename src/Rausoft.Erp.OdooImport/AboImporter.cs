@@ -201,6 +201,11 @@ public class AboImporter(OdooClient odoo, bool dryRun, string? verbindung = null
 
         var geschrieben = await db.SaveChangesAsync();
         Console.WriteLine($"Gespeichert ({geschrieben} Datensätze inkl. Audit-Log).");
+
+        // Offene Verkaufschancen rücken vor, sobald Odoo ein Angebot für den Kunden kennt
+        var gehoben = await VerkaufschancenAutomatik.AngeboteNachziehenAsync(db, DateTime.UtcNow);
+        if (gehoben > 0)
+            Console.WriteLine($"Verkaufschancen: {gehoben} wegen eines Angebots in Odoo in die Angebots-Stufe gehoben.");
     }
 
     private static readonly string[] GrundFelder =

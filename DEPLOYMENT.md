@@ -23,6 +23,72 @@ Option dokumentiert.
 
 ## Nachzuziehende Schritte (Testbetrieb → Server)
 
+- [ ] **Ticketsystem Stufe 1 (09.12.2026):** Publish wie üblich; die Migration `Tickets` läuft
+  beim Start (drei neue Tabellen `Tickets`, `TicketNachrichten`, `TicketAnhaenge`; die Spalte
+  `Einstellungen.Wert` wird von 1000 auf 4000 Zeichen verlängert — nichts wird umgebaut). Neues
+  Paket MailKit (MIT), keine Installation auf dem Server nötig. **Gegen IONOS nicht geprüft**
+  (lokal kein Passwort). Im **Testsystem** mit dem Postfach `test-support@idprove.de`:
+  1. Der Server muss `imap.ionos.de:993` und `smtp.ionos.de:587` erreichen (ausgehend, Firewall).
+  2. Administration → **Ticket-Postfach**: Posteingangsserver `imap.ionos.de`, Port `993`,
+     Postausgangsserver `smtp.ionos.de`, Port `587`, Benutzername und Support-Adresse
+     `test-support@idprove.de`, Absendername, Passwort, Support-Angaben für die Signatur →
+     **Speichern**, dann **Verbindung prüfen**. Erwartet: zweimal „Anmeldung in Ordnung“.
+  3. Wer testet, braucht die Rolle **Support** (oder Admin) und eine echte E-Mail-Adresse am
+     Benutzer (Administration → Benutzer & Rollen) — dorthin gehen im Testsystem alle Antworten.
+  4. Von außen eine Mail an `test-support@idprove.de` schicken, am besten mit eingefügtem
+     Bildschirmfoto und einem PDF. Menü **Tickets** → **Postfach abrufen**. Erwartet: „1 neues
+     Ticket“, das Ticket steht im Pool, Text, Bild und Anhang sind zu sehen. Im Postfach liegt
+     die Mail jetzt im Ordner „Kundenzentrale“.
+  5. Ticket öffnen, **Übernehmen**, antworten (**Senden**). Erwartet: Die Antwort kommt beim
+     Tester an (Absender = Support-Adresse, Betreff „AW: … [T-0000x]“, oben der Vermerk
+     „Testsystem“), sie liegt im Postfach unter „Gesendet“, das Ticket steht auf „Wartet auf Kunde“.
+  6. Auf diese Antwort aus dem eigenen Postfach antworten → **Postfach abrufen**. Erwartet:
+     „1 Antwort einem Ticket zugeordnet“, das Ticket steht wieder auf „In Arbeit“ mit „ungelesen“.
+  7. **Bitte melden:** Fehlermeldungen im Wortlaut (besonders bei „Verbindung prüfen“), Mails,
+     die falsch dargestellt werden, und ob der Ordner „Gesendet“ gefunden wird.
+  8. **Weiterleitung (Nachtrag 09.12.2026, Migration `TicketEmpfaenger`: eine Spalte an `Tickets`):**
+     Eine Kundenmail aus dem eigenen Postfach **weiterleiten** an `test-support@idprove.de`, ganz oben
+     **Support Weiterleitung** schreiben → **Postfach abrufen**. Erwartet: Das Ticket nennt als
+     Absender den Kunden (nicht dich), in Cc stehen die übrigen Beteiligten der ursprünglichen Mail,
+     an der Nachricht steht „Weitergeleitet von …“. Deine Adresse am Benutzer (Administration →
+     Benutzer & Rollen) muss die sein, von der du weiterleitest. **Bitte melden**, wenn der Absender
+     nicht erkannt wird — dann brauche ich die ersten Zeilen der weitergeleiteten Mail, wie Outlook
+     sie zeigt („Von: … Gesendet: … An: … Betreff: …“), und welches Outlook es war.
+  9. Im Ticket **An/Cc** ändern → „Empfänger speichern“; antworten mit **Datei anhängen** (kommt im
+     Testsystem bei dir an, mit Anhang); an der gesendeten Antwort **„Als Vorlage übernehmen …“**,
+     benennen, speichern — die Vorlage steht danach im Ticket unter „Vorlage“ zur Auswahl.
+  10. Administration → Ticket-Postfach einmal **Speichern**: Die Signatur wird dabei zu Zeilen
+      zusammengezogen (keine Lücke mehr zwischen Name und Support-Angaben).
+  11. **Umbau nach dem Feedback aus dem Support (09.12.2026, keine Migration):** einmal **Postfach
+      abrufen** — das zieht für die vorhandenen Tickets den Eintrag in der Kundenakte und den
+      Suchtext nach. Dann prüfen: Tickets öffnet mit „Alle offenen“; im Ticket steht die neueste
+      Mail oben, rechts Status (alle vier wählbar), Zuständig, Kunde, Empfänger; **Antworten** öffnet
+      ein Fenster über der Seite; Klick auf ein Bildschirmfoto in der Mail öffnet es groß. Suche
+      nach einem Wort aus einer Mail (auch eines erledigten Tickets) zeigt die Fundstelle. In der
+      **Kundenakte** des zugeordneten Kunden: Zeile in der „Lage“, Block „Support-Tickets“ unter
+      „Offen bei diesem Kunden“, Eintrag im Verlauf. Mit einem Benutzer **ohne** Rolle Support: Das
+      Ticket lässt sich aus der Akte öffnen und lesen, aber nicht bearbeiten.
+  12. **Übersichtlichere Mail-Ansicht (09.12.2026 abends, keine Migration):** Im Ticket ist nur die
+      neueste Nachricht offen, ältere stehen als eine Zeile; unter einer Antwort des Kunden steht
+      „Frühere Mails anzeigen“ statt des ganzen bisherigen Wechsels. **Bitte melden**, wenn bei
+      einer echten Mail das Zitat nicht eingeklappt wird oder zu viel verschwindet — dann brauche
+      ich die Ticketnummer. In der Kundenakte zeigt „im Verlauf zeigen“ an der Ticket-Zeile der
+      Lage jetzt das Ticket (vorher leerer Verlauf).
+  13. **Tickets löschen und Postfach aufräumen (09.12.2026, Migration `TicketPostfachGeloescht`: eine
+      Spalte an `TicketNachrichten`):** **Gegen IONOS nicht geprüft — hier wird im Postfach endgültig
+      gelöscht, deshalb zuerst nur mit dem Test-Postfach.** (a) Eine Test-Mail als Ticket einlesen, im
+      Ticket **Löschen**: Das Ticket ist weg, und die Mail liegt im Postfach nicht mehr im Ordner
+      „Kundenzentrale“. (b) Ein Ticket beantworten, auf „Erledigt“ setzen, unter Administration →
+      Ticket-Postfach die Frist kurz auf **1** Tag stellen und am nächsten Tag **Jetzt aufräumen**
+      klicken: Die Mail verschwindet aus „Kundenzentrale“, unsere Antwort aus „Gesendet“; das Ticket
+      zeigt beides weiterhin. Danach die Frist wieder auf 30 stellen. **Bitte melden:** die Meldung
+      nach „Jetzt aufräumen“ im Wortlaut und ob die Belegung des Postfachs angezeigt wird.
+      Produktivsystem: Die Datenbank ist danach die einzige Kopie der Mails — Sicherung prüfen.
+  **Produktivsystem** später: eigenes Postfach eintragen; „Postfach im Hintergrund abrufen“
+  einschalten; „Antworten gehen an den Kunden“ bleibt aus (Probebetrieb), bis MP umstellt.
+  Achtung Parallelbetrieb mit Zoho: Die Kundenzentrale sieht nur Mails, die im IONOS-Postfach
+  liegen bleiben (Weiterleitung **mit Kopie**), und verschiebt sie dort in einen Unterordner.
+
 - [ ] **Mail aus Outlook in die Kundenakte übernehmen (04.12.2026):** Publish wie üblich, die
   Migration `MailKennung` läuft beim Start (eine Spalte und ein Index an `Aktivitaeten` — nichts
   wird umgebaut). Kein neues Manifest, keine Einstellung in Entra. Voraussetzung für Anhänge:
@@ -317,6 +383,15 @@ Option dokumentiert.
        (`https://rs-w2019-01:8443/Kundenzentrale-Test/outlook-anmeldung.html`). Für das
        Produktivsystem später eine zweite Umleitungs-URI derselben Plattform ergänzen
        (`https://rs-w2019-01:8443/Kundenzentrale/outlook-anmeldung.html`).
+     - **Groß- und Kleinschreibung zählt** bei Microsoft: Wer die Kundenzentrale unter
+       `…/Kundenzentrale-test` öffnet, bekommt bei der Outlook-Anmeldung `AADSTS50011`
+       („did not match because of case sensitivity“, 11.12.2026). Abhilfe: in
+       `appsettings.Production.json` der jeweiligen Instanz die Schreibweise vorgeben, so
+       wie sie in der Umleitungs-URI steht — die Kundenzentrale leitet dann jede andere
+       Schreibweise dorthin um:
+       `"Hosting": { "PfadSchreibweise": "/Kundenzentrale-Test" }` (Produktiv:
+       `"/Kundenzentrale"`; neben einem vorhandenen `HttpsErzwingen` im selben Block).
+       Danach den App-Pool neu starten. Ohne die Angabe ändert sich nichts.
      - API-Berechtigungen → Microsoft Graph → **Delegierte** Berechtigung `Mail.ReadWrite`
        hinzufügen → „Administratorzustimmung erteilen“. Kein geheimer Clientschlüssel, kein
        Zertifikat, keine Anwendungsberechtigung — die App darf nur im Namen des angemeldeten

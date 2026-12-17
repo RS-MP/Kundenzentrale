@@ -47,6 +47,17 @@ public class Aufgabe
     /// <summary>Odoo mail.activity-Id beim Import — macht den Import wiederholbar.</summary>
     public int? OdooId { get; set; }
 
+    /// <summary>
+    /// Aktivität in Odoo (mail.activity), die diese Aufgabe abgelöst hat: Bei der Übernahme einer
+    /// Verkaufschance wird die Odoo-Aufgabe zu einer eigenen (<see cref="OdooId"/> leer, hier
+    /// bearbeitbar). Der Odoo-Import lässt Aktivitäten mit dieser Nummer danach in Ruhe.
+    /// </summary>
+    public int? AbgeloestOdooId { get; set; }
+
+    /// <summary>Verkaufschance, zu der die Aufgabe gehört (Aktivität oder Wiedervorlage in der Pipeline).</summary>
+    public int? VerkaufschanceId { get; set; }
+    public Rausoft.Erp.Domain.Vertrieb.Verkaufschance? Verkaufschance { get; set; }
+
     public DateTime ErstelltAm { get; set; }
     public int? ErstelltVonId { get; set; }
     public Mitarbeiter? ErstelltVon { get; set; }

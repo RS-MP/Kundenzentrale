@@ -38,6 +38,10 @@ public class EinstellungenController(ErpDbContext db, Dienste.InstanzOptionen in
         if (schluessel.StartsWith(Rausoft.Erp.Domain.Shared.EinstellungsSchluessel.OdooTestPraefix, StringComparison.OrdinalIgnoreCase))
             return BadRequest("Diese Einstellung wird unter Administration → Odoo-Testdatenbank gepflegt.");
 
+        // Das Ticket-Postfach wird als Ganzes gepflegt und geprüft (Servernamen, gesäuberte Signatur)
+        if (schluessel.StartsWith(Rausoft.Erp.Domain.Shared.EinstellungsSchluessel.TicketsPraefix, StringComparison.OrdinalIgnoreCase))
+            return BadRequest("Diese Einstellung wird unter Administration → Ticket-Postfach gepflegt.");
+
         var wert = aenderung.Wert.Trim();
         // Zu diesen Zielen gehen API-Key bzw. Bearer-Token — nur über https (SICHERHEIT.md N5)
         if (schluessel is Rausoft.Erp.Domain.Shared.EinstellungsSchluessel.OdooUrl

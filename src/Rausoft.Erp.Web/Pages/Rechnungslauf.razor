@@ -1,0 +1,324 @@
+@page "/rechnungslauf"
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+@* Rechnungslauf im Schatten: Stichtag wählen, ansehen, was berechnet würde, dann die
+   Probe-Rechnungen erzeugen. Nichts wird versendet. Darunter die bisherigen Läufe. *@
+
+<PageTitle>Rechnungslauf · Kundenzentrale</PageTitle>
+
+<div class="seitenkopf">
+    <h1>Rechnungslauf</h1>
+    <span class="untertitel">rechnet für die Abos aus, was zu berechnen ist — erste Rechnung, neuer Zeitraum, Erweiterung, Wechsel</span>
+</div>
+
+@if (_zugang is { DarfLesen: false })
+{
+    <div class="karte"><div class="leer-hinweis">Rechnungen sehen Vertrieb, Admin, Compliance und Buchhaltung.</div></div>
+}
+else if (_zugang is null)
+{
+    <div class="@(_fehler is null ? "leer-hinweis" : "fehler")">@(_fehler ?? "Lade …")</div>
+}
+else
+{
+    <div class="zert-hinweis">
+        <b>Schattenlauf.</b> Bis zur Umstellung stellt Odoo die Rechnungen. Hier entstehen <b>Probe-Rechnungen</b> zu den Probe-Abos
+        und zu bestellten Einmalangeboten — ohne Rechnungsnummer, nichts geht an Kunden oder an DATEV. Erst der Lauf schiebt den Zeitraum eines Abos weiter.
+        Ein Lauf lässt sich zurücknehmen, bis Sie ihn <b>festschreiben</b>; danach korrigieren Sie an der Rechnung mit <b>Gutschrift</b> oder <b>Storno</b>.
+    </div>
+    @if (_fehler is not null)
+    {
+        <div class="fehler">@_fehler</div>
+    }
+    @if (_meldung is not null)
+    {
+        <div class="zert-hinweis">@_meldung</div>
+    }
+
+    <div class="karte" style="margin-bottom:16px">
+        <div class="karte-kopf">
+            Was wäre zu berechnen?
+            <span class="hinweis-klein">Stichtag: Berechnet wird, was bis zu diesem Tag fällig geworden ist</span>
+        </div>
+        <div class="karte-koerper">
+            <div class="werkzeugleiste" style="margin-bottom:0">
+                <label>Stichtag <input type="date" @bind="_stichtag" @bind:after="VorschauAsync" /></label>
+                <button class="knopf sekundaer" disabled="@_laedt" @onclick="VorschauAsync">@(_laedt ? "Rechnet …" : "Vorschau aktualisieren")</button>
+                <span style="flex:1"></span>
+                @if (_zugang.DarfLaufen && _vorschau is { Rechnungen.Count: > 0 })
+                {
+                    <button class="knopf" disabled="@_laeuft" @onclick="StartenAsync"
+                            title="Erzeugt die Probe-Rechnungen der Vorschau und schiebt bei den Abos den Abrechnungsstand weiter. Nichts wird versendet.">
+                        @(_laeuft ? "Erzeugt …" : $"{_vorschau.Rechnungen.Count} {(_vorschau.Rechnungen.Count == 1 ? "Probe-Rechnung" : "Probe-Rechnungen")} erzeugen")
+                    </button>
+                }
+            </div>
+        </div>
+        @if (_vorschau is { } v)
+        {
+            <div class="karte-koerper eng">
+                @foreach (var hinweis in v.Hinweise)
+                {
+                    <div class="kat-hinweis" style="margin:10px 16px">@hinweis</div>
+                }
+                @if (v.Rechnungen.Count == 0)
+                {
+                    <div class="leer-hinweis">Zum @v.Stichtag.ToString("dd.MM.yyyy") ist nichts zu berechnen.</div>
+                }
+                else
+                {
+                    <table class="liste rl-tabelle">
+                        <thead><tr><th>Kunde · Abo</th><th>Zeile</th><th>Zeitraum</th><th class="kat-zahl">Monate</th><th class="kat-zahl">Netto</th></tr></thead>
+                        <tbody>
+                            @foreach (var r in v.Rechnungen)
+                            {
+                                <tr class="rl-kopf">
+                                    <td colspan="4">
+                                        <b>@r.Kunde</b> <span class="neben" style="display:inline">@r.Kundennummer</span> ·
+                                        @if (r.AboId is { } aboId) { <a href="abos/@aboId">Abo @r.AboNummer</a> }
+                                        else { <text>Einmalangebot <a href="angebote/eigene/@r.AngebotId">@r.AngebotKennung</a></text> }
+                                        @if (r.NeuerZeitraum) { <span class="pill akzent">neuer Zeitraum</span> }
+                                        @if (r.Netto < 0) { <span class="pill warnung">Gutschrift</span> }
+                                        <span class="neben" style="display:inline"> · Bestellnummer: @(r.Bestellnummer ?? "keine")</span>
+                                    </td>
+                                    <td class="kat-zahl"><b>@Eur(r.Netto)</b></td>
+                                </tr>
+                                @foreach (var z in r.Zeilen)
+                                {
+                                    <tr>
+                                        <td></td>
+                                        <td>@z.Bezeichnung @if (z.Menge != 1) { <span class="neben" style="display:inline">× @z.Menge.ToString("0.##")</span> } @ZeilenMarke(z)
+                                            @if (!string.IsNullOrWhiteSpace(z.Beschreibung)) { <div class="neben">@z.Beschreibung.Split('\n')[0]</div> }</td>
+                                        <td>@Zeitraum(z)</td>
+                                        <td class="kat-zahl">@(z.Monate?.ToString() ?? "")</td>
+                                        <td class="kat-zahl">@Eur(z.Betrag)</td>
+                                    </tr>
+                                }
+                            }
+                            <tr class="rl-kopf"><td colspan="4"><b>Summe netto</b></td><td class="kat-zahl"><b>@Eur(v.Netto)</b></td></tr>
+                        </tbody>
+                    </table>
+                }
+                @if (v.Zurueckgehalten.Count > 0)
+                {
+                    <div class="rl-zurueck">
+                        <b>Zurückgehalten — hier wird nichts berechnet, bis die Bestellung eingetragen ist:</b>
+                        @foreach (var z in v.Zurueckgehalten)
+                        {
+                            <div><a href="abos/@z.AboId">Abo @z.AboNummer</a> · @z.Kunde — @z.Grund</div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="karte">
+        <div class="karte-kopf">Bisherige Läufe <span class="hinweis-klein">jüngster zuerst</span></div>
+        <div class="karte-koerper eng">
+            @if (_laeufe is null)
+            {
+                <div class="leer-hinweis">Lade …</div>
+            }
+            else if (_laeufe.Count == 0)
+            {
+                <div class="leer-hinweis">Noch kein Lauf.</div>
+            }
+            else
+            {
+                <table class="liste rl-tabelle">
+                    <thead><tr><th>Rechnung</th><th>Kunde · Abo</th><th>Leistungszeitraum</th><th>Bestellnummer</th><th class="kat-zahl">Netto</th><th class="kat-zahl">Brutto</th></tr></thead>
+                    <tbody>
+                        @foreach (var l in _laeufe)
+                        {
+                            <tr class="rl-kopf">
+                                <td colspan="4">
+                                    <b>Lauf zum @l.Stichtag.ToString("dd.MM.yyyy")</b>
+                                    <span class="neben" style="display:inline"> · erzeugt @l.ErstelltAm.ToLocalTime().ToString("dd.MM.yyyy HH:mm")@(l.ErstelltVon is not null ? $" von {l.ErstelltVon}" : "") · @l.Rechnungen.Count @(l.Rechnungen.Count == 1 ? "Rechnung" : "Rechnungen")</span>
+                                    @if (l.Festgeschrieben) { <span class="pill gut" style="margin-left:8px" title="Unveränderlich — korrigiert wird an der Rechnung mit Gutschrift oder Storno">festgeschrieben</span> }
+                                    @if (_zugang.DarfLaufen && l.Zuruecknehmbar)
+                                    {
+                                        <button class="knopf sekundaer klein" style="margin-left:10px" disabled="@_laeuft" @onclick="() => ZuruecknehmenAsync(l)"
+                                                title="Löscht die Probe-Rechnungen dieses Laufs und stellt die Abos auf den Stand davor zurück.">Lauf zurücknehmen</button>
+                                    }
+                                    @if (_zugang.DarfLaufen && !l.Festgeschrieben)
+                                    {
+                                        <button class="knopf klein" style="margin-left:10px" disabled="@_laeuft" @onclick="() => FestschreibenAsync(l)"
+                                                title="Die Rechnungen sind danach unveränderlich, der Lauf lässt sich nicht mehr zurücknehmen. Korrigiert wird dann mit Gutschrift oder Storno an der Rechnung.">Lauf festschreiben</button>
+                                    }
+                                </td>
+                                <td class="kat-zahl"><b>@Eur(l.Netto)</b></td>
+                                <td></td>
+                            </tr>
+                            @foreach (var r in l.Rechnungen)
+                            {
+                                <tr class="rl-klick" @onclick="@(() => Navigation.NavigateTo($"rechnungen/{r.Id}"))">
+                                    <td><a href="rechnungen/@r.Id" @onclick:stopPropagation>@r.Kennung</a>
+                                        @if (r.Storniert) { <span class="pill kritisch">storniert</span> }</td>
+                                    <td>@r.Kunde · @(r.AboNummer is not null ? $"Abo {r.AboNummer}" : "Einmalangebot")</td>
+                                    <td>@(r.LeistungVon is { } von && r.LeistungBis is { } bis ? $"{von:dd.MM.yyyy} – {bis:dd.MM.yyyy}" : "—")</td>
+                                    <td>@(r.Bestellnummer ?? "—")</td>
+                                    <td class="kat-zahl">@Eur(r.Netto)</td>
+                                    <td class="kat-zahl">@Eur(r.Brutto)</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private RechnungZugang? _zugang;
+    private RechnungslaufVorschau? _vorschau;
+    private List<RechnungslaufEintrag>? _laeufe;
+    private DateOnly _stichtag = DateOnly.FromDateTime(DateTime.Now);
+    private bool _laedt, _laeuft;
+    private string? _fehler, _meldung;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _zugang = await Http.GetFromJsonAsync<RechnungZugang>("api/rechnungslauf-zugang");
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Der Rechnungslauf konnte nicht geladen werden.";
+            return;
+        }
+        if (_zugang is not { DarfLesen: true })
+            return;
+        await VorschauAsync();
+        await LaeufeLadenAsync();
+    }
+
+    private async Task VorschauAsync()
+    {
+        _fehler = null;
+        _laedt = true;
+        try
+        {
+            var antwort = await Http.GetAsync($"api/rechnungslauf/vorschau?stichtag={_stichtag:yyyy-MM-dd}");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _vorschau = null;
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _vorschau = await antwort.Content.ReadFromJsonAsync<RechnungslaufVorschau>();
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Die Vorschau konnte nicht berechnet werden.";
+        }
+        finally
+        {
+            _laedt = false;
+        }
+    }
+
+    private async Task LaeufeLadenAsync()
+    {
+        try { _laeufe = await Http.GetFromJsonAsync<List<RechnungslaufEintrag>>("api/rechnungslauf"); }
+        catch (HttpRequestException) { _fehler = "Die bisherigen Läufe konnten nicht geladen werden."; }
+    }
+
+    private async Task StartenAsync()
+    {
+        _fehler = null;
+        _meldung = null;
+        _laeuft = true;
+        try
+        {
+            var antwort = await Http.PostAsJsonAsync("api/rechnungslauf", new RechnungslaufStarten(_stichtag));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _meldung = $"Lauf zum {_stichtag:dd.MM.yyyy} erzeugt — Probe-Rechnungen, nichts wurde versendet.";
+            await VorschauAsync();
+            await LaeufeLadenAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Der Lauf ist fehlgeschlagen.";
+        }
+        finally
+        {
+            _laeuft = false;
+        }
+    }
+
+    private async Task FestschreibenAsync(RechnungslaufEintrag lauf)
+    {
+        if (!await Rueckfrage.FragenAsync($"Lauf zum {lauf.Stichtag:dd.MM.yyyy} festschreiben? Seine {lauf.Rechnungen.Count} {(lauf.Rechnungen.Count == 1 ? "Rechnung ist" : "Rechnungen sind")} danach unveränderlich, der Lauf lässt sich nicht mehr zurücknehmen.", "Lauf festschreiben"))
+            return;
+        _fehler = null;
+        _meldung = null;
+        _laeuft = true;
+        try
+        {
+            var antwort = await Http.PostAsync($"api/rechnungslauf/{lauf.Id}/festschreiben", null);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _meldung = "Lauf festgeschrieben — Korrekturen jetzt mit Gutschrift oder Storno an der Rechnung.";
+            await LaeufeLadenAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Das hat nicht geklappt — bitte noch einmal versuchen.";
+        }
+        finally
+        {
+            _laeuft = false;
+        }
+    }
+
+    private async Task ZuruecknehmenAsync(RechnungslaufEintrag lauf)
+    {
+        if (!await Rueckfrage.FragenAsync($"Lauf zum {lauf.Stichtag:dd.MM.yyyy} zurücknehmen? Seine {lauf.Rechnungen.Count} Probe-Rechnungen werden gelöscht, die Abos stehen wieder wie davor.", "Lauf zurücknehmen"))
+            return;
+        _fehler = null;
+        _meldung = null;
+        _laeuft = true;
+        try
+        {
+            var antwort = await Http.DeleteAsync($"api/rechnungslauf/{lauf.Id}");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _meldung = "Lauf zurückgenommen.";
+            await VorschauAsync();
+            await LaeufeLadenAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Das hat nicht geklappt — bitte noch einmal versuchen.";
+        }
+        finally
+        {
+            _laeuft = false;
+        }
+    }
+
+    internal static string Zeitraum(RechnungZeileAnsicht z) =>
+        z.Von is { } von && z.Bis is { } bis ? $"{von:dd.MM.yyyy} – {bis:dd.MM.yyyy}" : "einmalig";
+
+    internal static RenderFragment ZeilenMarke(RechnungZeileAnsicht z) => __builder =>
+    {
+        @if (z.Art == "gutschrift") { <span class="pill warnung" title="Schon berechnete Monate einer Position, die vorzeitig endet — etwa beim Wechsel des Volumens">Gutschrift</span> }
+        else if (z.Art == "einmalig") { <span class="pill ruhig">einmalig</span> }
+    };
+
+    private static string Eur(decimal betrag) => betrag.ToString("N2") + " €";
+}

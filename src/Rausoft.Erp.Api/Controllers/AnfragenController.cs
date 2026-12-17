@@ -231,6 +231,9 @@ public partial class AnfragenController(
         var ids = roh.Select(r => r.Anfrage.Id).ToList();
         var anlagen = (await db.AnfrageOdooAnlagen.AsNoTracking().Where(x => ids.Contains(x.AnfrageId)).ToListAsync(ct))
             .ToLookup(x => x.AnfrageId);
+        var chancen = await db.Verkaufschancen.AsNoTracking()
+            .Where(c => c.AnfrageId != null && ids.Contains(c.AnfrageId.Value))
+            .ToDictionaryAsync(c => c.AnfrageId!.Value, c => c.Id, ct);
         var jetzt = DateTime.UtcNow;
         // Verweise folgen derselben Regel wie überall: im Testsystem nur in die Testdatenbank, nie ins echte Odoo
         var verweisUrl = (await zugang.VerweisBasisAsync(ct))?.Url;
@@ -263,7 +266,8 @@ public partial class AnfragenController(
                 // die Testdatenbank ist deren Kopie und kennt dieselben Nummern bis zum Tag der Kopie
                 OdooLeadLink: a.OdooLeadId is { } leadNr && verweisUrl is not null
                     ? Rausoft.Erp.OdooImport.AnfrageOdooAnleger.LeadLink(verweisUrl, leadNr)
-                    : null);
+                    : null,
+                VerkaufschanceId: chancen.TryGetValue(a.Id, out var chanceId) ? chanceId : null);
         }).ToList();
     }
 

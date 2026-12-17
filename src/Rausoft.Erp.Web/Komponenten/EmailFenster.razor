@@ -13,7 +13,17 @@
         </div>
 
         <div class="fenster-inhalt">
-            <KundenHinweise KundeId="KundeId" />
+            @if (KundeId > 0)
+            {
+                <KundenHinweise KundeId="KundeId" />
+            }
+            else if (_auswahl is not null && _ergebnis is null)
+            {
+                <div class="zert-hinweis" style="margin-bottom:12px">
+                    Diese Verkaufschance ist noch keinem Kunden zugeordnet. Die Mail geht an den Kontakt der Chance und steht danach
+                    an der Verkaufschance; mit der Zuordnung zu einem Kunden zieht sie in dessen Akte um.
+                </div>
+            }
             @if (_fehler is not null)
             {
                 <div class="fehler">@_fehler</div>
@@ -34,7 +44,7 @@
                 {
                     <div style="color:var(--good); font-size:15px; margin-bottom:8px">✓ Gesendet an @(string.Join(", ", _fertig!.An))</div>
                     <div style="color:var(--ink2); font-size:13.5px">
-                        Die Mail liegt in deinen gesendeten Elementen und steht im Verlauf der Akte.
+                        Die Mail liegt in deinen gesendeten Elementen und steht @(KundeId > 0 ? "im Verlauf der Akte" : "an der Verkaufschance").
                     </div>
                 }
                 else if (_stand == "geloescht")
@@ -75,7 +85,7 @@
                     <label>
                         Ansprechpartner
                         <select value="@(_apId?.ToString() ?? "")" @onchange="AnsprechpartnerAsync">
-                            <option value="">— keiner (an die Firma) —</option>
+                            <option value="">@(KundeId > 0 ? "— keiner (an die Firma) —" : "— keiner —")</option>
                             @foreach (var a in _auswahl.Ansprechpartner)
                             {
                                 <option value="@a.Id">@a.Name · @a.Email</option>
@@ -96,6 +106,10 @@
                                 </optgroup>
                             }
                         </select>
+                        @if (_auswahl.Bausteine.FirstOrDefault(b => b.Id == _bausteinId) is { Stufe: { } stufe })
+                        {
+                            <span class="hinweis-klein">⚡ Nach dem Senden rückt die offene Verkaufschance des Kunden in die Stufe „@stufe“.</span>
+                        }
                     </label>
                     <label>
                         An
@@ -223,11 +237,14 @@
 </div>
 
 @code {
+    /// <summary>Kunde der Mail; 0 = Mail an den Kontakt einer Verkaufschance ohne Kunden (<see cref="VerkaufschanceId"/>).</summary>
     [Parameter] public int KundeId { get; set; }
     /// <summary>Wird beim Schließen gerufen; wahr, wenn eine Mail angelegt oder gesendet wurde (Verlauf neu laden).</summary>
     [Parameter] public EventCallback<bool> Geschlossen { get; set; }
     /// <summary>Verträge, deren PDF schon angehakt sein soll — z. B. die gerade erzeugten.</summary>
     [Parameter] public IReadOnlyCollection<int>? VertragIds { get; set; }
+    /// <summary>Von der Seite einer Verkaufschance aus geöffnet — die Mail steht danach an dieser Chance.</summary>
+    [Parameter] public int? VerkaufschanceId { get; set; }
 
 
     private sealed record GraphErgebnis(string Id, string? Verweis, string? NachrichtenKennung, bool Gesendet, bool Geoeffnet);
@@ -320,7 +337,8 @@
     {
         try
         {
-            _auswahl = await Http.GetFromJsonAsync<MailAuswahl>($"api/mail/kunde/{KundeId}");
+            _auswahl = await Http.GetFromJsonAsync<MailAuswahl>(
+                KundeId > 0 ? $"api/mail/kunde/{KundeId}" : $"api/mail/chance/{VerkaufschanceId}");
             _konfig = await Http.GetFromJsonAsync<OutlookKonfiguration>("api/outlook/konfiguration");
             if (VertragIds is { Count: > 0 } vorgewaehlt)
                 foreach (var d in _auswahl?.Vertragsdokumente ?? [])
@@ -391,7 +409,7 @@
         try
         {
             var antwort = await Http.PostAsJsonAsync("api/mail/zusammenstellen", new MailZusammenstellen(
-                KundeId, _apId, _bausteinId, _an, _cc, _betreffVonHand ? _betreff : null, _freitext, _mitSignatur));
+                KundeId, _apId, _bausteinId, _an, _cc, _betreffVonHand ? _betreff : null, _freitext, _mitSignatur, VerkaufschanceId));
             if (nummer != _anfrage)
                 return;
             if (!antwort.IsSuccessStatusCode)
@@ -460,7 +478,8 @@
                 KundeId, _apId, _bausteinId, _fertig.An, _fertig.Cc, _fertig.Betreff, _fertig.Html,
                 dateien.Select(a => a.Name).ToList(), ergebnis.Id, ergebnis.NachrichtenKennung, ergebnis.Gesendet,
                 // Welche Vertragsdokumente anhingen — daran erkennt „Entwurf verwerfen“, ob der Kunde ihn schon hat
-                (_auswahl?.Vertragsdokumente ?? []).Where(d => _vertragsdoks.Contains(d.DokumentId)).Select(d => d.DokumentId).ToList()));
+                (_auswahl?.Vertragsdokumente ?? []).Where(d => _vertragsdoks.Contains(d.DokumentId)).Select(d => d.DokumentId).ToList(),
+                VerkaufschanceId));
             if (antwort.IsSuccessStatusCode)
                 _ausgangId = await antwort.Content.ReadFromJsonAsync<int>();
             else
