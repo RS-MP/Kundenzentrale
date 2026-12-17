@@ -27,6 +27,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Hilfe in der App: Anleitung und Testdrehbuch werden mit ausgeliefert und lassen sich dort
+         lesen und als Markdown herunterladen (HilfeController). Quelle bleiben die Dateien im Projektordner. -->
+    <EmbeddedResource Include="..\..\ANLEITUNG-ANWENDER.md" LogicalName="Hilfe.anleitung.md" Link="Hilfe\ANLEITUNG-ANWENDER.md" />
+    <EmbeddedResource Include="..\..\TESTDREHBUCH.md" LogicalName="Hilfe.testdrehbuch.md" Link="Hilfe\TESTDREHBUCH.md" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Die Telerik-Windows-Pakete nutzen WPF-Typen (System.Windows.Rect) —
          auf dem Server muss zusätzlich die .NET Desktop Runtime installiert sein. -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />

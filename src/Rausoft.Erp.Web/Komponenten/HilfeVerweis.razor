@@ -1,0 +1,9 @@
+@* Kleines „?“ im Seitenkopf: springt in den passenden Abschnitt der Hilfe (Seite „Hilfe“). *@
+<a class="hilfe-verweis" href="hilfe/@Dokument/@Abschnitt" title="Hilfe zu dieser Seite öffnen" aria-label="Hilfe zu dieser Seite">?</a>
+
+@code {
+    /// <summary>Sprungmarke des Abschnitts — die Überschrift in Kleinbuchstaben mit Bindestrichen (HilfeText.Anker).</summary>
+    [Parameter, EditorRequired] public string Abschnitt { get; set; } = "";
+
+    [Parameter] public string Dokument { get; set; } = "anleitung";
+}

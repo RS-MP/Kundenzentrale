@@ -712,7 +712,7 @@ MP 17.12.2026: „Ja, Drehbuch und die automatischen Tests.“
   E-Rechnung und XRechnung, Abo im Lauf der Zeit, Aufräumen) — je Schritt, was zu tun ist
   und was zu sehen sein muss, mit Platz für Befunde. Dient auch als Schulungsunterlage und
   als Skript für spätere Videos.
-- **`tests/Rausoft.Erp.AblaufTests`**: fünf automatische Durchläufe über die Schnittstelle
+- **`tests/Rausoft.Erp.AblaufTests`**: sechs automatische Durchläufe über die Schnittstelle
   der API (Abo → Lauf → Zurücknehmen → Festschreiben → Gutschrift; Einmalangebot → Storno
   mit „neu berechnen“ → Aufräumen; ZUGFeRD-PDF und XRechnung; Reverse Charge ohne
   USt-IdNr.; Verlängerung im Folgejahr). Die API startet dafür im Testprozess als
@@ -721,8 +721,44 @@ MP 17.12.2026: „Ja, Drehbuch und die automatischen Tests.“
 - Auf dem Server selbst laufen die Tests nicht: Sie brauchen das .NET-SDK und den
   Quellcode und würden in der Testdatenbank Belege erzeugen. Der Server bekommt nur, was
   die Tests bestanden hat.
+- **Rundlauf** (`RundlaufTests`, Drehbuch Abschnitt H; MP 17.12.2026: „einmal alles, auch die
+  Meldungen beim Kunden und Aufgaben“): Website-Anfrage einfügen → Kunde über die
+  E-Mail-Adresse erkannt und zugeordnet → Verkaufschance aus der Anfrage → Aufgabe →
+  gesendete E-Mail mit Vorlage schiebt die Stufe weiter → Angebot zur Chance → Bestellung
+  und Abo → Vorgang „Neue Bestellung“ (Chance gewonnen, Schritte als Aufgaben der
+  Bereiche) → Rechnung. Geprüft wird dabei auch, was Lage, Verlauf und Aufgaben der
+  Kundenakte zeigen.
+- **Lücken, die der Rundlauf gezeigt hat (offen, von MP zu entscheiden):** (1) Kein
+  Anlegen eines Kunden in der Kundenzentrale — Kunden kommen nur aus Odoo. (2) Kein Knopf
+  „Angebot“ an der Verkaufschance; ein eigenes Angebot schiebt die Chance nicht in die
+  Stufe „Angebot“ (der Auslöser wertet nur Odoo-Angebote aus), die Bestellung schließt sie
+  nicht ab. (3) Keine automatischen Aufgaben an der Verkaufschance. (4) Eingehende Mails
+  verschieben keine Stufe.
 - Erster Fund der Ablauf-Tests: Beim Zurücknehmen eines festgeschriebenen Laufs kam die
   Meldung „Lauf mit Rechnungsnummern“ statt „Der Lauf ist festgeschrieben …“ — behoben.
+
+### Hilfe in der App — gebaut 17.12.2026
+
+MP 17.12.2026: „… und dann die Hilfe. Am besten so, dass auch später eine md-Datei
+heruntergeladen werden kann. Ich bin mir sicher, der ein oder andere Mitarbeiter will die
+Hilfe in seine KI (Claude) importieren.“
+
+- **Menüpunkt „Hilfe“** (unter „Nachschlagen“, für alle Mitarbeiter): zeigt die Anleitung
+  und das Testdrehbuch — links die Abschnitte, oben eine Suche über alle Abschnitte.
+- **„Als Markdown herunterladen“**: das gezeigte Dokument als eine `.md`-Datei
+  (`Kundenzentrale-Anleitung.md`, `Kundenzentrale-Testdrehbuch.md`) — zum Ablegen oder zum
+  Hochladen in einen KI-Assistenten. Die Dokumente enthalten keine Preise und keine
+  Kundendaten; das ist beim Pflegen der Texte einzuhalten.
+- **„?“ im Seitenkopf** (`HilfeVerweis`) springt in den passenden Abschnitt der Anleitung —
+  bisher auf Rechnungslauf, Abos, Verkaufschancen, Tickets, Zahlungen. Ein Test prüft, dass
+  jeder Verweis einen Abschnitt trifft.
+- **Quelle bleiben die Dateien im Projektordner** (`ANLEITUNG-ANWENDER.md`,
+  `TESTDREHBUCH.md`): Sie werden in die API eingebettet und mit jedem Einspielen
+  ausgeliefert — die Hilfe steht immer auf dem Stand des Programms. Wer eine Seite ändert,
+  zieht den Abschnitt der Anleitung im selben Zug nach.
+- Code: `HilfeController` (`api/hilfe`, `api/hilfe/{schluessel}`, `…/datei`), `HilfeText`
+  (Dtos: Zerlegen in Abschnitte, Sprungmarken, Zeilenfluss), `Hilfe.razor`,
+  `HilfeVerweis.razor`; Tests `HilfeTextTests`. Keine Datenbank, kein Odoo-Zugriff.
 
 ### Angebot — PDF gebaut 15.12.2026
 

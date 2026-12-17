@@ -1,9 +1,10 @@
-# Testdrehbuch — Angebot, Abo, Rechnung
+# Testdrehbuch — von der Anfrage bis zur Rechnung
 
 Stand 17.12.2026 · zum Durchspielen im **Testsystem**:
 https://rs-w2019-01:8443/Kundenzentrale-Test (vorher einmal Strg+F5)
 
-Dieses Drehbuch führt Schritt für Schritt durch die Rechnungskette. Je Schritt steht
+Dieses Drehbuch führt Schritt für Schritt durch die Rechnungskette (A bis G) und einmal
+durch den ganzen Rundlauf von der Website-Anfrage bis zur Rechnung (H). Je Schritt steht
 da, was zu tun ist und was danach zu sehen sein muss. Bitte in der Spalte „ok?“
 abhaken oder notieren, was anders war — auch Kleinigkeiten wie ein missverständlicher
 Text sind ein Befund.
@@ -97,6 +98,50 @@ Getestet von: ________________ am: ____________ mit Kunde: ________________
 | G2 | Die Probe-Abos löschen (auf der Seite des Abos) | Ihre Rechnungen, Gutschriften und Stornos sind mit weg; die Angebote stehen wieder auf „offen“ | |
 | G3 | Die Probe-Angebote löschen | In der Kundenakte steht im Block nichts mehr von diesem Test | |
 
+## H · Rundlauf: von der Website-Anfrage bis zur Rechnung (Vertrieb, dann alle)
+
+Einmal alles am Stück, mit einem Kunden: Anfrage, Verkaufschance, Aufgaben, E-Mail,
+Angebot, Bestellung, Vorgang, Rechnung — und was davon jeweils in der Kundenakte steht.
+
+**Vorbereitung (einmal, Vertrieb oder Admin):** Menü **Verkaufschancen** →
+**„Stufen einrichten“** → bei der Stufe „Qualifiziert“ unter „Automatisch erreicht, wenn“
+mit **„+ E-Mail-Vorlage …“** eine Vorlage wählen (z. B. die zum Versand der Infomappe).
+Für Schritt H7 muss die Outlook-Anbindung eingerichtet sein. Der Kunde muss schon im
+Bestand stehen — am besten einer, bei dem ein Ansprechpartner die E-Mail-Adresse aus der
+Anfrage hat.
+
+| Nr. | Schritt | Das muss zu sehen sein | ok? |
+|---|---|---|---|
+| H1 | Menü **Anfragen**: den Text einer Website-Anfrage aus Outlook einfügen (Strg+A, kopieren), **„Auslesen“** | Formular, Firma, Ansprechpartner, E-Mail, Telefon und Herkunft sind erkannt; darunter „… mögliche Treffer im Bestand“ mit dem Kunden | |
+| H2 | **„Speichern und zuordnen“** | Die Anfrage steht in der Liste, mit dem Kunden; in der Kundenakte steht im Verlauf „Website-Anfrage: …“ | |
+| H3 | Denselben Text noch einmal einfügen und speichern | Abgelehnt: „Diese Anfrage ist bereits gespeichert.“ | |
+| H4 | Die Anfrage in der Liste aufklappen, **„Verkaufschance anlegen“** | Die Seite der Verkaufschance öffnet sich: Titel „Formular – Firma“, Kunde und Kontakt sind übernommen, Stufe „Neu“ | |
+| H5 | Kundenakte öffnen | Block „Lage“: Zeile Vertrieb mit „Verkaufschance (Neu): …“. Unter „Offen bei diesem Kunden“ → „Verkaufschancen“ steht sie mit „kein nächster Schritt geplant“ | |
+| H6 | An der Verkaufschance **„+ Aufgabe“**: z. B. „Infomappe nachfassen“, Art Anruf, fällig in drei Tagen, zuständig Sie selbst | Die Aufgabe steht an der Chance, im Menü **Meine Aufgaben** (mit Verweis auf die Chance) und in der Kundenakte als „nächster Schritt: …“ | |
+| H7 | An der Verkaufschance **„✉ E-Mail“**, die Vorlage aus der Vorbereitung wählen | Im Fenster steht „⚡ Nach dem Senden rückt die offene Verkaufschance des Kunden in die Stufe „Qualifiziert““ | |
+| H8 | **„Senden“** (im Testsystem geht die Mail an Sie selbst, nicht an den Kunden) | Die Verkaufschance steht in „Qualifiziert“; in ihrem Verlauf „E-Mail „…“ gesendet … (automatisch)“; die Mail steht im Verlauf der Kundenakte, die Lage nennt die neue Stufe | |
+| H9 | Die Aufgabe aus H6 **„Erledigt“** | Im Verlauf der Kundenakte steht „Aufgabe erledigt: …“ | |
+| H10 | Angebot anlegen und bestellen wie in **A1–A5** (Kundenakte → „Neues Angebot“) | Das Abo ist da. **Die Verkaufschance merkt davon nichts** — siehe „Bekannte Lücken“ | |
+| H11 | An der Verkaufschance **„Gewonnen …“** → „Neuen Vorgang anlegen“ → **„Weiter: Vorgang anlegen“**, Vorgangstyp „Neue Bestellung“, anlegen | Die Verkaufschance ist gewonnen und zeigt den Vorgang; die Schritte des Vorgangs sind Aufgaben der Bereiche | |
+| H12 | Kundenakte öffnen | „Lage“ zeigt je Bereich, was offen ist; die Verkaufschance steht nicht mehr unter „offen“; im Verlauf „Verkaufschance gewonnen: …“ | |
+| H13 | Als Kollegin oder Kollege aus Technik bzw. Buchhaltung: **Meine Aufgaben** | Die Schritte des Vorgangs für den eigenen Bereich stehen im Pool | |
+| H14 | Rechnungslauf wie in **B1–B6** | Die erste Rechnung zum Abo, mit der Bestellnummer aus H10 | |
+
+**Bekannte Lücken im Rundlauf (Stand 17.12.2026)** — bitte beim Testen trotzdem notieren,
+wo sie stören:
+
+- **Einen neuen Kunden legt die Kundenzentrale nicht selbst an.** Kunden kommen aus Odoo
+  (aus der Anfrage heraus: „in Odoo anlegen“). Eine Anfrage von einer unbekannten Firma
+  lässt sich hier nur „ohne Kunde speichern“.
+- **Aus der Verkaufschance heraus gibt es keinen Knopf für das Angebot**, und ein Angebot
+  aus der Kundenzentrale schiebt die Verkaufschance nicht weiter (die Stufe „Angebot“
+  reagiert bisher nur auf Angebote in Odoo). Auch die Bestellung schließt sie nicht ab —
+  das geschieht erst mit dem Vorgang (H11).
+- **Aufgaben entstehen nicht von selbst**, wenn eine Verkaufschance angelegt oder eine
+  Mail gesendet wird — nur die Schritte eines Vorgangs.
+- **Eingehende Mails verschieben keine Stufe** — nur gesendete Mails mit einer Vorlage,
+  die als Auslöser eingetragen ist.
+
 ---
 
 ## Was mir aufgefallen ist
@@ -116,9 +161,9 @@ unverständlich war — mit der Nummer des Schritts.
 - **Vergleich mit den echten Odoo-Rechnungen** — folgt, sobald die Odoo-Abos mit Preisen
   übernommen sind.
 - **Zahlungseingang und Mahnung** zu eigenen Rechnungen — folgt.
-- Tickets, Verkaufschancen, Vertragspaket, Outlook-Mails, Kundennummern: eigene Drehbücher.
+- Tickets, Vertragspaket, eingehende Outlook-Mails, Kundennummern: eigene Drehbücher.
 
-Dieselben Abläufe (A bis E und F3/F4) laufen in Kurzform auch automatisch bei jedem
+Dieselben Abläufe (A bis E, F3/F4 und der Rundlauf H) laufen in Kurzform auch automatisch bei jedem
 Einspielen ins Testsystem mit — siehe `tests/Rausoft.Erp.AblaufTests`. Das Drehbuch prüft
 zusätzlich, was nur ein Mensch sieht: ob die Seiten verständlich sind und die PDFs
 stimmen.

@@ -1,7 +1,12 @@
 # Kundenzentrale — Kurzanleitung für Anwender
 
-Stand 25.09.2026 · Aufruf: **http://rs-w2019-01/Kundenzentrale** — die
+Stand 17.12.2026 · Aufruf: **https://rs-w2019-01:8443/Kundenzentrale** — die
 Anmeldung läuft automatisch über euer Windows-Konto, es gibt kein Passwort.
+
+Diese Anleitung steht auch in der Kundenzentrale selbst: Menüpunkt **Hilfe**. Dort lässt
+sie sich durchsuchen und mit **„Als Markdown herunterladen“** als Datei speichern — zum
+Beispiel, um sie in den eigenen KI-Assistenten (Claude) zu laden und dort Fragen zu
+stellen. Ein **„?“** oben auf einer Seite springt direkt in den passenden Abschnitt.
 
 > **Testphase:** Wir probieren das System gerade gemeinsam aus. Klickt euch
 > ruhig durch und testet alles — zum Produktivstart wird einmal sauber

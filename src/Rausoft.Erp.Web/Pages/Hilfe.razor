@@ -1,0 +1,170 @@
+@page "/hilfe"
+@page "/hilfe/{Dokument}"
+@page "/hilfe/{Dokument}/{Abschnitt}"
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+@* Hilfe: Anleitung und Testdrehbuch zum Lesen, Durchsuchen und als Markdown-Datei zum Herunterladen —
+   etwa um sie in eine KI einzulesen. Die Texte kommen mit der Anwendung (HilfeController). *@
+
+<PageTitle>Hilfe · Kundenzentrale</PageTitle>
+
+<div class="seitenkopf">
+    <h1>Hilfe</h1>
+    <span class="untertitel">@(_inhalt?.Dokument.Beschreibung ?? "Anleitung und Testdrehbuch")</span>
+    <span style="flex:1"></span>
+    @if (_inhalt is not null)
+    {
+        @if (_dateiUrl is not null)
+        {
+            <a class="knopf" href="@_dateiUrl" download="@_inhalt.Dokument.Dateiname"
+               title="Die ganze Hilfe als eine Markdown-Datei — zum Ablegen oder zum Einlesen in eine KI wie Claude">Als Markdown herunterladen</a>
+        }
+    }
+</div>
+
+@if (_fehler is not null)
+{
+    <div class="fehler">@_fehler</div>
+}
+@if (_dokumente is null || _inhalt is null)
+{
+    @if (_fehler is null) { <div class="leer-hinweis">Lade Hilfe …</div> }
+}
+else
+{
+    <div class="werkzeugleiste">
+        @foreach (var d in _dokumente)
+        {
+            <a class="knopf @(d.Schluessel == _inhalt.Dokument.Schluessel ? "" : "sekundaer")" href="hilfe/@d.Schluessel" title="@d.Beschreibung">@d.Titel</a>
+        }
+        <input type="search" placeholder="In der Hilfe suchen …" style="flex:0 1 320px" @bind="_suche" @bind:event="oninput" />
+        @if (!string.IsNullOrWhiteSpace(_suche))
+        {
+            <span class="neben" style="margin:0">@Treffer().Count von @_abschnitte.Count Abschnitten</span>
+        }
+    </div>
+    <div class="zert-hinweis">
+        <b>Für die eigene KI:</b> „Als Markdown herunterladen“ liefert diese Hilfe als eine Textdatei. Laden Sie die Datei in Ihrem
+        KI-Assistenten (z. B. Claude) hoch und stellen Sie Ihre Fragen dort. Die Datei enthält keine Kundendaten und keine Preise.
+    </div>
+
+    <div class="hilfe-raster">
+        <nav class="karte hilfe-inhalt" aria-label="Abschnitte">
+            <div class="karte-kopf">Abschnitte</div>
+            <div class="karte-koerper">
+                @foreach (var a in Treffer())
+                {
+                    <button type="button" class="hilfe-marke @(a.Anker == Abschnitt ? "an" : "")" @onclick="() => SpringeAsync(a.Anker)">@a.Titel</button>
+                }
+                @if (Treffer().Count == 0)
+                {
+                    <div class="neben" style="margin:0">Nichts gefunden.</div>
+                }
+            </div>
+        </nav>
+        <div>
+            @if (string.IsNullOrWhiteSpace(_suche) && _einleitung.Length > 0)
+            {
+                <div class="karte">
+                    <div class="karte-koerper"><WikiText Text="@_einleitung" /></div>
+                </div>
+            }
+            @foreach (var a in Treffer())
+            {
+                <section class="karte" id="hilfe-@a.Anker">
+                    <div class="karte-kopf">@a.Titel</div>
+                    <div class="karte-koerper"><WikiText Text="@a.Text" /></div>
+                </section>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>„anleitung“ oder „testdrehbuch“ — leer = Anleitung.</summary>
+    [Parameter] public string? Dokument { get; set; }
+
+    /// <summary>Sprungmarke eines Abschnitts (aus der Überschrift) — dorthin springt die Seite nach dem Laden.</summary>
+    [Parameter] public string? Abschnitt { get; set; }
+
+    private List<HilfeDokument>? _dokumente;
+    private HilfeInhalt? _inhalt;
+    private List<HilfeAbschnitt> _abschnitte = [];
+    private string _einleitung = "";
+    private string? _suche, _fehler, _dateiUrl, _springeZu;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var schluessel = string.IsNullOrWhiteSpace(Dokument) ? "anleitung" : Dokument;
+        _springeZu = Abschnitt;
+        if (_inhalt?.Dokument.Schluessel == schluessel)
+            return;
+        _fehler = null;
+        await DateiFreigebenAsync();
+        try
+        {
+            _dokumente ??= await Http.GetFromJsonAsync<List<HilfeDokument>>("api/hilfe");
+            var antwort = await Http.GetAsync($"api/hilfe/{Uri.EscapeDataString(schluessel)}");
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = "Dieses Hilfe-Dokument gibt es nicht.";
+                return;
+            }
+            _inhalt = await antwort.Content.ReadFromJsonAsync<HilfeInhalt>();
+            (_, _einleitung, _abschnitte) = HilfeText.Zerlegen(_inhalt?.Markdown ?? "");
+            _suche = null;
+            await DateiAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Die Hilfe konnte nicht geladen werden.";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_springeZu is not { } ziel || _inhalt is null)
+            return;
+        _springeZu = null;
+        await JS.InvokeVoidAsync("akte.zeige", $"hilfe-{ziel}");
+    }
+
+    private List<HilfeAbschnitt> Treffer() =>
+        string.IsNullOrWhiteSpace(_suche)
+            ? _abschnitte
+            : _abschnitte.Where(a => a.Titel.Contains(_suche.Trim(), StringComparison.OrdinalIgnoreCase)
+                                     || a.Text.Contains(_suche.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private async Task SpringeAsync(string anker)
+    {
+        Abschnitt = anker;
+        await JS.InvokeVoidAsync("akte.zeige", $"hilfe-{anker}");
+    }
+
+    private async Task DateiAsync()
+    {
+        if (_inhalt is null)
+            return;
+        // Derselbe Text, den die Seite zeigt — als Datei, ohne zweiten Abruf
+        _dateiUrl = await JS.InvokeAsync<string>("dateiVorschau.erzeugeUrl",
+            Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(_inhalt.Markdown)), "text/markdown;charset=utf-8");
+    }
+
+    private async Task DateiFreigebenAsync()
+    {
+        if (_dateiUrl is null)
+            return;
+        var url = _dateiUrl;
+        _dateiUrl = null;
+        await JS.InvokeVoidAsync("dateiVorschau.freigeben", url);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await DateiFreigebenAsync(); }
+        catch (JSDisconnectedException) { /* Seite schon verlassen */ }
+    }
+}

@@ -1866,3 +1866,14 @@ button.ticket-eintrag.zu:hover { border-color: var(--border-strong); }
 .av-zeile:last-of-type { border-bottom: none; }
 .av-neben { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .av-betrag { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Hilfe: Abschnittsliste links (bleibt beim Blättern stehen), Text rechts; „?“ im Seitenkopf */
+.hilfe-raster { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+.hilfe-raster .karte { margin-bottom: 16px; }
+.hilfe-inhalt { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+.hilfe-inhalt .karte-koerper { display: grid; gap: 2px; }
+.hilfe-marke { font: inherit; font-size: 13.5px; text-align: left; padding: 5px 8px; border: 0; border-radius: 6px; background: none; color: var(--ink2); cursor: pointer; }
+.hilfe-marke:hover, .hilfe-marke.an { background: var(--surface2); color: var(--ink); }
+.hilfe-verweis { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-strong); color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: none; flex-shrink: 0; }
+.hilfe-verweis:hover { border-color: var(--accent); color: var(--ink); }
+@media (max-width: 900px) { .hilfe-raster { grid-template-columns: 1fr; } .hilfe-inhalt { position: static; max-height: none; } }
