@@ -1883,8 +1883,11 @@ button.ticket-eintrag.zu:hover { border-color: var(--border-strong); }
 .tb-vorab { margin-bottom: 16px; }
 .tb-vorab summary { cursor: pointer; color: var(--ink2); font-size: 13.5px; margin-top: 10px; }
 .tb-anleitung { margin-top: 8px; font-size: 13.5px; }
-.tb-kunde { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: var(--ink2); }
-.tb-kunde input { flex: 0 1 420px; }
+.tb-kunde { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: var(--ink2); }
+.tb-kunde-l { padding-top: 6px; }
+.tb-kunde-wahl { flex: 0 1 440px; min-width: 260px; }
+.tb-kunde-wahl .pl-kunde-gewaehlt { padding-top: 4px; }
+.tb-vorab .tb-anleitung .formular-aktionen { margin-top: 10px; }
 .tb-ok { color: var(--good); font-size: 12.5px; white-space: nowrap; }
 a.hilfe-marke { display: block; text-decoration: none; }
 a.hilfe-marke:hover { text-decoration: none; }

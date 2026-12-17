@@ -132,9 +132,16 @@ public record TestbogenEintragDto(string Schritt, string Status, string? Bemerku
 
 /// <param name="DarfAuswerten">Admin: sieht die Rückmeldungen aller.</param>
 /// <param name="OffeneRueckmeldungen">Nur für Admins: Rückmeldungen aller, die noch nicht abgehakt sind.</param>
-public record TestbogenDto(string? Testkunde, List<TestbogenEintragDto> Eintraege, bool DarfAuswerten, int OffeneRueckmeldungen);
+/// <param name="TestkundeAuchBei">Kolleginnen und Kollegen, die denselben Testkunden gewählt haben.</param>
+/// <param name="EinleitungGelesenAm">Wann „Gelesen und verstanden“ geklickt wurde — danach steht die Einleitung zugeklappt.</param>
+public record TestbogenDto(int? TestkundeId, string? Testkunde, List<string> TestkundeAuchBei, DateTime? EinleitungGelesenAm,
+    List<TestbogenEintragDto> Eintraege, bool DarfAuswerten, int OffeneRueckmeldungen);
 
-public record TestbogenKundeSetzen(string? Testkunde);
+/// <param name="KundeId">Kunde aus dem Bestand; leer = keiner.</param>
+public record TestbogenKundeSetzen(int? KundeId);
+
+/// <summary>Antwort auf die Wahl des Testkunden: sein Name und wer ihn sonst noch gewählt hat.</summary>
+public record TestbogenKundeGesetzt(int? TestkundeId, string? Testkunde, List<string> TestkundeAuchBei);
 
 public record TestbogenSchrittSetzen(string Status, string? Bemerkung);
 

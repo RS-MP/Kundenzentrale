@@ -12,10 +12,16 @@ public class Testbogen
     public int MitarbeiterId { get; set; }
     public Mitarbeiter? Mitarbeiter { get; set; }
 
-    /// <summary>Mit welchem Kunden getestet wird — damit nicht zwei denselben nehmen. Freitext.</summary>
+    /// <summary>Mit welchem Kunden getestet wird — damit nicht zwei denselben nehmen. Aus dem Bestand gewählt.</summary>
+    public int? TestkundeId { get; set; }
+
+    /// <summary>Name und Nummer des Testkunden zum Zeitpunkt der Wahl — für die Auswertung.</summary>
     public string? Testkunde { get; set; }
 
     public DateTime BegonnenAm { get; set; }
+
+    /// <summary>„Gelesen und verstanden“ an der Einleitung — danach steht sie im Formular zugeklappt.</summary>
+    public DateTime? EinleitungGelesenAm { get; set; }
 
     public List<TestbogenEintrag> Eintraege { get; set; } = [];
 }

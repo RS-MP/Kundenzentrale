@@ -461,6 +461,7 @@ public class ErpDbContext(
         {
             e.ToTable("Testboegen");
             e.Property(b => b.Testkunde).HasMaxLength(200);
+            e.HasOne<Kunde>().WithMany().HasForeignKey(b => b.TestkundeId).OnDelete(DeleteBehavior.SetNull);
             // Je Mitarbeiter genau ein Bogen
             e.HasIndex(b => b.MitarbeiterId).IsUnique();
             e.HasOne(b => b.Mitarbeiter).WithMany().HasForeignKey(b => b.MitarbeiterId).OnDelete(DeleteBehavior.Cascade);

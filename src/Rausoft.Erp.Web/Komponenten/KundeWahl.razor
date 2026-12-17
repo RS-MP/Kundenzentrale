@@ -4,7 +4,7 @@
 @if (KundeId is not null)
 {
     <div class="pl-kunde-gewaehlt">
-        <strong>@_name</strong>
+        <strong>@(_name ?? Name)</strong>
         <button type="button" class="knopf sekundaer klein" @onclick="LoesenAsync">Anderer Kunde</button>
     </div>
 }
@@ -36,6 +36,9 @@ else
 @code {
     [Parameter] public int? KundeId { get; set; }
     [Parameter] public EventCallback<int?> KundeIdChanged { get; set; }
+
+    /// <summary>Name des schon gewählten Kunden, wenn die Seite ihn mitbringt (sonst kennt ihn die Auswahl erst nach dem Wählen).</summary>
+    [Parameter] public string? Name { get; set; }
 
     private string _suche = "";
     private string? _name, _fehler;

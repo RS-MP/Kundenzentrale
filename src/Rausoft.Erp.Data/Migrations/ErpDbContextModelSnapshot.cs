@@ -1909,6 +1909,9 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<DateTime>("BegonnenAm")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("EinleitungGelesenAm")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("MitarbeiterId")
                         .HasColumnType("int");
 
@@ -1916,10 +1919,15 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int?>("TestkundeId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("MitarbeiterId")
                         .IsUnique();
+
+                    b.HasIndex("TestkundeId");
 
                     b.ToTable("Testboegen", (string)null);
                 });
@@ -4646,6 +4654,11 @@ namespace Rausoft.Erp.Data.Migrations
                         .HasForeignKey("MitarbeiterId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Rausoft.Erp.Domain.Customers.Kunde", null)
+                        .WithMany()
+                        .HasForeignKey("TestkundeId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Mitarbeiter");
                 });

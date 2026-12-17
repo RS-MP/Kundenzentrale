@@ -24,7 +24,13 @@ public class TestbogenTests(Testumgebung t)
         Assert.Contains(drehbuch.AlleSchritte, s => s.Nr == "S3");
 
         // --- Abhaken und Problem melden ---
-        await t.SendeAsync(HttpMethod.Put, "api/testbogen/kunde", new TestbogenKundeSetzen("  90001 Beispiel GmbH "));
+        var kundeId = await t.KundeAnlegenAsync("Testbogen Beispiel GmbH");
+        var gewaehlt = await t.SendeAsync<TestbogenKundeGesetzt>(HttpMethod.Put, "api/testbogen/kunde", new TestbogenKundeSetzen(kundeId));
+        Assert.StartsWith("Testbogen Beispiel GmbH (9", gewaehlt.Testkunde);
+        Assert.Empty(gewaehlt.TestkundeAuchBei);
+        await t.AbgelehntAsync(HttpMethod.Put, "api/testbogen/kunde", new TestbogenKundeSetzen(-1));
+        Assert.Null((await t.HoleAsync<TestbogenDto>("api/testbogen")).EinleitungGelesenAm);
+        await t.SendeAsync(HttpMethod.Post, "api/testbogen/einleitung-gelesen");
         await t.SendeAsync(HttpMethod.Put, "api/testbogen/schritte/S1", new TestbogenSchrittSetzen(TestbogenStand.Passt, null));
         var s3 = await t.SendeAsync<TestbogenEintragDto>(HttpMethod.Put, "api/testbogen/schritte/S3",
             new TestbogenSchrittSetzen(TestbogenStand.Problem, "Die Signatur kommt ohne Logo an."));
@@ -49,7 +55,9 @@ public class TestbogenTests(Testumgebung t)
 
         // --- Der Bogen merkt sich alles ---
         var bogen = await t.HoleAsync<TestbogenDto>("api/testbogen");
-        Assert.Equal("90001 Beispiel GmbH", bogen.Testkunde);
+        Assert.Equal(kundeId, bogen.TestkundeId);
+        Assert.StartsWith("Testbogen Beispiel GmbH", bogen.Testkunde);
+        Assert.NotNull(bogen.EinleitungGelesenAm);
         Assert.Equal(2, bogen.Eintraege.Count);
         Assert.True(bogen.DarfAuswerten);
         Assert.Equal(1, bogen.OffeneRueckmeldungen);

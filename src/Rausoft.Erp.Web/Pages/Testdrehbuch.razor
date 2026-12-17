@@ -116,25 +116,41 @@ else
     var aktuell = AktuellesKapitel();
     <div class="karte tb-vorab">
         <div class="karte-koerper">
-            <label class="tb-kunde">
-                <span>Ich teste mit dem Kunden</span>
-                <input type="text" maxlength="200" placeholder="Kundennummer oder Firma — damit ihn niemand sonst nimmt"
-                       value="@_testkunde" @onchange="KundeSpeichernAsync" />
-                @if (_kundeGespeichert) { <span class="tb-ok">✓ gespeichert</span> }
-            </label>
-            <details open="@(Bearbeitet(_drehbuch.AlleSchritte) == 0)">
-                <summary>So geht es — und was vorab wichtig ist</summary>
-                <div class="tb-anleitung">
-                    <p>
-                        Links das Kapitel wählen, mit <b>„Seite öffnen ↗“</b> die passende Seite in einem zweiten Fenster öffnen und Schritt für
-                        Schritt durchgehen. Je Schritt: <b>✓ Passt</b>, wenn alles wie beschrieben war — sonst <b>Problem</b> oder <b>Wunsch</b>
-                        und kurz notieren, was Sie gesehen haben. Ein <b>Bildschirmfoto</b> fügen Sie mit Strg+V ein (vorher mit
-                        Windows+Umschalt+S ausschneiden). <b>„Erklärung“</b> zeigt, wozu der Schritt da ist. Alles wird sofort gespeichert —
-                        Sie können jederzeit aufhören und später weitermachen.
-                    </p>
-                    <WikiText Text="@_drehbuch.Einleitung" />
+            <div class="tb-kunde">
+                <span class="tb-kunde-l">Ich teste mit dem Kunden</span>
+                <div class="tb-kunde-wahl">
+                    <KundeWahl KundeId="_testkundeId" KundeIdChanged="KundeSpeichernAsync" Name="@_testkunde" />
                 </div>
-            </details>
+                @if (_testkundeId is { } kid)
+                {
+                    <a class="knopf sekundaer klein" href="kunden/@kid" target="_blank" title="Öffnet die Akte des Testkunden in einem neuen Fenster">Akte öffnen ↗</a>
+                }
+                @if (_kundeGespeichert) { <span class="tb-ok">✓ gespeichert</span> }
+            </div>
+            @if (_testkundeAuchBei.Count > 0)
+            {
+                <div class="warntext" style="font-size:13px; margin-top:6px">
+                    ⚠ Mit diesem Kunden testet auch: @string.Join(", ", _testkundeAuchBei) — bitte absprechen oder einen anderen Kunden nehmen.
+                </div>
+            }
+            @if (_einleitungGelesenAm is null)
+            {
+                @* Beim ersten Mal steht die Einleitung offen da; nach „Gelesen und verstanden“ nur noch zugeklappt *@
+                <div class="tb-anleitung">
+                    @Einleitung
+                    <div class="formular-aktionen">
+                        <button type="button" class="knopf" @onclick="EinleitungGelesenAsync">Gelesen und verstanden</button>
+                        <span class="neben">Danach steht dieser Text nur noch zugeklappt hier — zum Nachlesen jederzeit aufklappbar.</span>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <details>
+                    <summary>So geht es — und was vorab wichtig ist <span class="neben">(gelesen am @Zeit(_einleitungGelesenAm.Value))</span></summary>
+                    <div class="tb-anleitung">@Einleitung</div>
+                </details>
+            }
         </div>
     </div>
 
@@ -308,6 +324,9 @@ else
     private List<string> _rollen = [];
     private string? _fehler, _testkunde;
     private bool _kundeGespeichert;
+    private int? _testkundeId;
+    private List<string> _testkundeAuchBei = [];
+    private DateTime? _einleitungGelesenAm;
     private readonly Dictionary<string, Zeile> _eintraege = [];
     private readonly Dictionary<int, string> _bildUrls = [];
     private readonly Dictionary<int, string> _antworten = [];
@@ -331,6 +350,9 @@ else
             _drehbuch = Drehbuch.Lesen(hilfe?.Markdown ?? "");
             _bogen = await Http.GetFromJsonAsync<TestbogenDto>("api/testbogen");
             _testkunde = _bogen?.Testkunde;
+            _testkundeId = _bogen?.TestkundeId;
+            _testkundeAuchBei = _bogen?.TestkundeAuchBei ?? [];
+            _einleitungGelesenAm = _bogen?.EinleitungGelesenAm;
             foreach (var e in _bogen?.Eintraege ?? [])
                 Uebernehmen(e);
             try { _rollen = (await Http.GetFromJsonAsync<IchInfo>("api/ich"))?.Rollen ?? []; }
@@ -398,15 +420,42 @@ else
 
     // ---------- Ausfüllen ----------
 
-    private async Task KundeSpeichernAsync(ChangeEventArgs a)
+    private RenderFragment Einleitung => __builder =>
     {
-        _testkunde = a.Value?.ToString();
-        _kundeGespeichert = false;
-        var antwort = await Http.PutAsJsonAsync("api/testbogen/kunde", new TestbogenKundeSetzen(_testkunde));
+        <p>
+            Links das Kapitel wählen, mit <b>„Seite öffnen ↗“</b> die passende Seite in einem zweiten Fenster öffnen und Schritt für
+            Schritt durchgehen. Je Schritt: <b>✓ Passt</b>, wenn alles wie beschrieben war — sonst <b>Problem</b> oder <b>Wunsch</b>
+            und kurz notieren, was Sie gesehen haben. Ein <b>Bildschirmfoto</b> fügen Sie mit Strg+V ein (vorher mit
+            Windows+Umschalt+S ausschneiden). <b>„Erklärung“</b> zeigt, wozu der Schritt da ist. Alles wird sofort gespeichert —
+            Sie können jederzeit aufhören und später weitermachen.
+        </p>
+        <WikiText Text="@_drehbuch!.Einleitung" />
+    };
+
+    private async Task EinleitungGelesenAsync()
+    {
+        var antwort = await Http.PostAsync("api/testbogen/einleitung-gelesen", null);
         if (antwort.IsSuccessStatusCode)
-            _kundeGespeichert = true;
+            _einleitungGelesenAm = await antwort.Content.ReadFromJsonAsync<DateTime>();
         else
             _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+    }
+
+    /// <summary>Testkunde aus dem Bestand gewählt (oder mit „Anderer Kunde“ gelöst) — sofort speichern.</summary>
+    private async Task KundeSpeichernAsync(int? kundeId)
+    {
+        _kundeGespeichert = false;
+        var antwort = await Http.PutAsJsonAsync("api/testbogen/kunde", new TestbogenKundeSetzen(kundeId));
+        if (!antwort.IsSuccessStatusCode)
+        {
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+            return;
+        }
+        var gesetzt = await antwort.Content.ReadFromJsonAsync<TestbogenKundeGesetzt>();
+        _testkundeId = gesetzt?.TestkundeId;
+        _testkunde = gesetzt?.Testkunde;
+        _testkundeAuchBei = gesetzt?.TestkundeAuchBei ?? [];
+        _kundeGespeichert = kundeId is not null;
     }
 
     /// <summary>Ein Klick auf den schon gewählten Stand nimmt ihn zurück.</summary>

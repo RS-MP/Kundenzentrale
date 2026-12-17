@@ -37,7 +37,7 @@ public class TestbogenController(ErpDbContext db, AngemeldeterMitarbeiter angeme
         if (await angemeldet.IdAsync(ct) is not { } ich)
             return Forbid();
         var bogen = await db.Testboegen.AsNoTracking().Where(b => b.MitarbeiterId == ich)
-            .Select(b => new { b.Id, b.Testkunde }).FirstOrDefaultAsync(ct);
+            .Select(b => new { b.Id, b.TestkundeId, b.Testkunde, b.EinleitungGelesenAm }).FirstOrDefaultAsync(ct);
         var eintraege = bogen is null ? [] : await db.TestbogenEintraege.AsNoTracking()
             .Where(e => e.TestbogenId == bogen.Id)
             .Select(e => new TestbogenEintragDto(e.Schritt, StatusText(e.Status), e.Bemerkung, e.GeaendertAm,
@@ -48,20 +48,46 @@ public class TestbogenController(ErpDbContext db, AngemeldeterMitarbeiter angeme
         var offen = !admin ? 0 : await db.TestbogenEintraege.AsNoTracking().CountAsync(e => e.ErledigtAm == null
             && (e.Status == TestbogenStatus.Problem || e.Status == TestbogenStatus.Wunsch
                 || (e.Bemerkung != null && e.Bemerkung != "") || e.Bilder.Any()), ct);
-        return Ok(new TestbogenDto(bogen?.Testkunde, eintraege, admin, offen));
+        return Ok(new TestbogenDto(bogen?.TestkundeId, bogen?.Testkunde, await AuchBeiAsync(bogen?.TestkundeId, ich, ct),
+            bogen?.EinleitungGelesenAm, eintraege, admin, offen));
     }
 
-    [HttpPut("kunde")]
-    public async Task<IActionResult> KundeSetzen(TestbogenKundeSetzen daten, CancellationToken ct)
+    /// <summary>Wer denselben Testkunden gewählt hat — damit sich zwei nicht in die Quere kommen.</summary>
+    private async Task<List<string>> AuchBeiAsync(int? kundeId, int ich, CancellationToken ct) =>
+        kundeId is null ? [] : await db.Testboegen.AsNoTracking()
+            .Where(b => b.TestkundeId == kundeId && b.MitarbeiterId != ich)
+            .OrderBy(b => b.Mitarbeiter!.Anzeigename).Select(b => b.Mitarbeiter!.Anzeigename).ToListAsync(ct);
+
+    /// <summary>„Gelesen und verstanden“ an der Einleitung — sie steht danach zugeklappt.</summary>
+    [HttpPost("einleitung-gelesen")]
+    public async Task<ActionResult<DateTime>> EinleitungGelesen(CancellationToken ct)
     {
         if (await BogenAsync(ct) is not { } bogen)
             return Forbid();
-        var kunde = daten.Testkunde?.Trim();
-        if (kunde is { Length: > 200 })
-            return BadRequest("Der Name des Testkunden ist zu lang (höchstens 200 Zeichen).");
-        bogen.Testkunde = string.IsNullOrEmpty(kunde) ? null : kunde;
+        bogen.EinleitungGelesenAm ??= DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
-        return NoContent();
+        return Ok(bogen.EinleitungGelesenAm.Value);
+    }
+
+    [HttpPut("kunde")]
+    public async Task<ActionResult<TestbogenKundeGesetzt>> KundeSetzen(TestbogenKundeSetzen daten, CancellationToken ct)
+    {
+        if (await BogenAsync(ct) is not { } bogen)
+            return Forbid();
+        string? name = null;
+        if (daten.KundeId is { } kundeId)
+        {
+            var kunde = await db.Kunden.AsNoTracking().Where(k => k.Id == kundeId)
+                .Select(k => new { k.Firmenname, k.Kundennummer }).FirstOrDefaultAsync(ct);
+            if (kunde is null)
+                return BadRequest("Diesen Kunden gibt es nicht.");
+            name = $"{kunde.Firmenname} ({kunde.Kundennummer})";
+            name = name.Length > 200 ? name[..200] : name;
+        }
+        bogen.TestkundeId = daten.KundeId;
+        bogen.Testkunde = name;
+        await db.SaveChangesAsync(ct);
+        return Ok(new TestbogenKundeGesetzt(bogen.TestkundeId, name, await AuchBeiAsync(bogen.TestkundeId, bogen.MitarbeiterId, ct)));
     }
 
     /// <summary>Stand und Bemerkung eines Schritts. Eine Änderung öffnet eine schon abgehakte Rückmeldung wieder.</summary>
