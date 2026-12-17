@@ -9,5 +9,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Rausoft.Erp.Tests/Rausoft.Erp.Tests.csproj" />
+    <Project Path="tests/Rausoft.Erp.AblaufTests/Rausoft.Erp.AblaufTests.csproj" />
   </Folder>
 </Solution>

@@ -703,6 +703,27 @@ gültig, jetzt ohne Warnung.
 **Versand (noch zu klären, MP 17.12.2026):** vermutlich ein MS365-Postfach wie
 „Rechnung“, heute als Shared Mailbox angelegt.
 
+### Testdrehbuch und automatische Abläufe — 17.12.2026
+
+MP 17.12.2026: „Ja, Drehbuch und die automatischen Tests.“
+
+- **`TESTDREHBUCH.md`**: Abläufe A–G der Rechnungskette zum Durchspielen im Testsystem
+  (Angebot und Bestellung, Rechnungslauf, Gutschrift und Storno, Einmalangebot,
+  E-Rechnung und XRechnung, Abo im Lauf der Zeit, Aufräumen) — je Schritt, was zu tun ist
+  und was zu sehen sein muss, mit Platz für Befunde. Dient auch als Schulungsunterlage und
+  als Skript für spätere Videos.
+- **`tests/Rausoft.Erp.AblaufTests`**: fünf automatische Durchläufe über die Schnittstelle
+  der API (Abo → Lauf → Zurücknehmen → Festschreiben → Gutschrift; Einmalangebot → Storno
+  mit „neu berechnen“ → Aufräumen; ZUGFeRD-PDF und XRechnung; Reverse Charge ohne
+  USt-IdNr.; Verlängerung im Folgejahr). Die API startet dafür im Testprozess als
+  „Testsystem“ mit Entwicklungs-Anmeldung gegen eine Wegwerf-Datenbank in LocalDB. Läuft
+  bei jedem `veroeffentlichen.ps1` mit; schlägt ein Ablauf fehl, wird nicht eingespielt.
+- Auf dem Server selbst laufen die Tests nicht: Sie brauchen das .NET-SDK und den
+  Quellcode und würden in der Testdatenbank Belege erzeugen. Der Server bekommt nur, was
+  die Tests bestanden hat.
+- Erster Fund der Ablauf-Tests: Beim Zurücknehmen eines festgeschriebenen Laufs kam die
+  Meldung „Lauf mit Rechnungsnummern“ statt „Der Lauf ist festgeschrieben …“ — behoben.
+
 ### Angebot — PDF gebaut 15.12.2026
 
 Knopf **„PDF ansehen“** auf der Seite des Angebots (`api/eigene-angebote/{id}/pdf`,

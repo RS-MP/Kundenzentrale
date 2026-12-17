@@ -376,3 +376,6 @@ static Mitarbeiter NeuerWindowsMitarbeiter(string konto, MitarbeiterRolle rollen
     Email = konto.Replace('\\', '.').ToLowerInvariant() + "@ad.lokal",
     Rollen = rollen,
 };
+
+// Für die Ablauf-Tests (tests/Rausoft.Erp.AblaufTests): Sie starten die API im Testprozess.
+public partial class Program;

@@ -12,6 +12,8 @@ Aufgaben, Timeline, Angebote/CRM, Tickets und schlanke Fakturierung.
 - `ANFORDERUNGEN.md` — gesammelte Anforderungen, Phasenplan, Datenmodell-Leitplanken. **Zuerst lesen.**
 - `ODOO-ABHAENGIGKEITEN.md` — wo die Kundenzentrale auf Odoo angewiesen ist und
   wie die Stelle ohne Odoo gelöst wird (Abschalt-Sicht, offene Entscheidungen).
+- `TESTDREHBUCH.md` — Schritt-für-Schritt-Abläufe zum Durchspielen im Testsystem (bisher:
+  Angebot, Abo, Rechnung); bei Änderungen an diesen Seiten mitziehen.
 - `mockup/index.html` — klickbares HTML-Mockup (Stand der Konzeptdiskussion).
 - `.claude/launch.json` — Vorschau: PHP-Server auf Port 8378 (`preview_start` mit Name `mockup`).
 
@@ -67,6 +69,11 @@ Artifact-Tool übergeben, sonst entsteht eine neue URL.
 ## Entwicklung
 
 - Build: `dotnet build Rausoft.Erp.slnx` · Tests: `dotnet test Rausoft.Erp.slnx`
+- Zwei Testprojekte: `tests/Rausoft.Erp.Tests` (Regeln, ohne Datenbank) und
+  `tests/Rausoft.Erp.AblaufTests` (ganze Abläufe über die Schnittstelle: starten die echte
+  API im Testprozess gegen eine Wegwerf-Datenbank `Kundenzentrale_Ablauf_…` in LocalDB — braucht
+  LocalDB, fasst weder die lokale Entwicklungsdatenbank noch den Server an). Beide laufen
+  bei `veroeffentlichen.ps1` vor dem Einspielen mit.
 - Migrationen: `dotnet ef migrations add <Name> --project src/Rausoft.Erp.Data --startup-project src/Rausoft.Erp.Api`
   (dotnet-ef als lokales Tool im Manifest); anwenden mit `dotnet ef database update …`.
 - Connection String `Kundenzentrale` in `appsettings.json` nutzt Windows-Auth

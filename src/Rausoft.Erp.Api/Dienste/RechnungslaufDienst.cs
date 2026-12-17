@@ -94,9 +94,8 @@ public class RechnungslaufDienst(ErpDbContext db)
             .FirstOrDefaultAsync(l => l.Id == laufId, ct);
         if (lauf is null)
             return "Diesen Lauf gibt es nicht (mehr).";
-        if (lauf.Rechnungen.Any(r => !string.IsNullOrWhiteSpace(r.Nummer)))
-            return "Ein Lauf mit Rechnungsnummern lässt sich nicht zurücknehmen.";
-        if (lauf.Rechnungen.Any(r => r.FestgeschriebenAm is not null))
+        // Festgeschrieben heißt auch: Die Belege tragen ihre Nummer
+        if (lauf.Rechnungen.Any(r => r.FestgeschriebenAm is not null || !string.IsNullOrWhiteSpace(r.Nummer)))
             return "Der Lauf ist festgeschrieben — korrigieren lässt sich jetzt nur noch mit Gutschrift oder Storno an der Rechnung.";
         var aboIds = lauf.Rechnungen.Where(r => r.AboId != null).Select(r => r.AboId!.Value).ToList();
         if (await db.Rechnungen.AnyAsync(r => r.AboId != null && aboIds.Contains(r.AboId.Value) && r.RechnungslaufId > laufId, ct))
