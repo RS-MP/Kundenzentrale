@@ -638,10 +638,17 @@ voller Gutschrift steht die **Menge mit Minus** (−2 × 400 = −800), vorher p
 und Preis nicht zum negativen Betrag. Und: Wird eine stornierte Probe-Rechnung zu einem
 Einmalangebot gelöscht, gilt das Angebot wieder als nicht berechnet.
 
-**Noch nicht geprüft:** das PDF selbst als PDF/A-3 (z. B. mit veraPDF oder Mustang —
-lokal gesehen sind nur die Kennzeichen PDF/A-3b, der Anhang `factur-x.xml` und die
-Metadaten „EN 16931“) und ein Probe-Import bei DATEV. Beides gehört vor den ersten
-echten Versand.
+**Die PDFs selbst mit Mustang geprüft** (Mustang-CLI 2.27.0, 17.12.2026; prüft PDF/A-3
+mit veraPDF und das eingebettete XML): alle sechs Belege **gültig** — PDF/A-3b ohne
+Regelverstoß, Profil EN 16931 erkannt, kein Fehler. Eine Warnung bei Belegen mit
+Leistungszeitraum: `PEPPOL-EN16931-R008` („keine leeren Elemente“) für das leere
+Pflichtelement `ApplicableHeaderTradeDelivery`. Bewusst so gelassen: Zu füllen wäre es
+nur mit einem Lieferdatum, das es bei einem Abo-Zeitraum nicht gibt; die Regel stammt aus
+Peppol, nicht aus der Norm, und der KoSIT-Validator beanstandet sie nicht. Das Storno-PDF
+der Prüfung stammt von vor der Korrektur „Menge mit Minus“.
+
+**Noch nicht geprüft:** ein Probe-Import bei DATEV — gehört vor den ersten echten
+Versand.
 
 ### Angebot — PDF gebaut 15.12.2026
 
