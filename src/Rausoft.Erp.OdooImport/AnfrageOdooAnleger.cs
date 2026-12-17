@@ -430,13 +430,16 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
     /// Odoo eben geliefert hat — der Browser kann so keine beliebigen Datensätze ansprechen.
     /// Liefert den Fehlertext oder <c>null</c>.
     /// </summary>
-    public static string? WahlFehler(Anfrage a, OdooAnlageLage lage, OdooAnlageWahl wahl, AnfrageOdooAnlage stand)
+    /// <param name="nurKunde">Nur Firma, Ansprechpartner und Hauptansprechpartner — Verkaufschance und Aktivität bleiben weg.</param>
+    public static string? WahlFehler(Anfrage a, OdooAnlageLage lage, OdooAnlageWahl wahl, AnfrageOdooAnlage stand, bool nurKunde = false)
     {
         var firmaId = stand.FirmaId ?? wahl.FirmaId;
         if (stand.FirmaId is null && wahl.FirmaId is { } gewaehlt && lage.Firmen.All(f => f.Firma.Id != gewaehlt))
             return "Die gewählte Firma gehört nicht (mehr) zu den Treffern in Odoo — bitte die Vorschau neu laden.";
         if (stand.KontaktId is null && lage.Kontakt is not { HatAnrede: true } && wahl.Anrede is null)
             return "Bitte die Anrede wählen („keine Anrede“ ist möglich).";
+        if (nurKunde)
+            return null;
         if (wahl.AktivitaetsartId is not { } art || lage.Aktivitaetsarten.All(x => x.Id != art))
             return "Bitte die Art der Aktivität wählen.";
         if (lage.Benutzer.Count > 0 && (wahl.BenutzerId is not { } benutzer || lage.Benutzer.All(x => x.Id != benutzer)))
@@ -469,9 +472,9 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
     /// </summary>
     public async Task<List<string>> AusfuehrenAsync(
         Anfrage a, OdooAnlageLage lage, OdooAnlageWahl wahl, AnfrageOdooAnlage stand,
-        IReadOnlyDictionary<string, string> kampagnenNamen, DateOnly heute, DateTime jetztUtc, Func<Task> speichern)
+        IReadOnlyDictionary<string, string> kampagnenNamen, DateOnly heute, DateTime jetztUtc, Func<Task> speichern, bool nurKunde = false)
     {
-        if (WahlFehler(a, lage, wahl, stand) is { } fehler)
+        if (WahlFehler(a, lage, wahl, stand, nurKunde) is { } fehler)
             throw new InvalidOperationException(fehler);
         var person = lage.Person;
         var protokoll = new List<string>();
@@ -576,6 +579,14 @@ public class AnfrageOdooAnleger(IOdooAufruf odoo, string basisUrl)
             }
             stand.HauptansprechpartnerErledigt = true;
             await speichern();
+        }
+
+        // Interessent wird Kunde (MP 17.12.2026): Verkaufschancen führt die Kundenzentrale selbst —
+        // in Odoo entstehen nur Firma und Ansprechpartner
+        if (nurKunde)
+        {
+            protokoll.AddRange(hinweise);
+            return protokoll;
         }
 
         // 4. Verkaufschance: neu anlegen oder eine offene ergänzen

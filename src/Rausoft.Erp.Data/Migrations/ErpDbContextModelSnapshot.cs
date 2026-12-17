@@ -2858,8 +2858,23 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Property<bool>("Aktiv")
                         .HasColumnType("bit");
 
+                    b.Property<string>("AufgabeArt")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("AufgabeTage")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AufgabeTitel")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<bool>("BeiAngebot")
                         .HasColumnType("bit");
+
+                    b.Property<string>("EingangBetreff")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -3001,7 +3016,16 @@ namespace Rausoft.Erp.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("AngebotId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Art")
+                        .HasColumnType("int");
+
                     b.Property<int?>("MitarbeiterId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("StufeId")
                         .HasColumnType("int");
 
                     b.Property<string>("Text")

@@ -229,6 +229,9 @@ public class ErpDbContext(
         modelBuilder.Entity<Domain.Vertrieb.VerkaufsStufe>(e =>
         {
             e.Property(s => s.Name).HasMaxLength(100);
+            e.Property(s => s.EingangBetreff).HasMaxLength(300);
+            e.Property(s => s.AufgabeTitel).HasMaxLength(200);
+            e.Property(s => s.AufgabeArt).HasMaxLength(50);
             e.HasIndex(s => s.OdooId).IsUnique().HasFilter("[OdooId] IS NOT NULL");
         });
 

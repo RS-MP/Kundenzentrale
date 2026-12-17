@@ -280,7 +280,9 @@ public class OdooImporter(OdooClient odoo, bool dryRun, string? verbindung = nul
                         _stat.KundenNummerInOdooAngekommen++;
                     }
                 }
-                else if (neueKundenNr is not null && !Kundennummern.IstVorlaeufig(kunde!.Kundennummer, odooId, kunde.KundennummerVergebenAm))
+                else if (neueKundenNr is not null && !Kundennummern.IstVorlaeufig(kunde!.Kundennummer, odooId, kunde.KundennummerVergebenAm)
+                         // Ein verbundener Interessent („I-0007“) bekommt hier seine echte Nummer aus Odoo
+                         && !Kundennummern.IstInteressent(kunde.Kundennummer))
                 {
                     // Echte Nummern bleiben unangetastet — aber zwei verschiedene Nummern sind ein Fall zum Klären.
                     // Dubletten in Odoo („4711-61917“) sind schon beim ersten Import gemeldet worden.

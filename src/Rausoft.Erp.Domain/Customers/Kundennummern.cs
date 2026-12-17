@@ -24,12 +24,24 @@ public static class Kundennummern
     /// <summary>Format des Nummernkreises: Zahl ohne führende Nullen.</summary>
     public const string Format = "D";
 
+    /// <summary>Nummernkreis und Präfix der Interessenten („I-0001“) — sie zählen getrennt von den Kundennummern.</summary>
+    public const string InteressentSchluessel = "Interessent";
+    public const string InteressentPraefix = "I-";
+    public const string InteressentFormat = "D4";
+
+    /// <summary>Eine Interessenten-Nummer ist nur ein Platzhalter, bis der Kunde seine echte Nummer bekommt.</summary>
+    public static bool IstInteressent(string? kundennummer) =>
+        kundennummer is not null && kundennummer.StartsWith(InteressentPraefix, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Vorläufig ist eine Nummer, die der Import mangels KundenNr aus der Odoo-ID gebildet hat
     /// („61917“, „O61917“, „61917-…“).
     /// </summary>
     public static bool IstVorlaeufig(string? kundennummer, int? odooId)
     {
+        // Ein Interessent, der in Odoo angelegt ist, wartet auf seine echte Nummer — wie ein Kunde ohne KundenNr
+        if (IstInteressent(kundennummer))
+            return odooId is not null;
         if (odooId is not { } id || string.IsNullOrEmpty(kundennummer))
             return false;
         var text = id.ToString(CultureInfo.InvariantCulture);

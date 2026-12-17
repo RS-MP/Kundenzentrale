@@ -65,6 +65,19 @@ public class RundlaufTests(Testumgebung t)
             new MitarbeiterAendern("Entwicklung (lokal)", meineAdresse, ["Admin", "Vertrieb"], true, null, "Vertrieb"));
         var neu = pipeline.Stufen.Single(s => s.Name == "Neu");
         var qualifiziert = pipeline.Stufen.Single(s => s.Name == "Qualifiziert");
+        var angebotStufe = pipeline.Stufen.Single(s => s.Name == "Angebot");
+
+        // Stufen einrichten: „Präsentation“ vor „Angebot“, erreicht durch die Bestätigung einer Terminbuchung;
+        // „Qualifiziert“ legt eine Aufgabe an; „Angebot“ wird erreicht, sobald ein Angebot angelegt ist
+        await t.SendeAsync(HttpMethod.Post, "api/verkaufschancen/stufen", new VerkaufsStufeSpeichern("Präsentation"));
+        var praesentation = (await t.HoleAsync<PipelineUebersicht>("api/verkaufschancen")).Stufen.Single(s => s.Name == "Präsentation");
+        await t.SendeAsync(HttpMethod.Put, "api/verkaufschancen/stufen/reihenfolge",
+            new VerkaufsStufenReihenfolge([neu.Id, qualifiziert.Id, praesentation.Id, angebotStufe.Id]));
+        await t.SendeAsync(HttpMethod.Put, $"api/verkaufschancen/stufen/{praesentation.Id}/automatik",
+            new VerkaufsStufeAutomatik("Neue Buchung, Terminbestätigung", null, null, 0));
+        await t.SendeAsync(HttpMethod.Put, $"api/verkaufschancen/stufen/{qualifiziert.Id}/automatik",
+            new VerkaufsStufeAutomatik(null, "Hat der Kunde die Infomappe gelesen?", "Anruf", 5));
+        await t.SendeAsync(HttpMethod.Put, $"api/verkaufschancen/stufen/{angebotStufe.Id}/ausloeser", new VerkaufsStufeAusloeser([], true));
 
         // Der Kunde steht schon im Bestand — mit der Adresse, von der gleich die Anfrage kommt
         var kunde = await t.KundeAnlegenAsync("Rundlauf Consult GmbH", rechnungsMail: AnfrageMail);
@@ -123,6 +136,29 @@ public class RundlaufTests(Testumgebung t)
         Assert.Contains(chance.Verlauf, e => e.Text.Contains("Infomappe versenden") && e.Text.Contains("(automatisch)"));
         Assert.Contains(await LageAsync(kunde), z => z.Was.Contains("Verkaufschance (Qualifiziert)"));
         Assert.Contains("Ihre Infomappe", await VerlaufAsync(kunde));
+        // Die Stufe hat eine Aufgabe hinterlegt: Sie ist beim Verkäufer entstanden, fällig in fünf Tagen
+        var automatisch = chance.Aufgaben.Single(a => a.Titel == "Hat der Kunde die Infomappe gelesen?");
+        Assert.Equal(("Anruf", Heute.AddDays(5)), (automatisch.Art, automatisch.Faellig!.Value));
+
+        // --- 4a · Der Kunde antwortet (Mail über den Outlook-Knopf in die Akte): nur vermerkt, kein Wechsel, keine Aufgabe ---
+        await t.SendeAsync(HttpMethod.Post, "api/outlook/uebernehmen", new OutlookMailUebernehmen(
+            kunde, AnfrageMail, "Erika Beispiel", [meineAdresse], null, "AW: Ihre Infomappe", "<rundlauf-1@test>", DateTimeOffset.Now, "Vielen Dank, wir melden uns."));
+        chance = await t.HoleAsync<VerkaufschanceDetail>($"api/verkaufschancen/{chanceId}");
+        Assert.Equal(qualifiziert.Id, chance.StufeId);
+        Assert.Contains(chance.Stationen!, s => s.Art == "antwort" && s.Text.Contains("AW: Ihre Infomappe"));
+        Assert.Equal(2, chance.Aufgaben.Count);
+
+        // --- 4b · Terminbuchung: Die Bestätigung von MS Bookings wird übernommen — Stufe „Präsentation“, Termin vermerkt ---
+        await t.SendeAsync(HttpMethod.Post, "api/outlook/uebernehmen", new OutlookMailUebernehmen(
+            kunde, "bookings@rausoft.example", "Termine", [meineAdresse], null, "Neue Buchung: Präsentation ID.prove", "<rundlauf-2@test>", DateTimeOffset.Now, "Erika Beispiel hat einen Termin gebucht."));
+        chance = await t.HoleAsync<VerkaufschanceDetail>($"api/verkaufschancen/{chanceId}");
+        Assert.Equal(praesentation.Id, chance.StufeId);
+        // Eine zweite Präsentation: wieder vermerkt, die Stufe bleibt
+        await t.SendeAsync(HttpMethod.Post, "api/outlook/uebernehmen", new OutlookMailUebernehmen(
+            kunde, "bookings@rausoft.example", "Termine", [meineAdresse], null, "Neue Buchung: Präsentation ID.prove", "<rundlauf-3@test>", DateTimeOffset.Now, "Zweiter Termin."));
+        chance = await t.HoleAsync<VerkaufschanceDetail>($"api/verkaufschancen/{chanceId}");
+        Assert.Equal(praesentation.Id, chance.StufeId);
+        Assert.Equal(2, chance.Stationen!.Count(s => s.Art == "termin"));
 
         // Aufgabe erledigen — auch das steht im Verlauf der Akte
         await t.SendeAsync(HttpMethod.Put, $"api/kunden/aufgaben/{aufgabeId}/erledigt", new ErledigtSetzen(true));
@@ -135,8 +171,20 @@ public class RundlaufTests(Testumgebung t)
         await t.SendeAsync(HttpMethod.Put, $"api/eigene-angebote/{angebotId}", new AngebotSpeichern(
             "de", angebot.Angebotsdatum, angebot.GueltigBis, angebot.VerkaeuferId, null, 15, "inland", "monat", false, null,
             [new(null, "Lizenz", null, 1, 100m, false, null), new(null, "Schulung", null, 1, 500m, true, null)]));
+        // Das Angebot hat die Chance in die Stufe „Angebot“ geschoben und steht im Werdegang — mit Verweis
+        chance = await t.HoleAsync<VerkaufschanceDetail>($"api/verkaufschancen/{chanceId}");
+        Assert.Equal(angebotStufe.Id, chance.StufeId);
+        Assert.Contains(chance.Stationen!, s => s.Art == "angebot" && s.AngebotId == angebotId && s.Zusatz == "→ Stufe Angebot");
+
         var abo = await t.SendeAsync<int>(HttpMethod.Post, $"api/eigene-angebote/{angebotId}/bestellt", new AngebotBestellt("PO-RUND", false, "automatisch", Heute));
         Assert.True(abo > 0);
+        // Bestellt: Hinweis und Station an der Chance — abgeschlossen wird sie von Hand
+        chance = await t.HoleAsync<VerkaufschanceDetail>($"api/verkaufschancen/{chanceId}");
+        Assert.Equal("offen", chance.Status);
+        Assert.Contains("ist bestellt", chance.BestelltHinweis);
+        Assert.Contains(chance.Stationen!, s => s.Art == "bestellung" && s.AngebotId == angebotId);
+        // Der Werdegang nennt alle Stufen in der Reihenfolge, in der sie erreicht wurden
+        Assert.Equal(new[] { "Stufe Neu", "Stufe Qualifiziert" }, chance.Stationen!.Where(s => s.Art == "stufe").Select(s => s.Text));
 
         // --- 6 · Vorgang „Neue Bestellung“ aus der Verkaufschance: Sie ist damit gewonnen, die Schritte sind Aufgaben der Bereiche ---
         await t.Api.PostAsync("api/vorgangstypen/standard", null);      // legt die Standardtypen an, falls es noch keine gibt
@@ -163,5 +211,50 @@ public class RundlaufTests(Testumgebung t)
         var rechnung = Assert.Single(await t.HoleAsync<List<RechnungKurz>>($"api/rechnungen?kundeId={kunde}"));
         Assert.Equal((1700m, "PO-RUND", true), (rechnung.Netto, rechnung.Bestellnummer, rechnung.Festgeschrieben));
         Assert.StartsWith("PROBE-", rechnung.Kennung);
+    }
+
+    [Fact]
+    public async Task Unbekannte_Firma_wird_als_Interessent_angelegt()
+    {
+        const string text = "Betreff: Bitte TESTVERSION freischalten\nEs wurde eine Testversion auf idprove.de angefordert:\nName: Max Neuland\nFirmen E-Mail: max@neuland-logistik.example\nFirma: Neuland Logistik GmbH\nTelefon: 0711 000000\nDatenschutzerklärung: on\n";
+        var vorschlag = await t.SendeAsync<AnfrageVorschlag>(HttpMethod.Post, "api/anfragen/auslesen", new AnfrageAuslesen(text));
+        Assert.Empty(vorschlag.Dubletten);
+
+        // Die Firma steht nicht im Bestand: als Interessent anlegen — ohne Odoo, mit eigener Nummer
+        var interessent = await t.SendeAsync<int>(HttpMethod.Post, "api/kunden/interessent",
+            new InteressentAnlegen(vorschlag.Firma, $"{vorschlag.Vorname} {vorschlag.Nachname}".Trim(), vorschlag.EMail, vorschlag.Telefon));
+        var akte = await JsonAsync($"api/kunden/{interessent}");
+        Assert.Equal("Interessent", akte.GetProperty("status").GetString());
+        Assert.StartsWith("I-", akte.GetProperty("kundennummer").GetString());
+        Assert.Equal(JsonValueKind.Null, akte.GetProperty("odooId").ValueKind);
+        var partner = Assert.Single(akte.GetProperty("ansprechpartner").EnumerateArray());
+        Assert.Equal(("Max", "Neuland", "max@neuland-logistik.example"),
+            (partner.GetProperty("vorname").GetString(), partner.GetProperty("nachname").GetString(), partner.GetProperty("email").GetString()));
+        Assert.Contains(await VerlaufAsync(interessent), b => b.StartsWith("Als Interessent angelegt"));
+        // Dieselbe Firma noch einmal: abgewiesen
+        Assert.Equal(HttpStatusCode.Conflict, (await t.Api.PostAsJsonAsync("api/kunden/interessent", new InteressentAnlegen("Neuland Logistik GmbH"))).StatusCode);
+
+        // Anfrage und Verkaufschance hängen jetzt am Interessenten
+        var anfrage = await t.SendeAsync<AnfrageEintrag>(HttpMethod.Post, "api/anfragen", new AnfrageSpeichern(text, interessent));
+        var chanceId = await t.SendeAsync<int>(HttpMethod.Post, "api/verkaufschancen",
+            new VerkaufschanceSpeichern(null, null, null, null, null, null, null, null, null, anfrage.Id));
+        Assert.Equal(interessent, (await t.HoleAsync<VerkaufschanceDetail>($"api/verkaufschancen/{chanceId}")).KundeId);
+
+        // „Kunde in Odoo anlegen“: Im Test ist das Schreiben nach Odoo aus — die Vorschau sagt das, statt zu schreiben;
+        // ein Kunde aus dem Bestand lässt sich so gar nicht anlegen
+        Assert.Equal(HttpStatusCode.Conflict, (await t.Api.PostAsync($"api/kunden/{interessent}/odoo/vorschau", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await t.Api.PostAsJsonAsync($"api/kunden/{interessent}/odoo/anlegen",
+            new InteressentOdooAnlegen(null, "Herr", false, false))).StatusCode);
+        var bestand = await t.KundeAnlegenAsync("Bestandskunde GmbH", rechnungsMail: "info@bestand.example");
+        await t.AbgelehntAsync(HttpMethod.Post, $"api/kunden/{bestand}/odoo/vorschau");
+        Assert.False((await JsonAsync($"api/kunden/{interessent}")).GetProperty("kundennummerVorlaeufig").GetBoolean());
+
+        // Wird er Kunde: mit dem Kontakt in Odoo verbinden — danach führt der Odoo-Import diesen Eintrag weiter
+        await t.AbgelehntAsync(HttpMethod.Put, $"api/kunden/{interessent}/odoo-kontakt", new OdooKontaktVerbinden(0));
+        await t.SendeAsync(HttpMethod.Put, $"api/kunden/{interessent}/odoo-kontakt", new OdooKontaktVerbinden(4711001));
+        Assert.Equal(4711001, (await JsonAsync($"api/kunden/{interessent}")).GetProperty("odooId").GetInt32());
+        await t.AbgelehntAsync(HttpMethod.Put, $"api/kunden/{interessent}/odoo-kontakt", new OdooKontaktVerbinden(4711002));
+        // Verbunden wartet der Interessent auf seine echte Nummer — „Kundennummer vergeben“ ist jetzt möglich
+        Assert.True((await JsonAsync($"api/kunden/{interessent}")).GetProperty("kundennummerVorlaeufig").GetBoolean());
     }
 }

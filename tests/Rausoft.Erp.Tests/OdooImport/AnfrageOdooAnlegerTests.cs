@@ -54,6 +54,38 @@ public class AnfrageOdooAnlegerTests
         return (lage, protokoll);
     }
 
+    /// <summary>Interessent wird Kunde: In Odoo entstehen nur Firma und Ansprechpartner — die Verkaufschance führt die Kundenzentrale.</summary>
+    [Fact]
+    public async Task NurKunde_LegtFirmaUndKontaktAn_AberKeineVerkaufschanceUndKeineAktivitaet()
+    {
+        var odoo = new NachgestelltesOdoo();
+        var stand = Stand();
+        var anleger = new AnfrageOdooAnleger(odoo, Basis);
+        var lage = await anleger.LageAsync(Anfrage(), stand);
+        // Für „nur Kunde“ reicht die Anrede — Phase, Zuweisung und Aktivitätsart werden nicht verlangt
+        var wahl = new OdooAnlageWahl(lage.FirmaVorschlag, Anrede.Frau, false, null, null, [], null, null, null, null);
+        Assert.NotNull(AnfrageOdooAnleger.WahlFehler(Anfrage(), lage, wahl, stand));
+        Assert.Null(AnfrageOdooAnleger.WahlFehler(Anfrage(), lage, wahl, stand, nurKunde: true));
+
+        var gespeichert = 0;
+        var protokoll = await anleger.AusfuehrenAsync(Anfrage(), lage, wahl, stand, KeineNamen, Heute, Jetzt,
+            () => { gespeichert++; return Task.CompletedTask; }, nurKunde: true);
+
+        Assert.True(stand is { FirmaNeu: true, KontaktNeu: true, HauptansprechpartnerErledigt: true, LeadId: null, AktivitaetErledigt: false });
+        Assert.Equal(3, gespeichert);
+        Assert.Contains(protokoll, z => z.StartsWith("Firma „Muster Logistik GmbH“ angelegt"));
+        Assert.Equal("Muster Logistik GmbH", odoo.Satz("res.partner", stand.FirmaId!.Value)["name"]);
+        Assert.Equal(Email, odoo.Satz("res.partner", stand.KontaktId!.Value)["email"]);
+        Assert.Empty(odoo.Tabelle("crm.lead"));
+        Assert.Empty(odoo.Tabelle("mail.activity"));
+
+        // Noch einmal mit dem erreichten Stand: nichts wird doppelt angelegt
+        var partnerVorher = odoo.Tabelle("res.partner").Count;
+        await anleger.AusfuehrenAsync(Anfrage(), await anleger.LageAsync(Anfrage(), stand), wahl, stand, KeineNamen, Heute, Jetzt,
+            () => Task.CompletedTask, nurKunde: true);
+        Assert.Equal(partnerVorher, odoo.Tabelle("res.partner").Count);
+    }
+
     [Fact]
     public async Task AllesNeu_LegtFirmaKontaktVerkaufschanceUndAktivitaetAn()
     {

@@ -255,17 +255,43 @@ diese Chance — dann eine Aufgabe anlegen.
   E-Mail-Adresse eindeutig zu einem Kunden gehört; sonst schlägt die Seite der
   Chance passende Kunden vor („zuordnen“). Mit der Zuordnung stehen die bisherigen
   Mails und Aufgaben in der Kundenakte.
-- **Angebot:** Sobald in Odoo ein Angebot an den Kunden gesendet ist, rückt die
-  Chance binnen einer Stunde in die Angebots-Stufe (ein Angebot im Entwurf erst
-  mit dem nächtlichen Import). Dafür muss die Chance einem Kunden zugeordnet sein.
+- **Angebot:** Auf der Seite der Chance **„€ Angebot“** — der Produktkatalog öffnet sich
+  für den Kunden, das Angebot gehört zur Chance. Mit dem Anlegen **rückt die Chance in
+  die Angebots-Stufe**; das Angebot steht mit Datum im Werdegang. Ein Angebot in Odoo
+  bewirkt dasselbe binnen einer Stunde (im Entwurf erst mit dem nächtlichen Import).
+  Dafür muss die Chance einem Kunden zugeordnet sein.
+- **Bestellt:** Ist das Angebot bestellt, steht ein Hinweis an der Chance. „Gewonnen“
+  klicken Sie selbst — eine Bestellung schließt die Chance nicht von allein ab.
+- **Der Kunde antwortet:** Übernehmen Sie seine Mail mit dem Outlook-Knopf in die Akte,
+  wird die Antwort an der Chance vermerkt. Die Stufe ändert sich dadurch nicht, und es
+  entsteht keine Aufgabe.
+- **Terminbuchung (MS Bookings):** Übernehmen Sie die Buchungsbestätigung mit dem
+  Outlook-Knopf in die Akte des Kunden, wird der Termin an der Chance vermerkt und sie
+  rückt in die Stufe, an der die Stichwörter aus dem Betreff hinterlegt sind (z. B.
+  „Präsentation“). Jede Bestätigung zählt — so sieht man auch mehrere Präsentationen.
+- **Aufgaben von selbst:** Ist an einer Stufe eine Aufgabe hinterlegt, entsteht sie beim
+  Verkäufer, sobald die Chance diese Stufe erreicht — von Hand oder automatisch.
+- **Noch kein Kunde im Bestand:** Auf der Seite der Chance „Als Interessent anlegen“
+  (oder in **Anfragen** „Als Interessent anlegen und speichern“). Der Interessent bekommt
+  eine Nummer I-… und steht nicht in Odoo.
+- **Interessent wird Kunde:** in seiner Akte oben **„Kunde in Odoo anlegen …“**. Ein
+  Fenster zeigt zuerst, was Odoo schon kennt (passende Firmen, den Ansprechpartner) —
+  Firma wählen oder neu anlegen lassen, Anrede bestätigen, „In Odoo anlegen“. In Odoo
+  entstehen Firma, Ansprechpartner und Hauptansprechpartner, **keine Verkaufschance**.
+  Danach in der Akte „Kundennummer vergeben“. (Wurde der Kunde in Odoo schon von Hand
+  angelegt, lässt er sich unter „✎ Merkmale & Server“ über die Nummer des Odoo-Kontakts
+  verbinden.)
 - **Von selbst geht es nur nach vorn.** Zurück oder eine Stufe überspringen: von
   Hand, wie bisher.
-- **Was der Kunde erhalten hat:** Die Karte rechts auf der Seite der Chance zeigt
-  mit Datum, was er angefragt und bekommen hat — Anfrage, Infomappe, Angebot.
-  Dieselbe Folge steht in der Kundenakte an der Chance.
+- **Werdegang:** Die Karte rechts auf der Seite der Chance zeigt mit Datum alle
+  Stationen — Anfrage, erreichte Stufen, gesendete Mails, Termine, Antworten des
+  Kunden, Angebote (zum Anklicken) und Bestellungen. Dieselbe Folge steht in der
+  Kundenakte an der Chance.
 - **Auslöser einrichten** (Vertrieb, Admin): „Stufen einrichten“ → an der Stufe
-  die E-Mail-Vorlagen wählen und bei der Angebots-Stufe den Haken „in Odoo ein
-  Angebot angelegt ist“ setzen.
+  die E-Mail-Vorlagen wählen, bei der Angebots-Stufe den Haken „ein Angebot angelegt
+  ist (hier oder in Odoo)“ setzen, bei der Präsentations-Stufe die Stichwörter aus dem
+  Betreff der Buchungsbestätigung eintragen und — wo gewünscht — die Aufgabe für den
+  Verkäufer (Titel, Art, fällig in n Tagen).
 - **Zurückstellen:** Wartet die Chance auf den Kunden oder ruht sie, auf ihrer
   Seite „Zurückstellen …“ wählen — mit Datum und Grund. Sie verschwindet aus der
   Pipeline und steht am gewählten Tag von selbst wieder da. Dazwischen zeigt der
@@ -274,8 +300,8 @@ diese Chance — dann eine Aufgabe anlegen.
 - **Verloren:** „Verloren …“ mit Grund. Die offenen Aufgaben der Chance entfallen.
   „Wieder öffnen“ holt Chance und Aufgaben zurück. Löschen ist nur für Irrtümer
   gedacht.
-- **Angebote** werden weiter in Odoo geschrieben. Die Seite der Chance zeigt die
-  Angebote und Aufträge des Kunden aus Odoo; ist dort ein Auftrag bestätigt, steht
+- **Angebote in Odoo:** Echte Angebote werden bis zur Umstellung weiter in Odoo
+  geschrieben. Die Seite der Chance zeigt die Angebote und Aufträge des Kunden aus Odoo; ist dort ein Auftrag bestätigt, steht
   ein Hinweis an der Chance — „Gewonnen“ klicken Sie selbst.
 - **In der Kundenakte** steht eine offene Verkaufschance oben in der Lage-Zeile
   „Vertrieb“ und unter „Offen bei diesem Kunden“ — mit Stufe, Verkäufer und

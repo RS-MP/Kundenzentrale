@@ -67,6 +67,11 @@
                 {
                     <button class="knopf sekundaer klein" disabled="@_sende" @onclick="OeffnenAsync">Wieder öffnen</button>
                 }
+                @if (c.KundeId is { } angebotKunde && c.Status == "offen")
+                {
+                    <a class="knopf sekundaer klein" href="produktkatalog?kunde=@angebotKunde&chance=@c.Id"
+                       title="Öffnet den Produktkatalog für diesen Kunden. Das Angebot gehört dann zu dieser Verkaufschance und schiebt sie in die Stufe, an der „Angebot“ als Auslöser hinterlegt ist.">€ Angebot</a>
+                }
                 <button class="knopf sekundaer klein" disabled="@(c.KundeId is null && c.Email is null)" @onclick="() => _mailFenster = true"
                         title="@(c.KundeId is null && c.Email is null ? "An dieser Verkaufschance steht keine E-Mail-Adresse — bitte über „Bearbeiten“ eintragen oder einen Kunden zuordnen" : "E-Mail, z. B. mit der Vorlage „Infomappe“ — der Versand steht danach an dieser Verkaufschance")">✉ E-Mail</button>
                 <button class="knopf sekundaer klein" @onclick="() => { _bearbeiten = !_bearbeiten; _verloren = false; _gewonnen = false; }">Bearbeiten</button>
@@ -239,6 +244,16 @@
         @* Ohne Kunden (Website-Anfrage) geht die Mail an den Kontakt der Chance *@
         <EmailFenster KundeId="c.KundeId ?? 0" VerkaufschanceId="c.Id" Geschlossen="MailFensterZuAsync" />
     }
+    @* Noch kein Kunde: Die Firma lässt sich als Interessent anlegen — ohne Odoo (MP 17.12.2026) *@
+    @if (c.KundeId is null && c.DarfBearbeiten && c.Status == "offen" && !string.IsNullOrWhiteSpace(c.Firma))
+    {
+        <div class="zert-hinweis">
+            <strong>„@c.Firma“ steht noch nicht im Kundenbestand.</strong>
+            Für Angebot, Aufgaben in der Akte und den Verlauf braucht die Verkaufschance einen Kunden.
+            <button class="knopf klein" style="color:var(--knopf-text); margin-left:8px" disabled="@_sende" @onclick="InteressentAnlegenAsync"
+                    title="Legt die Firma mit dem Kontakt dieser Verkaufschance als Interessent an (Nummer I-…) und ordnet sie zu. Nichts geht nach Odoo.">Als Interessent anlegen</button>
+        </div>
+    }
     @* Passt ein Kunde aus dem Bestand? Dann ist die Zuordnung ein Klick — danach läuft der Rest von selbst *@
     @if (c.KundeId is null && c.DarfBearbeiten && _kundentreffer is { Count: > 0 } passende)
     {
@@ -357,12 +372,12 @@
             @* Was der Kunde wann angefragt und erhalten hat — auf einen Blick, ohne den Verlauf zu lesen (MP 15.12.2026) *@
             <div class="karte">
                 <div class="karte-kopf">
-                    <h2>Was der Kunde erhalten hat</h2>
-                    <span class="neben" title="Website-Anfragen, von dieser Verkaufschance aus gesendete E-Mails und Angebote aus dem Odoo-Import">mit Datum</span>
+                    <h2>Werdegang</h2>
+                    <span class="neben" title="Anfragen des Kunden, erreichte Stufen, gesendete E-Mails, Termine, Antworten des Kunden, Angebote und Bestellungen — das Älteste zuerst">alle Stationen mit Datum</span>
                 </div>
                 @if (c.Stationen is not { Count: > 0 })
                 {
-                    <div class="leer-hinweis">Noch nichts — hier erscheinen Anfragen des Kunden, gesendete E-Mails (z. B. die Infomappe) und Angebote.</div>
+                    <div class="leer-hinweis">Noch nichts — hier erscheinen Anfragen des Kunden, erreichte Stufen, gesendete E-Mails, Termine und Angebote.</div>
                 }
                 else
                 {
@@ -372,7 +387,7 @@
                             <li>
                                 <span class="wann">@st.Datum.ToString("dd.MM.yyyy")</span>
                                 <div>
-                                    <strong>@(st.Art == "mail" ? "✉ " : st.Art == "angebot" ? "€ " : "↘ ")@st.Text</strong>
+                                    <strong>@StationZeichen(st.Art)@if (st.AngebotId is { } angebotId) { <a href="angebote/eigene/@angebotId">@st.Text</a> } else { @st.Text }</strong>
                                     @if (st.Zusatz is not null) { <div class="wer">@st.Zusatz</div> }
                                 </div>
                             </li>
@@ -443,6 +458,18 @@ else if (_fehler is null)
 }
 
 @code {
+    /// <summary>Zeichen vor einer Station im Werdegang.</summary>
+    private static string StationZeichen(string art) => art switch
+    {
+        "mail" => "✉ ",
+        "angebot" => "€ ",
+        "bestellung" => "✔ ",
+        "stufe" => "▸ ",
+        "termin" => "◷ ",
+        "antwort" => "↩ ",
+        _ => "↘ ",
+    };
+
     [Parameter] public int Id { get; set; }
 
     private VerkaufschanceDetail? _c;
@@ -484,6 +511,20 @@ else if (_fehler is null)
 
     private Task StufeSetzenAsync(int stufeId) =>
         SendenAsync(() => Http.PutAsJsonAsync($"api/verkaufschancen/{Id}/stufe", new VerkaufschanceStufeSetzen(stufeId)));
+
+    private async Task InteressentAnlegenAsync()
+    {
+        if (_c is not { } c)
+            return;
+        _fehler = null;
+        var antwort = await Http.PostAsJsonAsync("api/kunden/interessent", new InteressentAnlegen(c.Firma, c.Kontakt, c.Email, c.Telefon));
+        if (!antwort.IsSuccessStatusCode)
+        {
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+            return;
+        }
+        await KundeZuordnenAsync(await antwort.Content.ReadFromJsonAsync<int>());
+    }
 
     private async Task KundeZuordnenAsync(int kundeId)
     {

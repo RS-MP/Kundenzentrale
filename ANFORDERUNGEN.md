@@ -728,7 +728,7 @@ MP 17.12.2026: „Ja, Drehbuch und die automatischen Tests.“
   und Abo → Vorgang „Neue Bestellung“ (Chance gewonnen, Schritte als Aufgaben der
   Bereiche) → Rechnung. Geprüft wird dabei auch, was Lage, Verlauf und Aufgaben der
   Kundenakte zeigen.
-- **Lücken, die der Rundlauf gezeigt hat (offen, von MP zu entscheiden):** (1) Kein
+- **Lücken, die der Rundlauf gezeigt hat (am 17.12.2026 geschlossen, siehe „Verkaufschance: Lücken des Rundlaufs geschlossen“):** (1) Kein
   Anlegen eines Kunden in der Kundenzentrale — Kunden kommen nur aus Odoo. (2) Kein Knopf
   „Angebot“ an der Verkaufschance; ein eigenes Angebot schiebt die Chance nicht in die
   Stufe „Angebot“ (der Auslöser wertet nur Odoo-Angebote aus), die Bestellung schließt sie
@@ -759,6 +759,91 @@ Hilfe in seine KI (Claude) importieren.“
 - Code: `HilfeController` (`api/hilfe`, `api/hilfe/{schluessel}`, `…/datei`), `HilfeText`
   (Dtos: Zerlegen in Abschnitte, Sprungmarken, Zeilenfluss), `Hilfe.razor`,
   `HilfeVerweis.razor`; Tests `HilfeTextTests`. Keine Datenbank, kein Odoo-Zugriff.
+
+### Verkaufschance: Lücken des Rundlaufs geschlossen — 17.12.2026
+
+MP 17.12.2026 („Ja, alle Lücken schließen“) und auf die Rückfragen:
+
+- Neuer Kunde ohne Odoo: **als Interessent**.
+- Angebot bestellt: **Hinweis an der Chance**, kein automatisches „gewonnen“.
+- Aufgaben von selbst: **je Stufe einstellbar**.
+- Eingehende Mail: „Wenn ein Kunde antwortet, soll es vermerkt werden, aber es wird nicht
+  automatisch ein Wechsel ausgelöst. Es braucht auch keine Aufgabe … Wichtiger wäre, wenn
+  wir ein Angebot schreiben, dass automatisch in die Stufe Angebot geschoben wird. Es kann
+  auch sein, dass wir einen MS-Booking-Link versenden, der Kunde bucht dann und wir erhalten
+  von MS Booking eine Bestätigung. Dann sollte der Kunde auch in die Stufe Präsentation
+  kommen. Es wäre auch wünschenswert, dass alle Stufen in dem CRM-Eintrag vermerkt werden,
+  so dass wir sehen, wann der eine Präsentation hatte und ob er mehrere hatte und ob er
+  ein Angebot bekommen hat und welches und wann.“
+
+Gebaut:
+
+- **Angebot an der Verkaufschance:** Knopf „€ Angebot“ öffnet den Produktkatalog für den
+  Kunden; das Angebot trägt die Chance. Mit dem Anlegen rückt die offene Chance in die
+  Stufe mit dem Haken „ein Angebot angelegt ist (hier oder in Odoo)“ — nur nach vorn.
+- **Bestellung:** Station „Angebot … bestellt“ und Hinweis an der offenen Chance
+  („bitte mit „Gewonnen …“ abschließen“). Abgeschlossen wird weiter von Hand bzw. mit dem
+  Vorgang — so schließt eine Probe-Bestellung keine echte Chance.
+- **Aufgabe je Stufe:** unter „Stufen einrichten“ Titel, Art und „fällig in n Tagen“.
+  Erreicht eine Chance die Stufe (von Hand, automatisch oder beim Anlegen in der ersten
+  Stufe), entsteht die Aufgabe beim Verkäufer.
+- **Kunde antwortet:** Wird eine eingehende Mail über den Outlook-Knopf in die Akte
+  übernommen, steht an der einzigen offenen Chance des Kunden „Kunde hat geantwortet: …“ —
+  ohne Wechsel der Stufe, ohne Aufgabe.
+- **Terminbuchung:** Je Stufe Stichwörter für den Betreff einer übernommenen Mail
+  (`VerkaufsStufe.EingangBetreff`). Trifft der Betreff, wird ein Termin vermerkt und die
+  Chance rückt in diese Stufe, wenn sie davor steht. Jede Bestätigung zählt — auch die
+  zweite Präsentation.
+- **Werdegang** (Karte an der Verkaufschance, bisher „Was der Kunde erhalten hat“): alle
+  Stationen mit Datum — Anfragen, erreichte Stufen mit Anlass, gesendete Mails, Termine,
+  Antworten, Angebote (zum Anklicken) und Bestellungen. Grundlage ist der Verlauf der
+  Chance mit einer Art je Eintrag (`VerkaufschanceEreignis.Art`, `StufeId`, `AngebotId`);
+  ältere Stufenwechsel werden aus dem Text erkannt.
+- **Interessent:** `POST api/kunden/interessent` legt eine Firma mit Ansprechpartner an —
+  Status „Interessent“, Nummer „I-0001“ aus eigenem Nummernkreis, nichts geht nach Odoo.
+  Knöpfe: in **Anfragen** „Als Interessent anlegen und speichern“, an der Verkaufschance
+  ohne Kunden „Als Interessent anlegen“. **Interessent wird Kunde:** in der Akte „Mit
+  Odoo-Kontakt verbinden“ (Odoo-ID von Hand); der Odoo-Import führt den Eintrag dann
+  weiter und ersetzt die I-Nummer durch die KundenNr aus Odoo (ODOO-ABHAENGIGKEITEN K8).
+- Code: `VerkaufschancenAutomatik` (StufeSetzen, StufenAufgabe, AngebotAngelegtAsync,
+  AngebotBestelltAsync, MailUebernommenAsync), `VerkaufschancenRegeln` (EingangTrifft,
+  AutomatikPruefen, BestelltHinweisEigen), `KundenController.InteressentAnlegen`/
+  `OdooKontaktVerbinden`; Migration `VerkaufschancenWerdegang`; Tests in `RundlaufTests`
+  und `VerkaufschancenRegelnTests`.
+
+**Meine Annahmen — bitte prüfen:**
+
+- Die Buchungsbestätigung von MS Bookings kommt als Mail ins Postfach des Verkäufers und
+  wird **von Hand mit dem Outlook-Knopf** in die Akte des Kunden übernommen; die
+  Kundenzentrale liest kein Postfach. Welche Wörter im Betreff stehen, trägt ihr selbst ein.
+- Antwort und Termin werden nur vermerkt, wenn der Kunde **genau eine** offene Chance hat.
+- Die Aufgabe einer Stufe entsteht bei **jedem** Erreichen der Stufe, auch wenn es schon
+  eine gleichnamige gibt.
+- Ein Interessent bekommt als Ansprechpartner den Kontakt der Anfrage mit der Rolle
+  Hauptansprechpartner; eine Anschrift nur, wenn sie vollständig mitkommt.
+- Interessenten erscheinen in der Kundenliste wie andere Kunden (eigene Sicht fehlt).
+
+**Nachtrag 17.12.2026 — „Kunde in Odoo anlegen“:** MP: „Da die Anfragen zuerst bei uns
+erfasst werden sollen, wäre es sinnvoller, dass ich bei einem Interessenten einen Knopf
+habe ‚Kunden in Odoo anlegen‘ und dann wird der Kunde in Odoo angelegt.“ Gebaut: Knopf
+oben in der Akte des Interessenten, Fenster mit **Vorschau** (passende Firmen in Odoo zur
+Wahl oder „neue Firma anlegen“, Ansprechpartner, Anrede, wahlweise Anreicherung), dann
+„In Odoo anlegen“. Es nutzt die vorhandene Anlage der Website-Anfrage
+(`AnfrageOdooAnleger`) in der neuen Betriebsart „nur Kunde“: Firma, Ansprechpartner,
+Hauptansprechpartner — **keine Verkaufschance und keine Aktivität** in Odoo. Verbunden
+wird nur beim Schreiben in die Produktiv-Datenbank; eine Nummer aus der Odoo-Testdatenbank
+kommt nie an den Kunden. Ein verbundener Interessent gilt als „Nummer vorläufig“ — danach
+greift das vorhandene „Kundennummer vergeben“. Das Verbinden von Hand über die Odoo-ID
+bleibt für Kunden, die in Odoo schon existieren. Code: `KundenOdooController`,
+`InteressentOdooFenster.razor`; Test `NurKunde_…` gegen das nachgestellte Odoo;
+ODOO-ABHAENGIGKEITEN K9. Annahmen: Der Kontakt in Odoo wird der Hauptansprechpartner des
+Interessenten (er braucht eine E-Mail-Adresse); die Anschrift kommt aus der
+Odoo-Anreicherung, nicht aus der Kundenzentrale; „In Odoo anlegen“ an der Website-Anfrage
+(mit Verkaufschance in Odoo) bleibt vorerst daneben bestehen.
+
+**Nicht geprüft:** Interessent → Kunde über den Odoo-Import (nur am Code nachvollzogen;
+was der Import mit dem hier angelegten Ansprechpartner macht, ist offen) und die
+Übernahme echter Mails über das Outlook-Add-in (der Test ruft die Schnittstelle direkt).
 
 ### Angebot — PDF gebaut 15.12.2026
 

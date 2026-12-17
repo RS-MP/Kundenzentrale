@@ -90,10 +90,33 @@ else
                                     <option value="@bs.Id">@bs.Name@(andere is not null ? $" (bisher: Stufe {andere.Name})" : "")</option>
                                 }
                             </select>
-                            <label class="vg-schalter" title="Der Odoo-Import hebt die Chance hierher, sobald Odoo ein Angebot für den Kunden kennt — mit dem nächsten Importlauf">
+                            <label class="vg-schalter" title="Ein Angebot aus der Kundenzentrale, das zur Verkaufschance angelegt wird, hebt sie sofort hierher; ein Angebot in Odoo mit dem nächsten Importlauf">
                                 <input type="checkbox" checked="@s.BeiAngebot" disabled="@_sende"
-                                       @onchange="e => AusloeserAsync(s, eigene.Select(x => x.Id), e.Value is true)" /> in Odoo ein Angebot angelegt ist
+                                       @onchange="e => AusloeserAsync(s, eigene.Select(x => x.Id), e.Value is true)" /> ein Angebot angelegt ist (hier oder in Odoo)
                             </label>
+                        </div>
+                        <div class="pl-ausloeser">
+                            <span class="neben" title="Etwa die Bestätigung einer Terminbuchung (MS Bookings): Wird die Mail über den Outlook-Knopf in die Akte übernommen, rückt die offene Verkaufschance des Kunden hierher. Jede solche Mail wird als Termin vermerkt.">oder eine übernommene Mail im Betreff enthält</span>
+                            <input type="text" maxlength="300" style="flex:1 1 260px" value="@s.EingangBetreff" disabled="@_sende"
+                                   placeholder="Stichwörter mit Komma, z. B. Neue Buchung, Terminbestätigung"
+                                   @onchange="e => AutomatikAsync(s, e.Value?.ToString(), s.AufgabeTitel, s.AufgabeArt, s.AufgabeTage)" />
+                        </div>
+                        <div class="pl-ausloeser">
+                            <span class="neben" title="Erreicht eine Verkaufschance diese Stufe — von Hand oder automatisch —, entsteht diese Aufgabe beim Verkäufer. Leer = keine Aufgabe.">Dann Aufgabe für den Verkäufer</span>
+                            <input type="text" maxlength="200" style="flex:1 1 220px" value="@s.AufgabeTitel" disabled="@_sende"
+                                   placeholder="leer = keine, z. B. Angebot nachfassen"
+                                   @onchange="e => AutomatikAsync(s, s.EingangBetreff, e.Value?.ToString(), s.AufgabeArt, s.AufgabeTage)" />
+                            @if (!string.IsNullOrWhiteSpace(s.AufgabeTitel))
+                            {
+                                <select value="@(s.AufgabeArt ?? "To-do")" disabled="@_sende"
+                                        @onchange="e => AutomatikAsync(s, s.EingangBetreff, s.AufgabeTitel, e.Value?.ToString(), s.AufgabeTage)">
+                                    <option>To-do</option><option>Anruf</option><option>E-Mail</option><option>Termin</option>
+                                </select>
+                                <span class="neben">fällig in</span>
+                                <input type="number" min="0" max="365" style="width:70px" value="@s.AufgabeTage" disabled="@_sende"
+                                       @onchange="e => AutomatikAsync(s, s.EingangBetreff, s.AufgabeTitel, s.AufgabeArt, int.TryParse(e.Value?.ToString(), out var tage) ? tage : 0)" />
+                                <span class="neben">Tagen</span>
+                            }
                         </div>
                     }
                 </div>
@@ -334,6 +357,10 @@ else
     private Task AusloeserAsync(VerkaufsStufeEintrag stufe, IEnumerable<int> vorlagen, bool beiAngebot) =>
         SendenAsync(() => Http.PutAsJsonAsync($"api/verkaufschancen/stufen/{stufe.Id}/ausloeser",
             new VerkaufsStufeAusloeser(vorlagen.ToList(), beiAngebot)));
+
+    private Task AutomatikAsync(VerkaufsStufeEintrag stufe, string? betreff, string? aufgabe, string? art, int tage) =>
+        SendenAsync(() => Http.PutAsJsonAsync($"api/verkaufschancen/stufen/{stufe.Id}/automatik",
+            new VerkaufsStufeAutomatik(betreff, aufgabe, art, tage)));
 
     private async Task VorlageHinzuAsync(VerkaufsStufeEintrag stufe, ChangeEventArgs e)
     {

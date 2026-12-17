@@ -100,47 +100,58 @@ Getestet von: ________________ am: ____________ mit Kunde: ________________
 
 ## H · Rundlauf: von der Website-Anfrage bis zur Rechnung (Vertrieb, dann alle)
 
-Einmal alles am Stück, mit einem Kunden: Anfrage, Verkaufschance, Aufgaben, E-Mail,
-Angebot, Bestellung, Vorgang, Rechnung — und was davon jeweils in der Kundenakte steht.
+Einmal alles am Stück, mit einer Firma: Anfrage, Interessent, Verkaufschance, Aufgaben,
+E-Mail, Antwort des Kunden, Terminbuchung, Angebot, Bestellung, Vorgang, Rechnung — und
+was davon jeweils in der Kundenakte und im Werdegang der Verkaufschance steht.
 
 **Vorbereitung (einmal, Vertrieb oder Admin):** Menü **Verkaufschancen** →
-**„Stufen einrichten“** → bei der Stufe „Qualifiziert“ unter „Automatisch erreicht, wenn“
-mit **„+ E-Mail-Vorlage …“** eine Vorlage wählen (z. B. die zum Versand der Infomappe).
-Für Schritt H7 muss die Outlook-Anbindung eingerichtet sein. Der Kunde muss schon im
-Bestand stehen — am besten einer, bei dem ein Ansprechpartner die E-Mail-Adresse aus der
-Anfrage hat.
+**„Stufen einrichten“**:
+
+- Stufe „Qualifiziert“: unter „Automatisch erreicht, wenn“ mit **„+ E-Mail-Vorlage …“**
+  die Vorlage zum Versand der Infomappe wählen. Bei „Dann Aufgabe für den Verkäufer“
+  z. B. „Hat der Kunde die Infomappe gelesen?“, Art Anruf, fällig in 5 Tagen.
+- Eine Stufe **„Präsentation“** anlegen und vor „Angebot“ schieben. Bei „oder eine
+  übernommene Mail im Betreff enthält“ die Wörter eintragen, die im Betreff der
+  Buchungsbestätigung von MS Bookings stehen (z. B. `Neue Buchung`).
+- Stufe „Angebot“: Haken **„ein Angebot angelegt ist (hier oder in Odoo)“**.
+
+Für H7/H8 muss die Outlook-Anbindung eingerichtet sein, für H9/H10 der Outlook-Knopf
+(Add-in).
 
 | Nr. | Schritt | Das muss zu sehen sein | ok? |
 |---|---|---|---|
-| H1 | Menü **Anfragen**: den Text einer Website-Anfrage aus Outlook einfügen (Strg+A, kopieren), **„Auslesen“** | Formular, Firma, Ansprechpartner, E-Mail, Telefon und Herkunft sind erkannt; darunter „… mögliche Treffer im Bestand“ mit dem Kunden | |
-| H2 | **„Speichern und zuordnen“** | Die Anfrage steht in der Liste, mit dem Kunden; in der Kundenakte steht im Verlauf „Website-Anfrage: …“ | |
+| H1 | Menü **Anfragen**: den Text einer Website-Anfrage aus Outlook einfügen (Strg+A, kopieren), **„Auslesen“** | Formular, Firma, Ansprechpartner, E-Mail, Telefon und Herkunft sind erkannt. Steht die Firma schon im Bestand: „… mögliche Treffer im Bestand“ | |
+| H2 | Firma im Bestand: **„Speichern und zuordnen“**. Firma unbekannt: **„Als Interessent anlegen und speichern“** | Die Anfrage steht in der Liste, mit Kunde bzw. Interessent. Der Interessent hat eine Nummer `I-…` und in der Akte die Marke „Interessent“; im Verlauf „Als Interessent angelegt“ und „Website-Anfrage: …“ | |
 | H3 | Denselben Text noch einmal einfügen und speichern | Abgelehnt: „Diese Anfrage ist bereits gespeichert.“ | |
-| H4 | Die Anfrage in der Liste aufklappen, **„Verkaufschance anlegen“** | Die Seite der Verkaufschance öffnet sich: Titel „Formular – Firma“, Kunde und Kontakt sind übernommen, Stufe „Neu“ | |
+| H4 | Die Anfrage in der Liste aufklappen, **„Verkaufschance anlegen“** | Die Seite der Verkaufschance öffnet sich: Titel „Formular – Firma“, Kunde und Kontakt übernommen, Stufe „Neu“; rechts im **Werdegang** „Anfrage: …“ und „Stufe Neu“ | |
 | H5 | Kundenakte öffnen | Block „Lage“: Zeile Vertrieb mit „Verkaufschance (Neu): …“. Unter „Offen bei diesem Kunden“ → „Verkaufschancen“ steht sie mit „kein nächster Schritt geplant“ | |
 | H6 | An der Verkaufschance **„+ Aufgabe“**: z. B. „Infomappe nachfassen“, Art Anruf, fällig in drei Tagen, zuständig Sie selbst | Die Aufgabe steht an der Chance, im Menü **Meine Aufgaben** (mit Verweis auf die Chance) und in der Kundenakte als „nächster Schritt: …“ | |
 | H7 | An der Verkaufschance **„✉ E-Mail“**, die Vorlage aus der Vorbereitung wählen | Im Fenster steht „⚡ Nach dem Senden rückt die offene Verkaufschance des Kunden in die Stufe „Qualifiziert““ | |
-| H8 | **„Senden“** (im Testsystem geht die Mail an Sie selbst, nicht an den Kunden) | Die Verkaufschance steht in „Qualifiziert“; in ihrem Verlauf „E-Mail „…“ gesendet … (automatisch)“; die Mail steht im Verlauf der Kundenakte, die Lage nennt die neue Stufe | |
-| H9 | Die Aufgabe aus H6 **„Erledigt“** | Im Verlauf der Kundenakte steht „Aufgabe erledigt: …“ | |
-| H10 | Angebot anlegen und bestellen wie in **A1–A5** (Kundenakte → „Neues Angebot“) | Das Abo ist da. **Die Verkaufschance merkt davon nichts** — siehe „Bekannte Lücken“ | |
-| H11 | An der Verkaufschance **„Gewonnen …“** → „Neuen Vorgang anlegen“ → **„Weiter: Vorgang anlegen“**, Vorgangstyp „Neue Bestellung“, anlegen | Die Verkaufschance ist gewonnen und zeigt den Vorgang; die Schritte des Vorgangs sind Aufgaben der Bereiche | |
-| H12 | Kundenakte öffnen | „Lage“ zeigt je Bereich, was offen ist; die Verkaufschance steht nicht mehr unter „offen“; im Verlauf „Verkaufschance gewonnen: …“ | |
-| H13 | Als Kollegin oder Kollege aus Technik bzw. Buchhaltung: **Meine Aufgaben** | Die Schritte des Vorgangs für den eigenen Bereich stehen im Pool | |
-| H14 | Rechnungslauf wie in **B1–B6** | Die erste Rechnung zum Abo, mit der Bestellnummer aus H10 | |
+| H8 | **„Senden“** (im Testsystem geht die Mail an Sie selbst, nicht an den Kunden) | Die Verkaufschance steht in „Qualifiziert“; im Werdegang „Stufe Qualifiziert“ mit der Vorlage als Anlass; bei den Aufgaben ist **von selbst** „Hat der Kunde die Infomappe gelesen?“ entstanden, fällig in 5 Tagen | |
+| H9 | In Outlook eine Antwort des Kunden öffnen und mit dem **Outlook-Knopf in die Akte übernehmen** | Im Werdegang „Kunde hat geantwortet: …“. Die Stufe ist **nicht** gewechselt, es gibt keine neue Aufgabe | |
+| H10 | Eine Buchungsbestätigung von MS Bookings öffnen und mit dem Outlook-Knopf in die Akte **dieses Kunden** übernehmen (Kunde von Hand wählen, wenn er nicht erkannt wird) | Die Verkaufschance steht in „Präsentation“; im Werdegang „Termin bestätigt: …“. Eine zweite Bestätigung ergibt einen zweiten Termin-Eintrag | |
+| H11 | An der Verkaufschance **„€ Angebot“** — der Produktkatalog öffnet sich für den Kunden; Angebot anlegen wie in A2–A4 | Die Verkaufschance steht in „Angebot“; im Werdegang „Angebot … angelegt“ zum Anklicken | |
+| H12 | Am Angebot **„Kunde hat bestellt …“** wie in A5 | Das Abo ist da. An der Verkaufschance steht „Angebot … ist bestellt — bitte mit „Gewonnen …“ abschließen“; im Werdegang „Angebot … bestellt“. Die Chance ist **noch offen** | |
+| H13 | An der Verkaufschance **„Gewonnen …“** → „Neuen Vorgang anlegen“ → **„Weiter: Vorgang anlegen“**, Vorgangstyp „Neue Bestellung“, anlegen | Die Verkaufschance ist gewonnen und zeigt den Vorgang; die Schritte des Vorgangs sind Aufgaben der Bereiche | |
+| H14 | Kundenakte öffnen | „Lage“ zeigt je Bereich, was offen ist; die Verkaufschance steht nicht mehr unter „offen“; im Verlauf „Verkaufschance gewonnen: …“ | |
+| H15 | Als Kollegin oder Kollege aus Technik bzw. Buchhaltung: **Meine Aufgaben** | Die Schritte des Vorgangs für den eigenen Bereich stehen im Pool | |
+| H16 | Rechnungslauf wie in **B1–B6** | Die erste Rechnung zum Abo, mit der Bestellnummer aus H12 | |
+| H17 | Nur beim Interessenten, sobald er Kunde wird: in seiner Kundenakte oben **„Kunde in Odoo anlegen …“** | Ein Fenster zeigt, was Odoo schon kennt: passende Firmen zum Auswählen oder „Neue Firma … anlegen“, den Ansprechpartner, die Anrede zum Bestätigen. Nichts ist geschrieben | |
+| H18 | Auswahl prüfen, **„In Odoo anlegen“** | Die Schritte stehen da (Firma, Ansprechpartner, Hauptansprechpartner) mit Verweis „Firma in Odoo öffnen ↗“. In Odoo gibt es **keine** neue Verkaufschance. Im Testsystem steht dabei „In der Odoo-Testdatenbank angelegt … nicht verbunden“ | |
+| H19 | Nur im echten Betrieb: Akte nach dem Anlegen | Oben steht „in Odoo angelegt (Kontakt …) — jetzt die Kundennummer vergeben“; im Verlauf „In Odoo als Kunde angelegt“. Mit „Kundennummer vergeben“ bekommt er seine echte Nummer | |
 
-**Bekannte Lücken im Rundlauf (Stand 17.12.2026)** — bitte beim Testen trotzdem notieren,
-wo sie stören:
+**Worauf beim Testen besonders zu achten ist** (neu seit 17.12.2026, nur automatisch
+geprüft):
 
-- **Einen neuen Kunden legt die Kundenzentrale nicht selbst an.** Kunden kommen aus Odoo
-  (aus der Anfrage heraus: „in Odoo anlegen“). Eine Anfrage von einer unbekannten Firma
-  lässt sich hier nur „ohne Kunde speichern“.
-- **Aus der Verkaufschance heraus gibt es keinen Knopf für das Angebot**, und ein Angebot
-  aus der Kundenzentrale schiebt die Verkaufschance nicht weiter (die Stufe „Angebot“
-  reagiert bisher nur auf Angebote in Odoo). Auch die Bestellung schließt sie nicht ab —
-  das geschieht erst mit dem Vorgang (H11).
-- **Aufgaben entstehen nicht von selbst**, wenn eine Verkaufschance angelegt oder eine
-  Mail gesendet wird — nur die Schritte eines Vorgangs.
-- **Eingehende Mails verschieben keine Stufe** — nur gesendete Mails mit einer Vorlage,
-  die als Auslöser eingetragen ist.
+- **Betreff der Buchungsbestätigung:** Welche Wörter stehen bei euch wirklich im Betreff
+  der Mail von MS Bookings? Genau die gehören an die Stufe „Präsentation“.
+- **H17–H19 (Interessent wird Kunde):** Das Anlegen in Odoo ist nur gegen ein
+  nachgestelltes Odoo gelaufen, nicht gegen das echte — bitte zuerst mit der
+  Odoo-Testdatenbank und einem Probe-Interessenten. Stimmt die Firma in Odoo (Name,
+  Anschrift, USt-IdNr., als Unternehmen gekennzeichnet), der Ansprechpartner, der
+  Hauptansprechpartner?
+- Antwortet der Kunde auf mehrere offene Verkaufschancen gleichzeitig, wird nichts
+  vermerkt: Die Kundenzentrale rät nicht, welche gemeint ist.
 
 ---
 

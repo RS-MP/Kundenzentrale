@@ -293,6 +293,13 @@ public class EigeneAngeboteController(ErpDbContext db, AngemeldeterMitarbeiter a
 
         db.Angebote.Add(angebot);
         await db.SaveChangesAsync(ct);
+        // Zur Verkaufschance geschrieben: Station „Angebot“, und die Chance rückt in die Stufe „Angebot“
+        if (angebot.VerkaufschanceId is { } zurChance)
+        {
+            await VerkaufschancenAutomatik.AngebotAngelegtAsync(db, zurChance, angebot.Id,
+                AngebotRegeln.Kennung(angebot.Nummer, angebot.ProbeNr), await angemeldet.IdAsync(ct), ct);
+            await db.SaveChangesAsync(ct);
+        }
         return Ok(angebot.Id);
     }
 
@@ -424,6 +431,8 @@ public class EigeneAngeboteController(ErpDbContext db, AngemeldeterMitarbeiter a
                 return BadRequest("Das Angebot hat keine Positionen.");
             angebot.Bestellnummer = bestellnummer;
             angebot.BestelltAm = DateTime.UtcNow;
+            if (angebot.VerkaufschanceId is { } chanceEinmal)
+                await VerkaufschancenAutomatik.AngebotBestelltAsync(db, chanceEinmal, angebot.Id, kennung, ich, ct);
             await db.SaveChangesAsync(ct);
             return Ok(0);
         }
@@ -559,6 +568,9 @@ public class EigeneAngeboteController(ErpDbContext db, AngemeldeterMitarbeiter a
         }
 
         angebot.BestelltAm = DateTime.UtcNow;
+        // An der Verkaufschance nur vermerken — abgeschlossen wird sie von Hand (MP 17.12.2026)
+        if (angebot.VerkaufschanceId is { } chanceBestellt)
+            await VerkaufschancenAutomatik.AngebotBestelltAsync(db, chanceBestellt, angebot.Id, kennung, ich, ct);
         await db.SaveChangesAsync(ct);
         return Ok(abo.Id);
     }

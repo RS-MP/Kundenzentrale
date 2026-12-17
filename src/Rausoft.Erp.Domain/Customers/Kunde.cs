@@ -111,5 +111,10 @@ public enum KundenStatus
 {
     Aktiv = 0,
     Inaktiv = 1,
-    // Lead folgt in Phase 3 (CRM)
+    /// <summary>
+    /// In der Kundenzentrale angelegt, noch kein Kunde (MP 17.12.2026): trägt eine Interessenten-Nummer
+    /// („I-0001“), steht nicht in Odoo. Wird er Kunde, übernimmt der Odoo-Import den Eintrag über
+    /// die verbundene Odoo-ID und setzt Status und Kundennummer.
+    /// </summary>
+    Interessent = 2,
 }

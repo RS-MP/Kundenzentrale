@@ -325,6 +325,112 @@ public class KundenController(ErpDbContext db, Dienste.AngemeldeterMitarbeiter a
     }
 
     /// <summary>
+    /// Interessent anlegen (MP 17.12.2026): eine Firma, die noch nicht im Bestand ist — etwa aus einer
+    /// Website-Anfrage. Sie bekommt eine Interessenten-Nummer („I-0001“) und steht nicht in Odoo.
+    /// Wird sie Kunde, verbindet man sie mit dem Odoo-Kontakt (<see cref="OdooKontaktVerbinden"/>).
+    /// </summary>
+    [HttpPost("interessent")]
+    public async Task<ActionResult<int>> InteressentAnlegen(InteressentAnlegen daten, CancellationToken ct)
+    {
+        if (!await angemeldet.HatRolleAsync(Domain.Shared.MitarbeiterRolle.Vertrieb | Domain.Shared.MitarbeiterRolle.Admin, ct))
+            return StatusCode(StatusCodes.Status403Forbidden, "Interessenten anlegen dürfen Vertrieb und Admin.");
+        var name = daten.Firmenname?.Trim() ?? "";
+        if (name.Length is 0 or > 200)
+            return BadRequest("Der Interessent braucht einen Firmennamen (höchstens 200 Zeichen).");
+        if (await db.Kunden.Where(k => k.Firmenname == name).Select(k => new { k.Kundennummer }).FirstOrDefaultAsync(ct) is { } vorhanden)
+            return Conflict($"„{name}“ gibt es schon im Bestand (Nr. {vorhanden.Kundennummer}) — bitte dort zuordnen.");
+        var mail = string.IsNullOrWhiteSpace(daten.Email) ? null : daten.Email.Trim();
+        if (mail is { Length: > 320 } || (mail is not null && !mail.Contains('@')))
+            return BadRequest("Die E-Mail-Adresse ist ungültig.");
+
+        var kreis = await db.Nummernkreise.FirstOrDefaultAsync(n => n.Schluessel == Kundennummern.InteressentSchluessel, ct);
+        if (kreis is null)
+        {
+            kreis = new Domain.Shared.Nummernkreis
+            {
+                Schluessel = Kundennummern.InteressentSchluessel, Praefix = Kundennummern.InteressentPraefix,
+                Format = Kundennummern.InteressentFormat, NaechsterWert = 1,
+            };
+            db.Nummernkreise.Add(kreis);
+        }
+        var kunde = new Kunde
+        {
+            Kundennummer = kreis.Formatieren(kreis.NaechsterWert++),
+            Firmenname = name,
+            Status = KundenStatus.Interessent,
+        };
+        // Anschrift nur, wenn sie vollständig ist — das Website-Formular fragt keine ab
+        if (!string.IsNullOrWhiteSpace(daten.Strasse) && !string.IsNullOrWhiteSpace(daten.Plz) && !string.IsNullOrWhiteSpace(daten.Ort))
+            kunde.Adressen.Add(new Adresse
+            {
+                Strasse = daten.Strasse.Trim(), Plz = daten.Plz.Trim(), Ort = daten.Ort.Trim(),
+                Land = string.IsNullOrWhiteSpace(daten.Land) ? "DE" : daten.Land.Trim().ToUpperInvariant(),
+            });
+        var kontakt = daten.Kontakt?.Trim();
+        if (!string.IsNullOrEmpty(kontakt) || mail is not null)
+        {
+            // „Erika Maria Beispiel“ → Vorname „Erika Maria“, Nachname „Beispiel“; ohne Namen das Postfach
+            var teile = (kontakt ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            kunde.Ansprechpartner.Add(new Ansprechpartner
+            {
+                Vorname = teile.Length > 1 ? string.Join(' ', teile[..^1]) : null,
+                Nachname = teile.Length > 0 ? teile[^1] : mail!,
+                Email = mail,
+                TelefonFestnetz = string.IsNullOrWhiteSpace(daten.Telefon) ? null : daten.Telefon.Trim(),
+                Rollen = AnsprechpartnerRolle.Hauptansprechpartner,
+            });
+        }
+        db.Kunden.Add(kunde);
+        await db.SaveChangesAsync(ct);
+        db.Aktivitaeten.Add(new Domain.Shared.Aktivitaet
+        {
+            KundeId = kunde.Id,
+            Typ = Domain.Shared.AktivitaetsTyp.System,
+            Zeitpunkt = DateTime.UtcNow,
+            MitarbeiterId = await AktuellerMitarbeiterId(ct),
+            Richtung = Domain.Shared.AktivitaetsRichtung.Intern,
+            Betreff = $"Als Interessent angelegt ({kunde.Kundennummer})",
+            Inhalt = "In der Kundenzentrale angelegt — steht nicht in Odoo.",
+        });
+        await db.SaveChangesAsync(ct);
+        return Ok(kunde.Id);
+    }
+
+    /// <summary>
+    /// Interessent mit dem Kontakt in Odoo verbinden, sobald er dort als Kunde angelegt ist: Der nächste
+    /// Odoo-Import führt dann diesen Eintrag weiter (Stammdaten, Status, Kundennummer) statt einen
+    /// zweiten Kunden anzulegen.
+    /// </summary>
+    [HttpPut("{id:int}/odoo-kontakt")]
+    public async Task<IActionResult> OdooKontaktVerbinden(int id, OdooKontaktVerbinden daten, CancellationToken ct)
+    {
+        if (!await angemeldet.HatRolleAsync(Domain.Shared.MitarbeiterRolle.Vertrieb | Domain.Shared.MitarbeiterRolle.Admin, ct))
+            return StatusCode(StatusCodes.Status403Forbidden, "Das dürfen Vertrieb und Admin.");
+        var kunde = await db.Kunden.FirstOrDefaultAsync(k => k.Id == id, ct);
+        if (kunde is null)
+            return NotFound();
+        if (kunde.OdooId is not null || kunde.Status != KundenStatus.Interessent)
+            return BadRequest("Verbinden lässt sich nur ein Interessent, der noch keinen Odoo-Kontakt hat.");
+        if (daten.OdooId <= 0)
+            return BadRequest("Bitte die Nummer des Kontakts in Odoo eintragen (steht dort in der Adresszeile).");
+        if (await db.Kunden.Where(k => k.OdooId == daten.OdooId).Select(k => new { k.Firmenname, k.Kundennummer }).FirstOrDefaultAsync(ct) is { } anderer)
+            return Conflict($"Dieser Odoo-Kontakt gehört schon zu „{anderer.Firmenname}“ (Nr. {anderer.Kundennummer}).");
+        kunde.OdooId = daten.OdooId;
+        db.Aktivitaeten.Add(new Domain.Shared.Aktivitaet
+        {
+            KundeId = kunde.Id,
+            Typ = Domain.Shared.AktivitaetsTyp.System,
+            Zeitpunkt = DateTime.UtcNow,
+            MitarbeiterId = await AktuellerMitarbeiterId(ct),
+            Richtung = Domain.Shared.AktivitaetsRichtung.Intern,
+            Betreff = $"Mit Odoo-Kontakt {daten.OdooId} verbunden",
+            Inhalt = "Der nächste Odoo-Import übernimmt Stammdaten, Status und Kundennummer.",
+        });
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    /// <summary>
     /// Leitweg-ID einer Behörde pflegen — mit ihr lässt sich die Rechnung als XRechnung ausgeben.
     /// Manuell gepflegt, mit Verlaufseintrag.
     /// </summary>

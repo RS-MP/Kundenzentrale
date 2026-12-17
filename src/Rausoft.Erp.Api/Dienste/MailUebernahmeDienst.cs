@@ -131,6 +131,9 @@ public class MailUebernahmeDienst(ErpDbContext db, ILogger<MailUebernahmeDienst>
             dateien.Add((voll, a.Inhalt));
         }
 
+        // Verkaufschance: Antwort des Kunden vermerken; eine Terminbestätigung hebt die Stufe (wird mit der Mail gespeichert)
+        await VerkaufschancenAutomatik.MailUebernommenAsync(db, kunde.Id, e.Betreff, richtung == AktivitaetsRichtung.Eingehend, zeitpunkt, mitarbeiterId, ct);
+
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         db.Aktivitaeten.Add(eintrag);
         try

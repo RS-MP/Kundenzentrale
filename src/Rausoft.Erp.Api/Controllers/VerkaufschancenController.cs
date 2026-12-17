@@ -187,6 +187,12 @@ public class VerkaufschancenController(
             }, a.OdooStatus is "draft" or "sent")).ToList();
         }
 
+        // Eigenes Angebot zur Chance bestellt: Hinweis — abgeschlossen wird von Hand
+        if (chance.Status == VerkaufschanceStatus.Offen && bestellt is null)
+            bestellt = VerkaufschancenRegeln.BestelltHinweisEigen((await db.Angebote.AsNoTracking().Where(a => a.VerkaufschanceId == id)
+                    .Select(a => new { a.Nummer, a.ProbeNr, a.BestelltAm }).ToListAsync(ct))
+                .Select(a => (AngebotRegeln.Kennung(a.Nummer, a.ProbeNr), a.BestelltAm)));
+
         var darf = await DarfAsync(ct);
         var namen = c.Anfrage is null ? null : AnfrageHerkunft.KampagnenNamen(await db.Einstellungen.AsNoTracking()
             .Where(e => e.Schluessel == EinstellungsSchluessel.AnfragenKampagnen).Select(e => e.Wert).FirstOrDefaultAsync(ct));
@@ -263,10 +269,18 @@ public class VerkaufschancenController(
         Vermerken(chance, ich, anfrage is null
             ? $"Verkaufschance angelegt (Stufe {stufe.Name})"
             : $"Verkaufschance aus der Website-Anfrage „{anfrage.Formular}“ angelegt (Stufe {stufe.Name})");
+        // Die erste Stufe ist die erste Station im Werdegang
+        chance.Ereignisse[^1].Art = VerkaufschanceEreignisArt.Stufe;
+        chance.Ereignisse[^1].StufeId = stufe.Id;
 
         await using var transaktion = await db.Database.BeginTransactionAsync(ct);
         db.Verkaufschancen.Add(chance);
+        // Ist an der ersten Stufe eine Aufgabe hinterlegt, entsteht sie gleich mit
+        var ersteStufe = await db.VerkaufsStufen.FirstAsync(s => s.Id == stufe.Id, ct);
+        VerkaufschancenAutomatik.StufenAufgabe(db, chance, ersteStufe, jetzt, ich);
         await db.SaveChangesAsync(ct);
+        foreach (var aufgabe in db.Aufgaben.Local.Where(a => a.VerkaufschanceId == chance.Id && a.StrangSchluessel == null))
+            aufgabe.StrangSchluessel = VerkaufschancenRegeln.StrangSchluessel(chance.Id);
         AkteEintrag(chance, ich, $"Verkaufschance angelegt: {chance.Titel}", $"Stufe {stufe.Name}");
         await db.SaveChangesAsync(ct);
         await transaktion.CommitAsync(ct);
@@ -376,9 +390,7 @@ public class VerkaufschancenController(
         var stufe = await db.VerkaufsStufen.FirstOrDefaultAsync(s => s.Id == daten.StufeId && s.Aktiv, ct);
         if (stufe is null)
             return BadRequest("Die gewählte Stufe gibt es nicht (mehr).");
-        Vermerken(chance, await angemeldet.IdAsync(ct), $"Stufe: {chance.Stufe?.Name ?? "?"} → {stufe.Name}");
-        chance.StufeId = stufe.Id;
-        chance.StufeSeit = DateTime.UtcNow;
+        VerkaufschancenAutomatik.StufeSetzen(db, chance, stufe, DateTime.UtcNow, await angemeldet.IdAsync(ct), null, automatisch: false);
         await db.SaveChangesAsync(ct);
         return NoContent();
     }
@@ -709,6 +721,29 @@ public class VerkaufschancenController(
         return NoContent();
     }
 
+    /// <summary>
+    /// Was an der Stufe sonst von selbst geschieht (MP 17.12.2026): die Stichwörter im Betreff einer
+    /// übernommenen Mail, die eine Chance hierher heben (Bestätigung einer Terminbuchung), und die
+    /// Aufgabe, die beim Verkäufer entsteht, sobald eine Chance die Stufe erreicht.
+    /// </summary>
+    [HttpPut("stufen/{stufeId:int}/automatik")]
+    public async Task<IActionResult> StufeAutomatik(int stufeId, VerkaufsStufeAutomatik daten, CancellationToken ct)
+    {
+        if (!await DarfAsync(ct))
+            return Verboten();
+        var stufe = await db.VerkaufsStufen.FirstOrDefaultAsync(s => s.Id == stufeId, ct);
+        if (stufe is null)
+            return NotFound();
+        if (VerkaufschancenRegeln.AutomatikPruefen(daten.EingangBetreff, daten.AufgabeTitel, daten.AufgabeArt, daten.AufgabeTage) is { } fehler)
+            return BadRequest(fehler);
+        stufe.EingangBetreff = Leer(daten.EingangBetreff);
+        stufe.AufgabeTitel = Leer(daten.AufgabeTitel);
+        stufe.AufgabeArt = stufe.AufgabeTitel is null ? null : Leer(daten.AufgabeArt);
+        stufe.AufgabeTage = stufe.AufgabeTitel is null ? 0 : daten.AufgabeTage;
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
     [HttpPut("stufen/reihenfolge")]
     public async Task<IActionResult> StufenReihenfolge(VerkaufsStufenReihenfolge daten, CancellationToken ct)
     {
@@ -759,7 +794,8 @@ public class VerkaufschancenController(
             .ToLookup(t => t.StufeId, t => t.Eintrag);
         return (await db.VerkaufsStufen.AsNoTracking().OrderBy(s => s.Reihenfolge).ThenBy(s => s.Id).ToListAsync(ct))
             .Select(s => new VerkaufsStufeEintrag(s.Id, s.Name, s.Reihenfolge, s.Aktiv, s.BeiAngebot,
-                vorlagen[s.Id].ToList() is { Count: > 0 } liste ? liste : null))
+                vorlagen[s.Id].ToList() is { Count: > 0 } liste ? liste : null,
+                s.EingangBetreff, s.AufgabeTitel, s.AufgabeArt, s.AufgabeTage))
             .ToList();
     }
 
@@ -802,6 +838,43 @@ public class VerkaufschancenController(
                 "cancel" => $"Angebot {a.Nummer} (storniert)",
                 _ => $"Angebot {a.Nummer}",
             }, "aus Odoo")));
+        }
+        // Stufen, eigene Angebote, Termine und Antworten des Kunden — aus dem Verlauf der Chance
+        var stufenNamen = await db.VerkaufsStufen.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+        var ereignisse = await db.VerkaufschanceEreignisse.AsNoTracking().Where(e => e.VerkaufschanceId == chanceId)
+            .OrderBy(e => e.Zeitpunkt).ThenBy(e => e.Id)
+            .Select(e => new { e.Zeitpunkt, e.Text, e.Art, e.StufeId, e.AngebotId }).ToListAsync(ct);
+        foreach (var e in ereignisse)
+        {
+            var tag = DateOnly.FromDateTime(Ortszeit.VonUtc(e.Zeitpunkt));
+            var zeilen = e.Text.Split('\n');
+            var stufe = e.StufeId is { } sid && stufenNamen.TryGetValue(sid, out var stufenName) ? stufenName : null;
+            var wechsel = zeilen.Length > 1 && zeilen[^1].StartsWith("Stufe: ");
+            switch (e.Art)
+            {
+                case VerkaufschanceEreignisArt.Stufe:
+                    stationen.Add(new ChanceStation(tag, "stufe", $"Stufe {stufe ?? "?"}",
+                        wechsel ? zeilen[0] : zeilen[0].StartsWith("Stufe: ") ? "von Hand gesetzt" : "beim Anlegen"));
+                    break;
+                case VerkaufschanceEreignisArt.Angebot:
+                    stationen.Add(new ChanceStation(tag, "angebot", zeilen[0], wechsel && stufe is not null ? $"→ Stufe {stufe}" : null, e.AngebotId));
+                    break;
+                case VerkaufschanceEreignisArt.Bestellung:
+                    stationen.Add(new ChanceStation(tag, "bestellung", zeilen[0], null, e.AngebotId));
+                    break;
+                case VerkaufschanceEreignisArt.Termin:
+                    stationen.Add(new ChanceStation(tag, "termin", zeilen[0], wechsel && stufe is not null ? $"→ Stufe {stufe}" : null));
+                    break;
+                case VerkaufschanceEreignisArt.Antwort:
+                    stationen.Add(new ChanceStation(tag, "antwort", zeilen[0]));
+                    break;
+                default:
+                    // Ältere Einträge von vor dem Werdegang: der Stufenwechsel steht nur im Text
+                    if (zeilen.FirstOrDefault(z => z.StartsWith("Stufe: ") && z.Contains(" → ")) is { } alt)
+                        stationen.Add(new ChanceStation(tag, "stufe", "Stufe " + alt[(alt.IndexOf(" → ") + 3)..].Replace(" (automatisch)", ""),
+                            zeilen[0] == alt ? "von Hand gesetzt" : zeilen[0]));
+                    break;
+            }
         }
         return stationen.OrderBy(s => s.Datum).ToList();
     }

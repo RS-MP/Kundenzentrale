@@ -356,6 +356,9 @@ else
 
     /// <summary>Aufruf aus der Kundenakte („Neues Angebot“): Der Kunde steht schon fest.</summary>
     [SupplyParameterFromQuery(Name = "kunde")] public int? KundeParam { get; set; }
+
+    /// <summary>Von einer Verkaufschance aus geöffnet: Das Angebot gehört dann zu ihr und schiebt sie in die Stufe „Angebot“.</summary>
+    [SupplyParameterFromQuery(Name = "chance")] public int? ChanceParam { get; set; }
     private string? _kundeName;
     private AboDetail? _abo;
 
@@ -430,7 +433,7 @@ else
         try
         {
             var antwort = await Http.PostAsJsonAsync("api/eigene-angebote",
-                new AngebotAnlegen(kunde, null, _vorlage == VorlageFrei ? null : Auswahl(), _sprache,
+                new AngebotAnlegen(kunde, AboParam is null ? ChanceParam : null, _vorlage == VorlageFrei ? null : Auswahl(), _sprache,
                     _abo is null ? "neu" : "erweiterung", _abo?.Id));
             if (!antwort.IsSuccessStatusCode)
             {

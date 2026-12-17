@@ -136,6 +136,11 @@
                 <button class="knopf" disabled="@(_sende || v.BereitsGespeichert)" @onclick="SpeichernAsync">
                     @(_gewaehlt is null ? "Ohne Kunde speichern" : "Speichern und zuordnen")
                 </button>
+                @if (_gewaehlt is null && !v.BereitsGespeichert && !string.IsNullOrWhiteSpace(v.Firma))
+                {
+                    <button class="knopf sekundaer" disabled="@_sende" @onclick="() => InteressentSpeichernAsync(v)"
+                            title="Legt „@v.Firma“ mit dem Ansprechpartner aus der Anfrage als Interessent an (Nummer I-…) und ordnet die Anfrage zu. Nichts geht nach Odoo.">Als Interessent anlegen und speichern</button>
+                }
                 @if (_gewaehlt is { } gewaehlt && v.Dubletten.FirstOrDefault(d => d.KundeId == gewaehlt) is { } kunde)
                 {
                     <span class="neben" style="display:inline">Die Anfrage erscheint im Verlauf von „@kunde.Firmenname“.</span>
@@ -538,6 +543,21 @@
                 if (_vorschlag?.Dubletten is [{ Uebereinstimmung: >= 90 } sicher, ..])
                     _gewaehlt = sicher.KundeId;
             });
+    }
+
+    /// <summary>Die Firma steht noch nicht im Bestand: als Interessent anlegen, dann die Anfrage dort speichern.</summary>
+    private async Task InteressentSpeichernAsync(AnfrageVorschlag v)
+    {
+        _fehler = null;
+        var antwort = await Http.PostAsJsonAsync("api/kunden/interessent",
+            new InteressentAnlegen(v.Firma, $"{v.Vorname} {v.Nachname}".Trim(), v.EMail, v.Telefon));
+        if (!antwort.IsSuccessStatusCode)
+        {
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+            return;
+        }
+        _gewaehlt = await antwort.Content.ReadFromJsonAsync<int>();
+        await SpeichernAsync();
     }
 
     private Task SpeichernAsync() => AusfuehrenAsync(

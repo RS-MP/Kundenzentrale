@@ -104,6 +104,23 @@ public class VerkaufsStufe
     /// (MP 15.12.2026) — der Odoo-Import hebt offene Chancen dann von selbst hierher. Höchstens eine Stufe.
     /// </summary>
     public bool BeiAngebot { get; set; }
+
+    /// <summary>
+    /// Stichwörter (durch Komma getrennt): Eine in die Akte übernommene Mail, deren Betreff eines davon
+    /// enthält, hebt die offene Chance des Kunden in diese Stufe — gedacht für die Bestätigung einer
+    /// Terminbuchung (MS Bookings → Stufe „Präsentation“, MP 17.12.2026). Jede solche Mail wird an der
+    /// Chance als Termin vermerkt, auch wenn die Stufe schon erreicht ist.
+    /// </summary>
+    public string? EingangBetreff { get; set; }
+
+    /// <summary>
+    /// Aufgabe, die beim Verkäufer entsteht, sobald eine Chance diese Stufe erreicht (MP 17.12.2026:
+    /// je Stufe einstellbar). Leer = keine Aufgabe.
+    /// </summary>
+    public string? AufgabeTitel { get; set; }
+    public string? AufgabeArt { get; set; }
+    /// <summary>Fällig so viele Tage nach dem Erreichen der Stufe.</summary>
+    public int AufgabeTage { get; set; }
 }
 
 /// <summary>Eine Zeile im Verlauf der Verkaufschance: angelegt, Stufe gewechselt, Notiz, Ausgang.</summary>
@@ -116,6 +133,30 @@ public class VerkaufschanceEreignis
     public int? MitarbeiterId { get; set; }
     public Mitarbeiter? Mitarbeiter { get; set; }
     public required string Text { get; set; }
+
+    /// <summary>Was das Ereignis für den Werdegang der Chance bedeutet — Stufe erreicht, Angebot, Termin …</summary>
+    public VerkaufschanceEreignisArt Art { get; set; }
+    /// <summary>Bei <see cref="VerkaufschanceEreignisArt.Stufe"/>: die erreichte Stufe.</summary>
+    public int? StufeId { get; set; }
+    /// <summary>Bei Angebot und Bestellung: das eigene Angebot.</summary>
+    public int? AngebotId { get; set; }
+}
+
+/// <summary>
+/// Stationen im Werdegang einer Verkaufschance (MP 17.12.2026: „dass wir sehen, wann der eine
+/// Präsentation hatte und ob er mehrere hatte und ob er ein Angebot bekommen hat und welches und wann“).
+/// </summary>
+public enum VerkaufschanceEreignisArt
+{
+    /// <summary>Notiz, Zuordnung, Abschluss — steht nur im Verlauf.</summary>
+    Vermerk = 0,
+    Stufe = 1,
+    Angebot = 2,
+    Bestellung = 3,
+    /// <summary>Bestätigung einer Terminbuchung — jede zählt, auch mehrere.</summary>
+    Termin = 4,
+    /// <summary>Der Kunde hat geantwortet (eingehende Mail in der Akte) — nur vermerkt, ohne Wechsel der Stufe.</summary>
+    Antwort = 5,
 }
 
 /// <summary>Regeln der Pipeline, ohne Datenbank prüfbar.</summary>
@@ -187,6 +228,46 @@ public static class VerkaufschancenRegeln
     /// </summary>
     public static bool RuecktVor(VerkaufschanceStatus status, int aktuelleReihenfolge, int zielReihenfolge, bool zielAktiv) =>
         status == VerkaufschanceStatus.Offen && zielAktiv && zielReihenfolge > aktuelleReihenfolge;
+
+    /// <summary>
+    /// Trifft der Betreff einer übernommenen Mail eines der Stichwörter der Stufe? Groß- und
+    /// Kleinschreibung zählen nicht; leere Stichwörter treffen nie.
+    /// </summary>
+    public static bool EingangTrifft(string? stichwoerter, string? betreff) =>
+        !string.IsNullOrWhiteSpace(betreff) && Stichwoerter(stichwoerter).Any(s => betreff.Contains(s, StringComparison.OrdinalIgnoreCase));
+
+    public static IEnumerable<string> Stichwoerter(string? text) =>
+        (text ?? "").Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(s => s.Length >= 3);
+
+    public const int MaxAufgabeTage = 365;
+
+    /// <summary>Was an der Automatik einer Stufe nicht passt; <c>null</c>, wenn alles in Ordnung ist.</summary>
+    public static string? AutomatikPruefen(string? eingangBetreff, string? aufgabeTitel, string? aufgabeArt, int aufgabeTage)
+    {
+        if (eingangBetreff is { Length: > 300 })
+            return "Die Stichwörter sind zu lang (höchstens 300 Zeichen).";
+        if (!string.IsNullOrWhiteSpace(eingangBetreff) && !Stichwoerter(eingangBetreff).Any())
+            return "Ein Stichwort braucht mindestens drei Zeichen.";
+        if (aufgabeTitel is { Length: > 200 })
+            return "Der Titel der Aufgabe ist zu lang (höchstens 200 Zeichen).";
+        if (aufgabeArt is { Length: > 50 })
+            return "Die Art der Aufgabe ist zu lang.";
+        if (aufgabeTage is < 0 or > MaxAufgabeTage)
+            return $"Fällig in 0 bis {MaxAufgabeTage} Tagen.";
+        return null;
+    }
+
+    /// <summary>
+    /// Hinweis an einer offenen Chance: Ein Angebot aus der Kundenzentrale, das zu ihr gehört, ist
+    /// bestellt. Abgeschlossen wird weiter von Hand (MP 17.12.2026) — so schließt eine Probe-Bestellung
+    /// keine echte Chance.
+    /// </summary>
+    public static string? BestelltHinweisEigen(IEnumerable<(string Kennung, DateTime? BestelltAm)> angebote)
+    {
+        var bestellt = angebote.Where(a => a.BestelltAm is not null).OrderBy(a => a.BestelltAm).FirstOrDefault();
+        return bestellt.Kennung is null ? null
+            : $"Angebot {bestellt.Kennung} ist bestellt ({bestellt.BestelltAm!.Value.ToLocalTime():dd.MM.yyyy}) — bitte mit „Gewonnen …“ abschließen.";
+    }
 
     /// <summary>
     /// Welche Chance des Kunden eine Mail betrifft, wenn sie nicht von der Seite einer Chance aus

@@ -1,0 +1,182 @@
+@* „Kunde in Odoo anlegen“ am Interessenten (MP 17.12.2026): erst die Vorschau — was Odoo schon kennt und
+   was angelegt würde —, dann das Anlegen. In Odoo entstehen Firma, Ansprechpartner und
+   Hauptansprechpartner, keine Verkaufschance. Ein Klick neben das Fenster schließt es bewusst nicht. *@
+@inject HttpClient Http
+
+<div class="vorschau-overlay">
+    <div class="fenster" style="width:min(720px, 100%)">
+        <div class="fenster-kopf">
+            <h2>Kunde in Odoo anlegen</h2>
+            <button class="mehr" disabled="@_sende" @onclick="() => Geschlossen.InvokeAsync(_geaendert)">Schließen</button>
+        </div>
+        <div class="fenster-inhalt ang-angaben">
+            @if (_ergebnis is { } e)
+            {
+                @if (e.Fehler is not null)
+                {
+                    <div class="fehler" style="margin:0">@e.Fehler — was bis dahin angelegt wurde, steht unten. „In Odoo anlegen“ setzt an dieser Stelle fort.</div>
+                }
+                else if (e.Verbunden)
+                {
+                    <div class="zert-hinweis" style="margin:0"><b>Angelegt und verbunden.</b> Der Interessent hängt jetzt an seinem Kontakt in Odoo. Als Nächstes in der Akte die Kundennummer vergeben.</div>
+                }
+                else if (e.Testdatenbank)
+                {
+                    <div class="zert-hinweis" style="margin:0"><b>In der Odoo-Testdatenbank angelegt.</b> Der Interessent wurde nicht verbunden — das geschieht nur beim Schreiben in das echte Odoo.</div>
+                }
+                <ul style="margin:0; padding-left:18px">
+                    @foreach (var s in e.Schritte) { <li>@s</li> }
+                </ul>
+                @if (e.OdooLink is not null) { <a href="@e.OdooLink" target="_blank" rel="noopener">Firma in Odoo öffnen ↗</a> }
+            }
+            else if (_v is null)
+            {
+                <div class="@(_fehler is null ? "leer-hinweis" : "fehler")" style="margin:0">@(_fehler ?? "Odoo wird gelesen …")</div>
+            }
+            else
+            {
+                var v = _v;
+                @if (v.Testdatenbank)
+                {
+                    <div class="kat-hinweis" style="margin:0">
+                        Geschrieben wird in die <b>Odoo-Testdatenbank</b> (@v.Datenbank). Der Interessent wird danach nicht verbunden.
+                    </div>
+                }
+                <div style="display:grid; gap:6px">
+                    <span style="font-size:12px; color:var(--muted)">Firma in Odoo</span>
+                    @foreach (var f in v.Firmen)
+                    {
+                        <label class="kat-haken">
+                            <input type="radio" name="odoo-firma" checked="@(_firmaId == f.Id)" @onchange="() => _firmaId = f.Id" />
+                            <span><b>@f.Name</b> — gibt es in Odoo schon (@f.Gruende)@(f.Hauptansprechpartner is not null ? $" · Hauptansprechpartner {f.Hauptansprechpartner}" : "")
+                                <a href="@f.Link" target="_blank" rel="noopener">ansehen ↗</a></span>
+                        </label>
+                    }
+                    <label class="kat-haken">
+                        <input type="radio" name="odoo-firma" checked="@(_firmaId is null)" @onchange="() => _firmaId = null" />
+                        <span><b>Neue Firma „@v.Firmenname“ anlegen</b>@(v.Firmen.Count > 0 ? " — nur, wenn keine der Firmen oben dieselbe ist" : "")</span>
+                    </label>
+                    @if (_firmaId is null && v.Domaene is not null)
+                    {
+                        <label class="kat-haken" style="margin-left:24px">
+                            <input type="checkbox" @bind="_anreichern" />
+                            <span>Anschrift und USt-IdNr. von Odoo ergänzen lassen (über @v.Domaene — verbraucht Guthaben der Odoo-Anreicherung)</span>
+                        </label>
+                    }
+                    @if (_firmaId is { } gewaehlt && v.Firmen.FirstOrDefault(f => f.Id == gewaehlt)?.Hauptansprechpartner is { } bisher)
+                    {
+                        <label class="kat-haken" style="margin-left:24px">
+                            <input type="checkbox" @bind="_haUmstellen" />
+                            <span>Hauptansprechpartner von „@bisher“ auf @v.Kontakt umstellen</span>
+                        </label>
+                    }
+                </div>
+                <div>
+                    <span style="font-size:12px; color:var(--muted)">Ansprechpartner</span>
+                    <div><b>@v.Kontakt</b> · @v.Email — @(v.KontaktVorhanden ? $"gibt es in Odoo schon{(v.KontaktFirma is not null ? $" (bei {v.KontaktFirma})" : "")}, wird wiederverwendet" : "wird angelegt")</div>
+                </div>
+                @if (v.AnredeWaehlbar)
+                {
+                    <label>Anrede
+                        <select @bind="_anrede">
+                            <option value="">— bitte wählen —</option>
+                            <option value="Herr">Herr</option>
+                            <option value="Frau">Frau</option>
+                            <option value="Keine">keine Anrede</option>
+                        </select>
+                        <span>@(v.AnredeVorschlag is not null ? "Vorschlag aus dem Vornamen — bitte prüfen." : "Aus dem Vornamen nicht zu erkennen.")</span>
+                    </label>
+                }
+                @foreach (var h in v.Hinweise)
+                {
+                    <div class="neben" style="margin:0">@h</div>
+                }
+                <div class="neben" style="margin:0">
+                    In Odoo entstehen Firma, Ansprechpartner und Hauptansprechpartner — keine Verkaufschance: Die führt die Kundenzentrale.
+                </div>
+                @if (_fehler is not null) { <div class="fehler" style="margin:0">@_fehler</div> }
+            }
+        </div>
+        <div class="fenster-fuss">
+            @if (_ergebnis is null && _v is not null)
+            {
+                <button class="knopf" disabled="@(_sende || (_v.AnredeWaehlbar && _anrede == ""))" @onclick="AnlegenAsync">@(_sende ? "Legt in Odoo an …" : "In Odoo anlegen")</button>
+            }
+            else if (_ergebnis is { Fehler: not null })
+            {
+                <button class="knopf" disabled="@_sende" @onclick="NochmalAsync">Vorschau neu laden</button>
+            }
+            <button class="knopf sekundaer" disabled="@_sende" @onclick="() => Geschlossen.InvokeAsync(_geaendert)">@(_ergebnis is null ? "Abbrechen" : "Schließen")</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int KundeId { get; set; }
+
+    /// <summary>Wahr, wenn in Odoo etwas angelegt wurde — die Akte lädt dann neu.</summary>
+    [Parameter] public EventCallback<bool> Geschlossen { get; set; }
+
+    private InteressentOdooVorschau? _v;
+    private InteressentOdooErgebnis? _ergebnis;
+    private int? _firmaId;
+    private string _anrede = "";
+    private bool _anreichern = true, _haUmstellen, _sende, _geaendert;
+    private string? _fehler;
+
+    protected override Task OnInitializedAsync() => VorschauAsync();
+
+    private async Task VorschauAsync()
+    {
+        _fehler = null;
+        _v = null;
+        try
+        {
+            var antwort = await Http.PostAsync($"api/kunden/{KundeId}/odoo/vorschau", null);
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _v = await antwort.Content.ReadFromJsonAsync<InteressentOdooVorschau>();
+            _firmaId = _v?.FirmaVorschlag;
+            _anrede = _v?.AnredeVorschlag ?? "";
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Odoo ließ sich nicht lesen — bitte später noch einmal versuchen.";
+        }
+    }
+
+    private async Task NochmalAsync()
+    {
+        _ergebnis = null;
+        await VorschauAsync();
+    }
+
+    private async Task AnlegenAsync()
+    {
+        _fehler = null;
+        _sende = true;
+        try
+        {
+            var antwort = await Http.PostAsJsonAsync($"api/kunden/{KundeId}/odoo/anlegen",
+                new InteressentOdooAnlegen(_firmaId, _anrede == "" ? null : _anrede, _haUmstellen, _firmaId is null && _anreichern));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _ergebnis = await antwort.Content.ReadFromJsonAsync<InteressentOdooErgebnis>();
+            _geaendert = true;
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Die Verbindung ist abgebrochen. Was in Odoo schon angelegt ist, steht nach „Vorschau neu laden“ da.";
+        }
+        finally
+        {
+            _sende = false;
+        }
+    }
+}

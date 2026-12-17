@@ -126,6 +126,33 @@ public record MerkmaleAenderung(string? Wert);
 /// <summary>Individualentwicklung beschreiben; leer/null entfernt das Kennzeichen.</summary>
 public record IndividualentwicklungAenderung(string? Wert);
 
+/// <summary>Interessent anlegen: Firma, dazu Ansprechpartner und Anschrift, soweit bekannt.</summary>
+public record InteressentAnlegen(string? Firmenname, string? Kontakt = null, string? Email = null, string? Telefon = null,
+    string? Strasse = null, string? Plz = null, string? Ort = null, string? Land = null);
+
+/// <summary>Firma in Odoo, die der Interessent schon sein könnte.</summary>
+public record InteressentOdooFirma(int Id, string Name, int Punkte, string Gruende, string? Hauptansprechpartner, string Link);
+
+/// <summary>Vorschau „Kunde in Odoo anlegen“: was Odoo schon kennt und was angelegt würde.</summary>
+/// <param name="Testdatenbank">Geschrieben wird in die Odoo-Testdatenbank — der Interessent wird dann nicht verbunden.</param>
+/// <param name="FirmaVorschlag">Vorhandene Firma, die am besten passt; leer = neu anlegen.</param>
+/// <param name="KontaktVorhanden">Den Ansprechpartner gibt es in Odoo schon (gleiche E-Mail-Adresse).</param>
+/// <param name="Domaene">E-Mail-Domäne, über die Odoo eine neue Firma anreichern kann (Adresse, USt-IdNr.).</param>
+public record InteressentOdooVorschau(
+    string Ziel, string Datenbank, bool Testdatenbank, string Firmenname, List<InteressentOdooFirma> Firmen, int? FirmaVorschlag,
+    string Kontakt, string Email, bool KontaktVorhanden, string? KontaktFirma, string? AnredeVorschlag, bool AnredeWaehlbar,
+    string? Domaene, List<string> Hinweise);
+
+/// <param name="FirmaId">Vorhandene Firma in Odoo; leer = neue Firma anlegen.</param>
+/// <param name="Anrede">„Herr“, „Frau“ oder „Keine“.</param>
+public record InteressentOdooAnlegen(int? FirmaId, string? Anrede, bool HauptansprechpartnerUmstellen, bool FirmaAnreichern);
+
+/// <param name="Verbunden">Der Interessent hängt jetzt am Odoo-Kontakt (nur beim Schreiben in die Produktiv-Datenbank).</param>
+public record InteressentOdooErgebnis(bool Verbunden, bool Testdatenbank, List<string> Schritte, string? Fehler, string? OdooLink);
+
+/// <summary>Interessent mit seinem Kontakt in Odoo verbinden (Nummer des Kontakts dort).</summary>
+public record OdooKontaktVerbinden(int OdooId);
+
 /// <summary>Leitweg-ID einer Behörde eintragen; leer/null entfernt sie.</summary>
 public record LeitwegIdAenderung(string? Wert);
 

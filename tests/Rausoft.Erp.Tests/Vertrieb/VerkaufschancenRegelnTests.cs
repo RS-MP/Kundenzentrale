@@ -197,4 +197,34 @@ public class VerkaufschancenRegelnTests
         Assert.Equal("Verkaufschance: Infomappe – Muster GmbH", VerkaufschancenRegeln.Bezug("Infomappe – Muster GmbH"));
         Assert.Equal(300, VerkaufschancenRegeln.Bezug(new string('x', 400)).Length);
     }
+
+    [Theory]
+    [InlineData("Neue Buchung, Terminbestätigung", "Neue Buchung: Präsentation ID.prove", true)]
+    [InlineData("Neue Buchung, Terminbestätigung", "WG: terminbestätigung für Dienstag", true)]
+    [InlineData("Neue Buchung", "AW: Ihre Infomappe", false)]
+    [InlineData("", "Neue Buchung", false)]
+    [InlineData(null, "Neue Buchung", false)]
+    [InlineData("ab", "Fabrik", false)]              // Stichwörter unter drei Zeichen zählen nicht
+    [InlineData("Neue Buchung", null, false)]
+    public void Eingang_trifft_die_Stichwoerter_der_Stufe(string? stichwoerter, string? betreff, bool trifft) =>
+        Assert.Equal(trifft, VerkaufschancenRegeln.EingangTrifft(stichwoerter, betreff));
+
+    [Fact]
+    public void Automatik_der_Stufe_wird_geprueft()
+    {
+        Assert.Null(VerkaufschancenRegeln.AutomatikPruefen("Neue Buchung", "Nachfassen", "Anruf", 5));
+        Assert.Null(VerkaufschancenRegeln.AutomatikPruefen(null, null, null, 0));
+        Assert.NotNull(VerkaufschancenRegeln.AutomatikPruefen("ab", null, null, 0));
+        Assert.NotNull(VerkaufschancenRegeln.AutomatikPruefen(null, "Nachfassen", null, -1));
+        Assert.NotNull(VerkaufschancenRegeln.AutomatikPruefen(null, "Nachfassen", null, 366));
+        Assert.NotNull(VerkaufschancenRegeln.AutomatikPruefen(null, new string('x', 201), null, 0));
+    }
+
+    [Fact]
+    public void Hinweis_wenn_ein_eigenes_Angebot_bestellt_ist()
+    {
+        Assert.Null(VerkaufschancenRegeln.BestelltHinweisEigen([("Probe 3", null)]));
+        var hinweis = VerkaufschancenRegeln.BestelltHinweisEigen([("Probe 3", null), ("Probe 4", new DateTime(2026, 12, 17, 10, 0, 0, DateTimeKind.Utc))]);
+        Assert.StartsWith("Angebot Probe 4 ist bestellt", hinweis);
+    }
 }

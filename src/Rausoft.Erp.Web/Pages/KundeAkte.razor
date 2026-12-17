@@ -23,6 +23,18 @@ else
             {
                 <span class="status warnung">Archiv seit @_kunde.ArchiviertAm.Value.ToLocalTime().ToString("dd.MM.yyyy")</span>
             }
+            @if (_kunde.Status == "Interessent")
+            {
+                @if (_kunde.OdooId is null)
+                {
+                    <button class="knopf klein" style="color:var(--knopf-text)" @onclick="() => _odooFenster = true"
+                            title="Aus dem Interessenten wird ein Kunde: legt Firma und Ansprechpartner in Odoo an — erst mit Vorschau, dann auf Bestätigung">Kunde in Odoo anlegen …</button>
+                }
+                else
+                {
+                    <span class="neben" style="display:inline" title="Der nächste Odoo-Import übernimmt Stammdaten und Status">in Odoo angelegt (Kontakt @_kunde.OdooId) — jetzt die Kundennummer vergeben</span>
+                }
+            }
             @if (_kunde.Status == "Inaktiv")
             {
                 <span class="status kritisch">in Odoo archiviert</span>
@@ -465,6 +477,18 @@ else
                             <div style="color:var(--good); font-size:13px; margin-top:4px">✓ gespeichert</div>
                         }
                     </div>
+                    @if (_kunde.Status == "Interessent" && _kunde.OdooId is null)
+                    {
+                        <div style="border-top:1px dashed var(--border); margin-top:8px; padding-top:8px">
+                            <div style="color:var(--muted); font-size:12.5px; margin-bottom:6px">
+                                Nur wenn der Kunde in Odoo schon von Hand angelegt wurde (sonst oben „Kunde in Odoo anlegen …“): hier die Nummer seines Odoo-Kontakts eintragen. Der nächste Odoo-Import führt dann diesen Eintrag weiter und legt keinen zweiten an.
+                            </div>
+                            <div style="display:flex; gap:8px; align-items:flex-start">
+                                <input type="number" min="1" style="flex:0 1 200px" @bind="_odooKontakt" placeholder="Nummer des Odoo-Kontakts" />
+                                <button class="knopf" disabled="@(_odooKontakt is null)" @onclick="OdooKontaktVerbindenAsync">Mit Odoo-Kontakt verbinden</button>
+                            </div>
+                        </div>
+                    }
                     <div style="border-top:1px dashed var(--border); margin-top:8px; padding-top:8px">
                         <div style="color:var(--muted); font-size:12.5px; margin-bottom:6px">
                             Leitweg-ID — nur bei Behörden: Damit gibt es die Rechnung auch als XRechnung (leer = keine)
@@ -516,6 +540,11 @@ else
     <VertragAusVorlageFenster KundeId="Id" Vorlagen="_vorlagen" Abos="_abos"
                               Ansprechpartner="_kunde.Ansprechpartner" Geschlossen="FensterGeschlossenAsync"
                               Senden="VertraegeSendenAsync" />
+}
+
+@if (_odooFenster && _kunde is not null)
+{
+    <InteressentOdooFenster KundeId="Id" Geschlossen="OdooFensterZuAsync" />
 }
 
 @code {
@@ -1219,6 +1248,38 @@ else
         catch (Exception ex)
         {
             _fehler = $"Merkmal konnte nicht gespeichert werden: {ex.Message}";
+        }
+    }
+
+    private int? _odooKontakt;
+    private bool _odooFenster;
+
+    private async Task OdooFensterZuAsync(bool geaendert)
+    {
+        _odooFenster = false;
+        if (geaendert)
+            await OnParametersSetAsync();
+    }
+
+    private async Task OdooKontaktVerbindenAsync()
+    {
+        if (_odooKontakt is not { } odooId)
+            return;
+        _fehler = null;
+        try
+        {
+            var antwort = await Http.PutAsJsonAsync($"api/kunden/{Id}/odoo-kontakt", new OdooKontaktVerbinden(odooId));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            _odooKontakt = null;
+            await OnParametersSetAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Das Verbinden hat nicht geklappt — bitte noch einmal versuchen.";
         }
     }
 

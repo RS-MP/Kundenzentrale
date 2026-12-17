@@ -8,7 +8,13 @@ namespace Rausoft.Erp.Dtos;
 
 /// <param name="BeiAngebot">Erreicht, sobald in Odoo ein Angebot für den Kunden angelegt ist.</param>
 /// <param name="Vorlagen">E-Mail-Textbausteine, deren Versand eine offene Chance in diese Stufe hebt.</param>
-public record VerkaufsStufeEintrag(int Id, string Name, int Reihenfolge, bool Aktiv, bool BeiAngebot = false, List<AuswahlEintrag>? Vorlagen = null);
+/// <param name="EingangBetreff">Stichwörter: Eine übernommene Mail mit einem davon im Betreff hebt die Chance hierher (Terminbestätigung).</param>
+/// <param name="AufgabeTitel">Aufgabe, die beim Verkäufer entsteht, wenn eine Chance die Stufe erreicht; leer = keine.</param>
+public record VerkaufsStufeEintrag(int Id, string Name, int Reihenfolge, bool Aktiv, bool BeiAngebot = false, List<AuswahlEintrag>? Vorlagen = null,
+    string? EingangBetreff = null, string? AufgabeTitel = null, string? AufgabeArt = null, int AufgabeTage = 0);
+
+/// <summary>Stichwörter für übernommene Mails und die Aufgabe beim Erreichen der Stufe.</summary>
+public record VerkaufsStufeAutomatik(string? EingangBetreff, string? AufgabeTitel, string? AufgabeArt, int AufgabeTage);
 
 /// <summary>Was eine offene Chance von selbst in diese Stufe hebt.</summary>
 public record VerkaufsStufeAusloeser(List<int>? TextbausteinIds, bool BeiAngebot);
@@ -18,7 +24,8 @@ public record VerkaufsStufeAusloeser(List<int>? TextbausteinIds, bool BeiAngebot
 /// Angebot oder Auftrag aus Odoo.
 /// </summary>
 /// <param name="Art">"anfrage" · "mail" · "angebot"</param>
-public record ChanceStation(DateOnly Datum, string Art, string Text, string? Zusatz = null);
+/// <param name="AngebotId">Eigenes Angebot zum Anklicken, falls die Station eines ist.</param>
+public record ChanceStation(DateOnly Datum, string Art, string Text, string? Zusatz = null, int? AngebotId = null);
 
 public record VerkaufsStufeSpeichern(string? Name, bool Aktiv = true);
 
