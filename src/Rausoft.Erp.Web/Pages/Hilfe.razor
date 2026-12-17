@@ -51,6 +51,14 @@ else
         KI-Assistenten (z. B. Claude) hoch und stellen Sie Ihre Fragen dort. Die Datei enthält keine Kundendaten und keine Preise.
     </div>
 
+    @if (_inhalt.Dokument.Schluessel == "testdrehbuch")
+    {
+        <div class="zert-hinweis">
+            <b>Zum Ausfüllen:</b> Das Testdrehbuch gibt es als Formular — je Schritt abhaken, Problem oder Wunsch vermerken, Bildschirmfoto einfügen.
+            <a class="knopf klein" href="testdrehbuch" style="margin-left:8px">Zum Formular</a>
+        </div>
+    }
+
     <div class="hilfe-raster">
         <nav class="karte hilfe-inhalt" aria-label="Abschnitte">
             <div class="karte-kopf">Abschnitte</div>

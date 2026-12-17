@@ -1877,3 +1877,65 @@ button.ticket-eintrag.zu:hover { border-color: var(--border-strong); }
 .hilfe-verweis { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-strong); color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: none; flex-shrink: 0; }
 .hilfe-verweis:hover { border-color: var(--accent); color: var(--ink); }
 @media (max-width: 900px) { .hilfe-raster { grid-template-columns: 1fr; } .hilfe-inhalt { position: static; max-height: none; } }
+
+/* ---------- Testdrehbuch als Formular (Pages/Testdrehbuch.razor) ---------- */
+.tb-gesamt { color: var(--ink2); font-size: 13.5px; margin-right: 8px; }
+.tb-vorab { margin-bottom: 16px; }
+.tb-vorab summary { cursor: pointer; color: var(--ink2); font-size: 13.5px; margin-top: 10px; }
+.tb-anleitung { margin-top: 8px; font-size: 13.5px; }
+.tb-kunde { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: var(--ink2); }
+.tb-kunde input { flex: 0 1 420px; }
+.tb-ok { color: var(--good); font-size: 12.5px; white-space: nowrap; }
+a.hilfe-marke { display: block; text-decoration: none; }
+a.hilfe-marke:hover { text-decoration: none; }
+.tb-marke { display: flex !important; gap: 8px; justify-content: space-between; align-items: baseline; }
+.tb-marke.fremd { color: var(--muted); }
+.tb-marke.an { background: var(--accent-soft); color: var(--accent-strong); }
+.tb-zahl { font-size: 12px; color: var(--muted); white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.tb-zahl.fertig { color: var(--good); font-weight: 600; }
+.tb-punkt { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.tb-punkt.problem { background: var(--crit); }
+.tb-punkt.wunsch { background: var(--warn); }
+.tb-kapitel-kopf { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tb-kapitel-kopf h2 { margin: 0; font-size: 17px; }
+.tb-schritt { padding: 14px 16px; margin-bottom: 12px; border-left: 4px solid var(--border-strong); }
+.tb-schritt.passt { border-left-color: var(--good); }
+.tb-schritt.problem { border-left-color: var(--crit); }
+.tb-schritt.wunsch { border-left-color: var(--warn); }
+.tb-schritt.uebersprungen { border-left-color: var(--border); opacity: .8; }
+.tb-kopf { display: flex; gap: 12px; align-items: flex-start; }
+.tb-nr { flex: none; min-width: 38px; text-align: center; font-weight: 700; font-size: 13px; padding: 3px 6px; border-radius: 6px; background: var(--surface2); color: var(--ink2); }
+.tb-aufgabe { flex: 1; font-size: 14.5px; }
+.tb-aufgabe p, .tb-erwartung p, .tb-erklaerung p { margin: 0; }
+.tb-erwartung { margin: 8px 0 0 50px; padding: 8px 12px; border-radius: 8px; background: var(--surface2); font-size: 13.5px; color: var(--ink2); }
+.tb-l { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 2px; }
+.tb-leiste { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 10px 0 0 50px; }
+.tb-wahl { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 8px; cursor: pointer; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink2); }
+.tb-wahl:hover { background: var(--surface2); }
+.tb-wahl.passt.an { background: var(--good-bg); border-color: var(--good); color: var(--good); }
+.tb-wahl.problem.an { background: var(--crit-bg); border-color: var(--crit); color: var(--crit); }
+.tb-wahl.wunsch.an { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
+.tb-wahl.uebersprungen { font-weight: 500; }
+.tb-wahl.uebersprungen.an { background: var(--surface2); border-color: var(--ink2); color: var(--ink); }
+.tb-erklaerung { margin: 10px 0 0 50px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--accent-line); background: var(--accent-soft); font-size: 13.5px; }
+.tb-notiz { margin: 10px 0 0 50px; }
+.tb-notiz textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13.5px; }
+.tb-bilder { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.tb-bild { position: relative; display: inline-block; }
+.tb-bild img { display: block; height: 84px; max-width: 220px; object-fit: cover; border: 1px solid var(--border-strong); border-radius: 6px; }
+.tb-bild-laedt { display: inline-block; padding: 30px 18px; border: 1px dashed var(--border-strong); border-radius: 6px; color: var(--muted); font-size: 12px; }
+.tb-bild-weg { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink2); font-size: 11px; line-height: 1; cursor: pointer; padding: 0; }
+.tb-bild-weg:hover { border-color: var(--crit); color: var(--crit); }
+.tb-tipp { color: var(--muted); font-size: 12.5px; }
+.tb-antwort { margin: 10px 0 0 50px; padding: 8px 12px; border-radius: 8px; background: var(--good-bg); color: var(--ink); font-size: 13.5px; }
+.tb-weiter { display: flex; align-items: center; gap: 10px; margin: 4px 0 24px; color: var(--muted); font-size: 13px; }
+.tb-wer { margin: 6px 0 0 50px; color: var(--muted); font-size: 12.5px; }
+.tb-bemerkung { margin: 8px 0 0 50px; white-space: pre-wrap; font-size: 14px; }
+.tb-schritt > .tb-bilder { margin-left: 50px; }
+.tb-erledigen { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0 0 50px; }
+.tb-erledigen input { flex: 1; min-width: 240px; }
+.tb-erledigte { margin-top: 16px; }
+.tb-erledigte > summary { cursor: pointer; color: var(--ink2); margin-bottom: 10px; }
+@media (max-width: 700px) {
+  .tb-erwartung, .tb-leiste, .tb-erklaerung, .tb-notiz, .tb-antwort, .tb-wer, .tb-bemerkung, .tb-erledigen, .tb-schritt > .tb-bilder { margin-left: 0; }
+}

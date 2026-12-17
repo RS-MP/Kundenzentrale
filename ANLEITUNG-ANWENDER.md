@@ -648,7 +648,25 @@ Buchhaltung und Admin. **Tickets** bearbeiten Support und Admin; das
 Ticket-Postfach richtet ein Admin ein. **Verkaufschancen** sieht jeder; anlegen,
 ändern und abschließen dürfen Vertrieb und Admin.
 
+## Testdrehbuch
+
+Menü **Testdrehbuch**: führt Schritt für Schritt durch das Einrichten (Signatur, Ansicht der
+Kundenakte, Outlook) und durch ganze Abläufe — E-Mail, Tickets, Verträge, Vorlagen, Angebot
+bis Rechnung. Links das Kapitel wählen, mit **„Seite öffnen ↗“** die passende Seite in einem
+zweiten Fenster öffnen, dann je Schritt:
+
+- **✓ Passt**, wenn alles wie beschrieben war — sonst **Problem** oder **Wunsch** und kurz
+  notieren, was zu sehen war. **Überspringen**, wenn der Schritt nicht zur eigenen Rolle gehört.
+- **Bildschirmfoto:** mit Windows+Umschalt+S ausschneiden, in den Schritt klicken, Strg+V —
+  oder „Bild wählen“. Die Bilder sehen nur Sie und die Admins.
+- **„? Erklärung“** zeigt, wozu der Schritt da ist und was zu tun ist, wenn etwas fehlt.
+
+Alles wird sofort gespeichert; aufhören und später weitermachen geht jederzeit. Hat ein Admin
+eine Rückmeldung bearbeitet, steht seine Antwort am Schritt. Admins sehen unter
+**„Rückmeldungen aller“** alle Probleme und Wünsche, haken sie ab und sehen, wer wie weit ist.
+
 ## Bei Problemen
 
-Fehlermeldung oder etwas sieht falsch aus? Kurz an MP mit Kundennummer und
-was ihr gemacht habt — wir sammeln alles und arbeiten es ab.
+Fehlermeldung oder etwas sieht falsch aus? Im Menü **Testdrehbuch** am passenden Schritt als
+Problem vermerken, am besten mit Bildschirmfoto — oder kurz an MP mit Kundennummer und
+was ihr gemacht habt. Wir sammeln alles und arbeiten es ab.

@@ -12,8 +12,14 @@ Aufgaben, Timeline, Angebote/CRM, Tickets und schlanke Fakturierung.
 - `ANFORDERUNGEN.md` — gesammelte Anforderungen, Phasenplan, Datenmodell-Leitplanken. **Zuerst lesen.**
 - `ODOO-ABHAENGIGKEITEN.md` — wo die Kundenzentrale auf Odoo angewiesen ist und
   wie die Stelle ohne Odoo gelöst wird (Abschalt-Sicht, offene Entscheidungen).
-- `TESTDREHBUCH.md` — Schritt-für-Schritt-Abläufe zum Durchspielen im Testsystem (bisher:
-  Angebot, Abo, Rechnung); bei Änderungen an diesen Seiten mitziehen.
+- `TESTDREHBUCH.md` — Schritt-für-Schritt-Abläufe zum Durchspielen im Testsystem (Einrichten,
+  E-Mail, Tickets, Verträge, Vorlagen, Angebot, Abo, Rechnung, Rundlauf); bei Änderungen an
+  diesen Seiten mitziehen. Die Datei ist zugleich die Quelle des **Formulars** in der App
+  (Menü „Testdrehbuch“, `Pages/Testdrehbuch.razor`, gelesen mit `Drehbuch.Lesen`): Kapitel =
+  `## X · Titel (Rollen)`, darunter `**Beginnt auf der Seite:** \`adresse\`` und eine Tabelle
+  `Nr. | Schritt | Das muss zu sehen sein | Erklärung`. Schrittnummern (A1, S3 …) bleiben
+  stabil — an ihnen hängen die Rückmeldungen der Mitarbeiter; keine `|` in den Zellen.
+  `DrehbuchTests` prüft, dass jede Zeile lesbar ist und eine Erklärung hat.
 - `mockup/index.html` — klickbares HTML-Mockup (Stand der Konzeptdiskussion).
 - `.claude/launch.json` — Vorschau: PHP-Server auf Port 8378 (`preview_start` mit Name `mockup`).
 

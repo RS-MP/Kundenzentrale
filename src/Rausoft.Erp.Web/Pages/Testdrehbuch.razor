@@ -1,0 +1,648 @@
+@page "/testdrehbuch"
+@page "/testdrehbuch/{Kapitel}"
+@inject HttpClient Http
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@* Das Testdrehbuch als Formular: je Schritt abhaken, Problem oder Wunsch vermerken, Bildschirmfoto
+   einfügen, Erklärung aufklappen. Die Schritte kommen aus TESTDREHBUCH.md (api/hilfe/testdrehbuch,
+   gelesen mit Drehbuch.Lesen), das Ausgefüllte liegt je Mitarbeiter in der Datenbank (api/testbogen).
+   Admins sehen zusätzlich die Rückmeldungen aller. *@
+
+<PageTitle>Testdrehbuch · Kundenzentrale</PageTitle>
+
+<div class="seitenkopf">
+    <h1>Testdrehbuch</h1>
+    <span class="untertitel">Einrichten, ausprobieren, zurückmelden — Schritt für Schritt zum Abhaken</span>
+    <span style="flex:1"></span>
+    @if (_drehbuch is not null && !Auswertung)
+    {
+        <span class="tb-gesamt" title="Abgehakt, gemeldet oder übersprungen">
+            <b>@Bearbeitet(_drehbuch.AlleSchritte)</b> von @_drehbuch.AlleSchritte.Count() Schritten
+        </span>
+    }
+    <a class="knopf sekundaer" href="hilfe/testdrehbuch" title="Das Drehbuch als Text — zum Durchsuchen und als Markdown-Datei zum Herunterladen">Als Text lesen</a>
+</div>
+
+@if (_bogen is { DarfAuswerten: true })
+{
+    <nav class="reiter" aria-label="Testdrehbuch">
+        <a class="@(Auswertung ? "" : "active")" href="testdrehbuch">Mein Bogen</a>
+        <a class="@(Auswertung ? "active" : "")" href="testdrehbuch/rueckmeldungen">
+            Rückmeldungen aller@(_bogen.OffeneRueckmeldungen > 0 ? $" ({_bogen.OffeneRueckmeldungen} offen)" : "")
+        </a>
+    </nav>
+}
+
+@if (_fehler is not null)
+{
+    <div class="fehler">@_fehler</div>
+}
+
+@if (_drehbuch is null || _bogen is null)
+{
+    @if (_fehler is null) { <div class="leer-hinweis">Lade Testdrehbuch …</div> }
+}
+else if (Auswertung)
+{
+    @* ---------- Auswertung für Admins ---------- *@
+    @if (_auswertung is null)
+    {
+        <div class="leer-hinweis">Lade Rückmeldungen …</div>
+    }
+    else
+    {
+        var offen = _auswertung.Rueckmeldungen.Where(r => r.ErledigtAm is null).ToList();
+        var erledigt = _auswertung.Rueckmeldungen.Where(r => r.ErledigtAm is not null).ToList();
+        <div class="werkzeugleiste">
+            <span><b>@offen.Count</b> offen · @erledigt.Count erledigt</span>
+            <span style="flex:1"></span>
+            @if (offen.Count > 0)
+            {
+                <button class="knopf sekundaer" @onclick="AuswertungHerunterladenAsync"
+                        title="Die offenen Rückmeldungen als eine Textdatei — ohne Bilder. Zum Ablegen oder Weitergeben.">Offene als Markdown herunterladen</button>
+            }
+        </div>
+        @if (offen.Count == 0)
+        {
+            <div class="leer-hinweis">Keine offenen Rückmeldungen.</div>
+        }
+        @foreach (var r in offen)
+        {
+            @RueckmeldungKarte(r)
+        }
+        @if (erledigt.Count > 0)
+        {
+            <details class="tb-erledigte">
+                <summary>Erledigt (@erledigt.Count)</summary>
+                @foreach (var r in erledigt)
+                {
+                    @RueckmeldungKarte(r)
+                }
+            </details>
+        }
+        <div class="karte" style="margin-top:16px">
+            <div class="karte-kopf">Wer ist wie weit?</div>
+            @if (_auswertung.Fortschritt.Count == 0)
+            {
+                <div class="leer-hinweis">Noch hat niemand etwas eingetragen.</div>
+            }
+            else
+            {
+                <table class="liste">
+                    <thead><tr><th>Mitarbeiter</th><th>Testkunde</th><th>passt</th><th>Probleme</th><th>Wünsche</th><th>übersprungen</th><th>zuletzt</th></tr></thead>
+                    <tbody>
+                        @foreach (var f in _auswertung.Fortschritt)
+                        {
+                            <tr>
+                                <td>@f.Mitarbeiter</td>
+                                <td>@(f.Testkunde ?? "—")</td>
+                                <td>@f.Passt von @_drehbuch.AlleSchritte.Count()</td>
+                                <td>@f.Probleme</td>
+                                <td>@f.Wuensche</td>
+                                <td>@f.Uebersprungen</td>
+                                <td>@(f.LetzteAenderung is { } z ? Zeit(z) : "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    }
+}
+else
+{
+    @* ---------- Mein Bogen ---------- *@
+    var aktuell = AktuellesKapitel();
+    <div class="karte tb-vorab">
+        <div class="karte-koerper">
+            <label class="tb-kunde">
+                <span>Ich teste mit dem Kunden</span>
+                <input type="text" maxlength="200" placeholder="Kundennummer oder Firma — damit ihn niemand sonst nimmt"
+                       value="@_testkunde" @onchange="KundeSpeichernAsync" />
+                @if (_kundeGespeichert) { <span class="tb-ok">✓ gespeichert</span> }
+            </label>
+            <details open="@(Bearbeitet(_drehbuch.AlleSchritte) == 0)">
+                <summary>So geht es — und was vorab wichtig ist</summary>
+                <div class="tb-anleitung">
+                    <p>
+                        Links das Kapitel wählen, mit <b>„Seite öffnen ↗“</b> die passende Seite in einem zweiten Fenster öffnen und Schritt für
+                        Schritt durchgehen. Je Schritt: <b>✓ Passt</b>, wenn alles wie beschrieben war — sonst <b>Problem</b> oder <b>Wunsch</b>
+                        und kurz notieren, was Sie gesehen haben. Ein <b>Bildschirmfoto</b> fügen Sie mit Strg+V ein (vorher mit
+                        Windows+Umschalt+S ausschneiden). <b>„Erklärung“</b> zeigt, wozu der Schritt da ist. Alles wird sofort gespeichert —
+                        Sie können jederzeit aufhören und später weitermachen.
+                    </p>
+                    <WikiText Text="@_drehbuch.Einleitung" />
+                </div>
+            </details>
+        </div>
+    </div>
+
+    <div class="hilfe-raster">
+        <nav class="karte hilfe-inhalt" aria-label="Kapitel">
+            <div class="karte-kopf">Kapitel</div>
+            <div class="karte-koerper">
+                @foreach (var k in _drehbuch.Kapitel)
+                {
+                    var fertig = Bearbeitet(k.Schritte);
+                    <a class="hilfe-marke tb-marke @(k == aktuell ? "an" : "") @(k.Betrifft(_rollen) ? "" : "fremd")" href="testdrehbuch/@k.Kennung"
+                       title="@(k.Betrifft(_rollen) ? k.Rollen : $"Gedacht für: {k.Rollen} — das gehört nicht zu Ihren Rollen")">
+                        <span><b>@k.Kennung</b> · @k.Titel</span>
+                        <span class="tb-zahl @(fertig == k.Schritte.Count ? "fertig" : "")">
+                            @(fertig == k.Schritte.Count ? "✓" : $"{fertig}/{k.Schritte.Count}")
+                            @if (Zaehle(k.Schritte, TestbogenStand.Problem) is > 0 and var p) { <span class="tb-punkt problem" title="@p Problem(e)"></span> }
+                            @if (Zaehle(k.Schritte, TestbogenStand.Wunsch) is > 0 and var w) { <span class="tb-punkt wunsch" title="@w Wunsch/Wünsche"></span> }
+                        </span>
+                    </a>
+                }
+                @foreach (var a in _drehbuch.Anhang)
+                {
+                    <a class="hilfe-marke @(Kapitel == a.Anker ? "an" : "")" href="testdrehbuch/@a.Anker">@a.Titel</a>
+                }
+            </div>
+        </nav>
+
+        <div>
+            @if (_drehbuch.Anhang.FirstOrDefault(a => a.Anker == Kapitel) is { } anhang)
+            {
+                <section class="karte">
+                    <div class="karte-kopf">@anhang.Titel</div>
+                    <div class="karte-koerper"><WikiText Text="@anhang.Text" /></div>
+                </section>
+            }
+            else if (aktuell is not null)
+            {
+                <section class="karte tb-kapitel">
+                    <div class="karte-koerper">
+                        <div class="tb-kapitel-kopf">
+                            <h2>@aktuell.Kennung · @aktuell.Titel</h2>
+                            @if (aktuell.Rollen is not null)
+                            {
+                                <span class="pill @(aktuell.Betrifft(_rollen) ? "" : "warnung")">@aktuell.Rollen</span>
+                            }
+                            <span style="flex:1"></span>
+                            @if (aktuell.Seite is not null)
+                            {
+                                <a class="knopf" href="@aktuell.Seite" target="_blank"
+                                   title="Öffnet die Seite, auf der dieses Kapitel beginnt, in einem neuen Fenster — am besten neben dieses Formular legen">Seite öffnen ↗</a>
+                            }
+                        </div>
+                        @if (!aktuell.Betrifft(_rollen))
+                        {
+                            <div class="zert-hinweis" style="margin-top:10px">
+                                Dieses Kapitel ist für <b>@aktuell.Rollen</b> gedacht. Mit Ihren Rollen fehlen Ihnen dort vermutlich Knöpfe oder Menüpunkte —
+                                Sie können es mit „Überspringen“ an den Schritten auslassen.
+                            </div>
+                        }
+                        @if (aktuell.Einleitung.Length > 0)
+                        {
+                            <div style="margin-top:10px"><WikiText Text="@aktuell.Einleitung" /></div>
+                        }
+                    </div>
+                </section>
+
+                @foreach (var s in aktuell.Schritte)
+                {
+                    var e = Eintrag(s.Nr);
+                    var notiz = e.NotizOffen || e.Status is TestbogenStand.Problem or TestbogenStand.Wunsch || !string.IsNullOrEmpty(e.Bemerkung) || e.Bilder.Count > 0;
+                    <section class="karte tb-schritt @e.Status" data-schritt="@s.Nr" @key="s.Nr">
+                        <div class="tb-kopf">
+                            <span class="tb-nr">@s.Nr</span>
+                            <div class="tb-aufgabe"><WikiText Text="@s.Aufgabe" /></div>
+                        </div>
+                        <div class="tb-erwartung">
+                            <span class="tb-l">Das muss zu sehen sein</span>
+                            <WikiText Text="@s.Erwartung" />
+                        </div>
+                        <div class="tb-leiste">
+                            <button type="button" class="tb-wahl passt @(e.Status == TestbogenStand.Passt ? "an" : "")"
+                                    title="Alles war wie beschrieben" @onclick="() => StatusAsync(s.Nr, TestbogenStand.Passt)">✓ Passt</button>
+                            <button type="button" class="tb-wahl problem @(e.Status == TestbogenStand.Problem ? "an" : "")"
+                                    title="Etwas war anders, fehlte oder ging nicht" @onclick="() => StatusAsync(s.Nr, TestbogenStand.Problem)">✗ Problem</button>
+                            <button type="button" class="tb-wahl wunsch @(e.Status == TestbogenStand.Wunsch ? "an" : "")"
+                                    title="Es geht, aber ich hätte es gern anders" @onclick="() => StatusAsync(s.Nr, TestbogenStand.Wunsch)">💡 Wunsch</button>
+                            <button type="button" class="tb-wahl uebersprungen @(e.Status == TestbogenStand.Uebersprungen ? "an" : "")"
+                                    title="Betrifft mich nicht oder ließ sich nicht prüfen" @onclick="() => StatusAsync(s.Nr, TestbogenStand.Uebersprungen)">Überspringen</button>
+                            <span style="flex:1"></span>
+                            @if (e.Gespeichert) { <span class="tb-ok">✓ gespeichert</span> }
+                            @if (!notiz)
+                            {
+                                <button type="button" class="knopf sekundaer klein" @onclick="() => e.NotizOffen = true">✎ Anmerkung</button>
+                            }
+                            @if (s.Erklaerung.Length > 0)
+                            {
+                                <button type="button" class="knopf sekundaer klein" aria-expanded="@e.ErklaerungOffen" @onclick="() => e.ErklaerungOffen = !e.ErklaerungOffen">
+                                    @(e.ErklaerungOffen ? "Erklärung schließen" : "? Erklärung")
+                                </button>
+                            }
+                        </div>
+                        @if (e.ErklaerungOffen)
+                        {
+                            <div class="tb-erklaerung"><WikiText Text="@s.Erklaerung" /></div>
+                        }
+                        @if (notiz)
+                        {
+                            <div class="tb-notiz">
+                                <textarea rows="3" maxlength="4000" value="@e.Bemerkung" @onchange="a => BemerkungAsync(s.Nr, a.Value?.ToString())"
+                                          placeholder="@(e.Status == TestbogenStand.Wunsch ? "Was wünschen Sie sich?" : "Was war anders, was fehlt, was stört?") — Bildschirmfoto: hier klicken und Strg+V"></textarea>
+                                <div class="tb-bilder">
+                                    @foreach (var b in e.Bilder)
+                                    {
+                                        <span class="tb-bild">
+                                            @if (_bildUrls.TryGetValue(b.Id, out var url))
+                                            {
+                                                <a href="@url" target="_blank" title="@b.Dateiname — groß ansehen"><img src="@url" alt="Bildschirmfoto zu @s.Nr" /></a>
+                                            }
+                                            else
+                                            {
+                                                <span class="tb-bild-laedt">lädt …</span>
+                                            }
+                                            <button type="button" class="tb-bild-weg" title="Bild entfernen" aria-label="Bild entfernen" @onclick="() => BildEntfernenAsync(s.Nr, b.Id)">✕</button>
+                                        </span>
+                                    }
+                                    <label class="knopf sekundaer klein @(e.LaedtBild ? "gesperrt" : "")" title="Ein Bild von der Festplatte wählen (PNG oder JPEG, höchstens 5 MB)">
+                                        @(e.LaedtBild ? "Lädt hoch …" : "📷 Bild wählen")
+                                        <InputFile OnChange="a => DateiAsync(s.Nr, a)" accept="image/png,image/jpeg,image/gif,image/webp" style="display:none" />
+                                    </label>
+                                    <span class="tb-tipp">oder mit Strg+V einfügen</span>
+                                </div>
+                                @if (e.Fehler is not null) { <div class="krittext" style="font-size:13px">@e.Fehler</div> }
+                            </div>
+                        }
+                        @if (e.Antwort is not null || e.ErledigtAm is not null)
+                        {
+                            <div class="tb-antwort">
+                                <b>@(e.ErledigtAm is not null ? "✓ Bearbeitet" : "Antwort")@(e.ErledigtVon is not null ? $" von {e.ErledigtVon}" : "")@(e.ErledigtAm is { } am ? $" am {Zeit(am)}" : "")</b>
+                                @if (e.Antwort is not null) { <span> — @e.Antwort</span> }
+                            </div>
+                        }
+                    </section>
+                }
+
+                @if (aktuell.Nachsatz.Length > 0)
+                {
+                    <div class="karte"><div class="karte-koerper"><WikiText Text="@aktuell.Nachsatz" /></div></div>
+                }
+                <div class="tb-weiter">
+                    <span>@Bearbeitet(aktuell.Schritte) von @aktuell.Schritte.Count Schritten in diesem Kapitel</span>
+                    <span style="flex:1"></span>
+                    @if (Naechstes(aktuell) is { } weiter)
+                    {
+                        <a class="knopf" href="testdrehbuch/@weiter.Kennung">Weiter: @weiter.Kennung · @weiter.Titel ›</a>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Kennung des Kapitels („S“, „A“ …), Sprungmarke eines Anhangs oder „rueckmeldungen“ (Auswertung).</summary>
+    [Parameter] public string? Kapitel { get; set; }
+
+    private bool Auswertung => Kapitel == "rueckmeldungen" && _bogen is { DarfAuswerten: true };
+
+    private DrehbuchInhalt? _drehbuch;
+    private TestbogenDto? _bogen;
+    private TestbogenAuswertung? _auswertung;
+    private List<string> _rollen = [];
+    private string? _fehler, _testkunde;
+    private bool _kundeGespeichert;
+    private readonly Dictionary<string, Zeile> _eintraege = [];
+    private readonly Dictionary<int, string> _bildUrls = [];
+    private readonly Dictionary<int, string> _antworten = [];
+    private DotNetObjectReference<Testdrehbuch>? _selbst;
+
+    /// <summary>Ein Schritt, wie er gerade auf der Seite steht — gespeicherter Stand plus was aufgeklappt ist.</summary>
+    private sealed class Zeile
+    {
+        public string Status = TestbogenStand.Offen;
+        public string? Bemerkung, Antwort, ErledigtVon, Fehler;
+        public DateTime? ErledigtAm;
+        public List<TestbogenBildInfo> Bilder = [];
+        public bool ErklaerungOffen, NotizOffen, Gespeichert, LaedtBild;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var hilfe = await Http.GetFromJsonAsync<HilfeInhalt>("api/hilfe/testdrehbuch");
+            _drehbuch = Drehbuch.Lesen(hilfe?.Markdown ?? "");
+            _bogen = await Http.GetFromJsonAsync<TestbogenDto>("api/testbogen");
+            _testkunde = _bogen?.Testkunde;
+            foreach (var e in _bogen?.Eintraege ?? [])
+                Uebernehmen(e);
+            try { _rollen = (await Http.GetFromJsonAsync<IchInfo>("api/ich"))?.Rollen ?? []; }
+            catch (HttpRequestException) { /* ohne Rollen gilt jedes Kapitel als „für alle“ */ }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        {
+            _fehler = "Das Testdrehbuch konnte nicht geladen werden.";
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_bogen is null)
+            return;
+        if (Auswertung)
+            await AuswertungLadenAsync();
+        else if (AktuellesKapitel() is { } k)
+            await BilderLadenAsync(k.Schritte.SelectMany(s => Eintrag(s.Nr).Bilder));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _selbst = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("testbogen.anmelden", _selbst);
+        }
+    }
+
+    private DrehbuchKapitel? AktuellesKapitel() =>
+        _drehbuch?.Kapitel.FirstOrDefault(k => k.Kennung == Kapitel)
+        // Ohne Angabe: das erste Kapitel, das noch nicht fertig ist — dort geht es weiter
+        ?? _drehbuch?.Kapitel.FirstOrDefault(k => Bearbeitet(k.Schritte) < k.Schritte.Count)
+        ?? _drehbuch?.Kapitel.FirstOrDefault();
+
+    private DrehbuchKapitel? Naechstes(DrehbuchKapitel kapitel) =>
+        _drehbuch!.Kapitel.SkipWhile(k => k != kapitel).Skip(1).FirstOrDefault();
+
+    private Zeile Eintrag(string nr)
+    {
+        if (!_eintraege.TryGetValue(nr, out var z))
+            _eintraege[nr] = z = new Zeile();
+        return z;
+    }
+
+    private int Bearbeitet(IEnumerable<DrehbuchSchritt> schritte) =>
+        schritte.Count(s => _eintraege.TryGetValue(s.Nr, out var z) && z.Status != TestbogenStand.Offen);
+
+    private int Zaehle(IEnumerable<DrehbuchSchritt> schritte, string status) =>
+        schritte.Count(s => _eintraege.TryGetValue(s.Nr, out var z) && z.Status == status);
+
+    private void Uebernehmen(TestbogenEintragDto e)
+    {
+        var z = Eintrag(e.Schritt);
+        z.Status = e.Status;
+        z.Bemerkung = e.Bemerkung;
+        z.Bilder = e.Bilder;
+        z.ErledigtAm = e.ErledigtAm;
+        z.ErledigtVon = e.ErledigtVon;
+        z.Antwort = e.Antwort;
+    }
+
+    private static string Zeit(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+
+    // ---------- Ausfüllen ----------
+
+    private async Task KundeSpeichernAsync(ChangeEventArgs a)
+    {
+        _testkunde = a.Value?.ToString();
+        _kundeGespeichert = false;
+        var antwort = await Http.PutAsJsonAsync("api/testbogen/kunde", new TestbogenKundeSetzen(_testkunde));
+        if (antwort.IsSuccessStatusCode)
+            _kundeGespeichert = true;
+        else
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+    }
+
+    /// <summary>Ein Klick auf den schon gewählten Stand nimmt ihn zurück.</summary>
+    private Task StatusAsync(string nr, string status)
+    {
+        var z = Eintrag(nr);
+        z.Status = z.Status == status ? TestbogenStand.Offen : status;
+        return SpeichernAsync(nr);
+    }
+
+    private Task BemerkungAsync(string nr, string? text)
+    {
+        Eintrag(nr).Bemerkung = text;
+        return SpeichernAsync(nr);
+    }
+
+    private async Task SpeichernAsync(string nr)
+    {
+        var z = Eintrag(nr);
+        z.Gespeichert = false;
+        z.Fehler = null;
+        try
+        {
+            var antwort = await Http.PutAsJsonAsync($"api/testbogen/schritte/{nr}", new TestbogenSchrittSetzen(z.Status, z.Bemerkung));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                z.Fehler = "Nicht gespeichert: " + await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            if (await antwort.Content.ReadFromJsonAsync<TestbogenEintragDto>() is { } e)
+                Uebernehmen(e);
+            z.Gespeichert = true;
+        }
+        catch (HttpRequestException)
+        {
+            z.Fehler = "Nicht gespeichert — die Verbindung zur Kundenzentrale fehlt. Bitte noch einmal versuchen.";
+        }
+    }
+
+    // ---------- Bildschirmfotos ----------
+
+    /// <summary>Aus der Zwischenablage eingefügt (js/testbogen.js) — Schritt ist die Karte, in die geklickt wurde.</summary>
+    [JSInvokable]
+    public async Task BildEingefuegt(string nr, string? name, string base64)
+    {
+        await BildHochladenAsync(nr, name, base64);
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void BildAbgelehnt(string nr, string grund)
+    {
+        Eintrag(nr).Fehler = grund;
+        StateHasChanged();
+    }
+
+    private async Task DateiAsync(string nr, InputFileChangeEventArgs a)
+    {
+        var z = Eintrag(nr);
+        if (a.File.Size > 5 * 1024 * 1024)
+        {
+            z.Fehler = "Das Bild ist größer als 5 MB.";
+            return;
+        }
+        using var speicher = new MemoryStream();
+        await using (var strom = a.File.OpenReadStream(5 * 1024 * 1024))
+            await strom.CopyToAsync(speicher);
+        await BildHochladenAsync(nr, a.File.Name, Convert.ToBase64String(speicher.ToArray()));
+    }
+
+    private async Task BildHochladenAsync(string nr, string? name, string base64)
+    {
+        var z = Eintrag(nr);
+        z.LaedtBild = true;
+        z.Fehler = null;
+        z.NotizOffen = true;
+        StateHasChanged();
+        try
+        {
+            var antwort = await Http.PostAsJsonAsync($"api/testbogen/schritte/{nr}/bilder", new TestbogenBildNeu(name, base64));
+            if (!antwort.IsSuccessStatusCode)
+            {
+                z.Fehler = await VorgangAnzeige.FehlerAsync(antwort);
+                return;
+            }
+            if (await antwort.Content.ReadFromJsonAsync<TestbogenEintragDto>() is { } e)
+            {
+                Uebernehmen(e);
+                await BilderLadenAsync(e.Bilder);
+            }
+        }
+        catch (HttpRequestException)
+        {
+            z.Fehler = "Das Bild wurde nicht gespeichert — die Verbindung zur Kundenzentrale fehlt.";
+        }
+        finally
+        {
+            z.LaedtBild = false;
+        }
+    }
+
+    private async Task BildEntfernenAsync(string nr, int bildId)
+    {
+        var z = Eintrag(nr);
+        var antwort = await Http.DeleteAsync($"api/testbogen/bilder/{bildId}");
+        if (!antwort.IsSuccessStatusCode)
+        {
+            z.Fehler = await VorgangAnzeige.FehlerAsync(antwort);
+            return;
+        }
+        z.Bilder = z.Bilder.Where(b => b.Id != bildId).ToList();
+        if (_bildUrls.Remove(bildId, out var url))
+            await JS.InvokeVoidAsync("dateiVorschau.freigeben", url);
+    }
+
+    /// <summary>Holt die Bilder über die API und zeigt sie aus dem Speicher des Browsers — sie haben keine eigene Adresse.</summary>
+    private async Task BilderLadenAsync(IEnumerable<TestbogenBildInfo> bilder)
+    {
+        foreach (var b in bilder.Where(b => !_bildUrls.ContainsKey(b.Id)).ToList())
+        {
+            try
+            {
+                if (await Http.GetFromJsonAsync<TestbogenBildInhalt>($"api/testbogen/bilder/{b.Id}") is { } inhalt)
+                    _bildUrls[b.Id] = await JS.InvokeAsync<string>("dateiVorschau.erzeugeUrl", inhalt.InhaltBase64, inhalt.Inhaltstyp);
+            }
+            catch (HttpRequestException) { /* das Bild bleibt als „lädt …“ stehen */ }
+        }
+    }
+
+    // ---------- Auswertung (Admin) ----------
+
+    private async Task AuswertungLadenAsync()
+    {
+        try
+        {
+            _auswertung = await Http.GetFromJsonAsync<TestbogenAuswertung>("api/testbogen/rueckmeldungen");
+            foreach (var r in _auswertung?.Rueckmeldungen ?? [])
+                _antworten.TryAdd(r.Id, r.Antwort ?? "");
+        }
+        catch (HttpRequestException)
+        {
+            _fehler = "Die Rückmeldungen konnten nicht geladen werden.";
+        }
+    }
+
+    private RenderFragment RueckmeldungKarte(TestbogenRueckmeldung r) => __builder =>
+    {
+        var schritt = _drehbuch!.AlleSchritte.FirstOrDefault(s => s.Nr == r.Schritt);
+        <section class="karte tb-schritt @r.Status" @key="r.Id">
+            <div class="tb-kopf">
+                <span class="tb-nr">@r.Schritt</span>
+                <div class="tb-aufgabe">
+                    @if (schritt is not null) { <WikiText Text="@schritt.Aufgabe" /> }
+                    else { <span class="neben">Diesen Schritt gibt es im Drehbuch nicht mehr.</span> }
+                </div>
+                <span class="pill @(r.Status == TestbogenStand.Problem ? "kritisch" : "")">@TestbogenStand.Text(r.Status)</span>
+            </div>
+            <div class="tb-wer">@r.Mitarbeiter · @Zeit(r.GeaendertAm)@(r.Testkunde is not null ? $" · Testkunde: {r.Testkunde}" : "")</div>
+            @if (!string.IsNullOrEmpty(r.Bemerkung))
+            {
+                <div class="tb-bemerkung">@r.Bemerkung</div>
+            }
+            @if (r.Bilder.Count > 0)
+            {
+                <div class="tb-bilder">
+                    @foreach (var b in r.Bilder)
+                    {
+                        @if (_bildUrls.TryGetValue(b.Id, out var url))
+                        {
+                            <span class="tb-bild"><a href="@url" target="_blank" title="@b.Dateiname — groß ansehen"><img src="@url" alt="Bildschirmfoto zu @r.Schritt" /></a></span>
+                        }
+                    }
+                    @if (r.Bilder.Any(b => !_bildUrls.ContainsKey(b.Id)))
+                    {
+                        <button type="button" class="knopf sekundaer klein" @onclick="() => BilderLadenAsync(r.Bilder)">📷 @r.Bilder.Count @(r.Bilder.Count == 1 ? "Bild" : "Bilder") anzeigen</button>
+                    }
+                </div>
+            }
+            <div class="tb-erledigen">
+                <input type="text" maxlength="1000" placeholder="Antwort an @r.Mitarbeiter (freiwillig) — z. B. behoben, oder warum es so bleibt"
+                       value="@_antworten.GetValueOrDefault(r.Id)" @onchange="a => _antworten[r.Id] = a.Value?.ToString() ?? string.Empty" />
+                @if (r.ErledigtAm is null)
+                {
+                    <button type="button" class="knopf" @onclick="() => ErledigenAsync(r, true)">Erledigt</button>
+                }
+                else
+                {
+                    <span class="neben">erledigt am @Zeit(r.ErledigtAm.Value)@(r.ErledigtVon is not null ? $" von {r.ErledigtVon}" : "")</span>
+                    <button type="button" class="knopf sekundaer" @onclick="() => ErledigenAsync(r, false)">Wieder öffnen</button>
+                }
+            </div>
+        </section>
+    };
+
+    private async Task ErledigenAsync(TestbogenRueckmeldung r, bool erledigt)
+    {
+        var antwort = await Http.PutAsJsonAsync($"api/testbogen/rueckmeldungen/{r.Id}", new TestbogenErledigen(erledigt, _antworten.GetValueOrDefault(r.Id)));
+        if (!antwort.IsSuccessStatusCode)
+        {
+            _fehler = await VorgangAnzeige.FehlerAsync(antwort);
+            return;
+        }
+        await AuswertungLadenAsync();
+        if (_bogen is not null && _auswertung is not null)
+            _bogen = _bogen with { OffeneRueckmeldungen = _auswertung.Rueckmeldungen.Count(x => x.ErledigtAm is null) };
+    }
+
+    private async Task AuswertungHerunterladenAsync()
+    {
+        if (_auswertung is null || _drehbuch is null)
+            return;
+        var text = new System.Text.StringBuilder($"# Rückmeldungen aus dem Testdrehbuch — offen, Stand {DateTime.Now:dd.MM.yyyy}\n\n");
+        foreach (var r in _auswertung.Rueckmeldungen.Where(r => r.ErledigtAm is null).OrderBy(r => r.Schritt, StringComparer.Ordinal))
+        {
+            var schritt = _drehbuch.AlleSchritte.FirstOrDefault(s => s.Nr == r.Schritt);
+            text.Append($"## {r.Schritt} — {TestbogenStand.Text(r.Status)} ({r.Mitarbeiter}, {Zeit(r.GeaendertAm)})\n\n");
+            if (schritt is not null)
+                text.Append($"Schritt: {schritt.Aufgabe}\n\nErwartet: {schritt.Erwartung}\n\n");
+            text.Append(string.IsNullOrWhiteSpace(r.Bemerkung) ? "(ohne Bemerkung)" : r.Bemerkung.Trim());
+            if (r.Bilder.Count > 0)
+                text.Append($"\n\n{r.Bilder.Count} Bildschirmfoto(s) — in der Kundenzentrale ansehen.");
+            text.Append("\n\n");
+        }
+        await JS.InvokeVoidAsync("dateiVorschau.herunterladen", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text.ToString())),
+            "text/markdown;charset=utf-8", $"Testdrehbuch-Rueckmeldungen-{DateTime.Now:yyyy-MM-dd}.md");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("testbogen.abmelden");
+            foreach (var url in _bildUrls.Values)
+                await JS.InvokeVoidAsync("dateiVorschau.freigeben", url);
+        }
+        catch (JSDisconnectedException) { /* Seite schon verlassen */ }
+        _selbst?.Dispose();
+    }
+}

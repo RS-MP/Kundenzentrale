@@ -1898,6 +1898,116 @@ namespace Rausoft.Erp.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Testbogen", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("BegonnenAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("MitarbeiterId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Testkunde")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MitarbeiterId")
+                        .IsUnique();
+
+                    b.ToTable("Testboegen", (string)null);
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.TestbogenBild", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Dateiname")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTime>("ErstelltAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("Groesse")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("Inhalt")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("Inhaltstyp")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<int>("TestbogenEintragId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TestbogenEintragId");
+
+                    b.ToTable("TestbogenBilder", (string)null);
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.TestbogenEintrag", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Antwort")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Bemerkung")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateTime?>("ErledigtAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ErledigtVonId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("GeaendertAm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Schritt")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TestbogenId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ErledigtVonId");
+
+                    b.HasIndex("TestbogenId", "Schritt")
+                        .IsUnique();
+
+                    b.ToTable("TestbogenEintraege", (string)null);
+                });
+
             modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Textbaustein", b =>
                 {
                     b.Property<int>("Id")
@@ -4529,6 +4639,46 @@ namespace Rausoft.Erp.Data.Migrations
                     b.Navigation("Bereich");
                 });
 
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Testbogen", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "Mitarbeiter")
+                        .WithMany()
+                        .HasForeignKey("MitarbeiterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Mitarbeiter");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.TestbogenBild", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Shared.TestbogenEintrag", "Eintrag")
+                        .WithMany("Bilder")
+                        .HasForeignKey("TestbogenEintragId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Eintrag");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.TestbogenEintrag", b =>
+                {
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "ErledigtVon")
+                        .WithMany()
+                        .HasForeignKey("ErledigtVonId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Rausoft.Erp.Domain.Shared.Testbogen", "Testbogen")
+                        .WithMany("Eintraege")
+                        .HasForeignKey("TestbogenId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ErledigtVon");
+
+                    b.Navigation("Testbogen");
+                });
+
             modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Textbaustein", b =>
                 {
                     b.HasOne("Rausoft.Erp.Domain.Shared.Mitarbeiter", "EntferntVon")
@@ -5239,6 +5389,16 @@ namespace Rausoft.Erp.Data.Migrations
             modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Aufgabe", b =>
                 {
                     b.Navigation("Ereignisse");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Testbogen", b =>
+                {
+                    b.Navigation("Eintraege");
+                });
+
+            modelBuilder.Entity("Rausoft.Erp.Domain.Shared.TestbogenEintrag", b =>
+                {
+                    b.Navigation("Bilder");
                 });
 
             modelBuilder.Entity("Rausoft.Erp.Domain.Shared.Textbaustein", b =>

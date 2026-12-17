@@ -34,6 +34,11 @@ public class ErpDbContext(
     public DbSet<AuditLogEintrag> AuditLog => Set<AuditLogEintrag>();
     public DbSet<Einstellung> Einstellungen => Set<Einstellung>();
 
+    // Testdrehbuch als Formular: Bogen je Mitarbeiter, Rückmeldungen je Schritt, Bildschirmfotos
+    public DbSet<Testbogen> Testboegen => Set<Testbogen>();
+    public DbSet<TestbogenEintrag> TestbogenEintraege => Set<TestbogenEintrag>();
+    public DbSet<TestbogenBild> TestbogenBilder => Set<TestbogenBild>();
+
     // Vorgänge
     public DbSet<Vorgang> Vorgaenge => Set<Vorgang>();
     public DbSet<Vorgangstyp> Vorgangstypen => Set<Vorgangstyp>();
@@ -450,6 +455,35 @@ public class ErpDbContext(
             e.Property(a => a.ContentId).HasMaxLength(400);
             e.Property(a => a.Inhalt).HasColumnType("varbinary(max)");
             e.HasOne(a => a.Nachricht).WithMany(n => n.Anhaenge).HasForeignKey(a => a.TicketNachrichtId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Testbogen>(e =>
+        {
+            e.ToTable("Testboegen");
+            e.Property(b => b.Testkunde).HasMaxLength(200);
+            // Je Mitarbeiter genau ein Bogen
+            e.HasIndex(b => b.MitarbeiterId).IsUnique();
+            e.HasOne(b => b.Mitarbeiter).WithMany().HasForeignKey(b => b.MitarbeiterId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TestbogenEintrag>(e =>
+        {
+            e.ToTable("TestbogenEintraege");
+            e.Property(x => x.Schritt).HasMaxLength(10);
+            e.Property(x => x.Bemerkung).HasMaxLength(TestbogenRegeln.MaxBemerkung);
+            e.Property(x => x.Antwort).HasMaxLength(1000);
+            e.HasIndex(x => new { x.TestbogenId, x.Schritt }).IsUnique();
+            e.HasOne(x => x.Testbogen).WithMany(b => b.Eintraege).HasForeignKey(x => x.TestbogenId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.ErledigtVon).WithMany().HasForeignKey(x => x.ErledigtVonId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<TestbogenBild>(e =>
+        {
+            e.ToTable("TestbogenBilder");
+            e.Property(x => x.Dateiname).HasMaxLength(255);
+            e.Property(x => x.Inhaltstyp).HasMaxLength(40);
+            e.Property(x => x.Inhalt).HasColumnType("varbinary(max)");
+            e.HasOne(x => x.Eintrag).WithMany(x => x.Bilder).HasForeignKey(x => x.TestbogenEintragId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<TextbausteinAnhang>(e =>
@@ -1119,6 +1153,8 @@ public class ErpDbContext(
         [typeof(Textbaustein)] = [nameof(Textbaustein.InhaltHtml)],
         // Dateiinhalte gehören nicht ins Audit-Log — Name, Größe und Baustein stehen dort.
         [typeof(TextbausteinAnhang)] = [nameof(TextbausteinAnhang.Inhalt)],
+        // Bildschirmfotos des Testbogens: Name und Größe reichen im Audit.
+        [typeof(TestbogenBild)] = [nameof(TestbogenBild.Inhalt)],
         // Der Mailtext steht im Verlauf der Akte — im Audit reichen Empfänger, Betreff und Stand.
         [typeof(Ausgangsmail)] = [nameof(Ausgangsmail.InhaltHtml)],
         // „Neu“-Kennzeichen kommen und gehen mit jedem „Gesehen“ — was passiert ist, steht im Verlauf der Aufgabe.
